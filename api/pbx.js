@@ -190,7 +190,9 @@ module.exports = async (req, res) => {
       // Сотрудник получает их только для своего внутреннего номера, который назначил администратор.
       const ext = String(me.ext || '').trim();
       if (!ext) return res.status(400).json({ error: 'Вам не назначен внутренний номер. Администратор задаёт его в «Настройки → Пользователи».' });
-      const j = await pbx('user/get.json', { num: ext });
+      // Поле webrtc приходит в полном списке пользователей, в ответе по одному номеру его нет.
+      let j = await pbx('user/get.json', {});
+      if (!Array.isArray(j.data) || !j.data.some(x => x && typeof x === 'object')) j = await pbx('user/get.json', { num: ext });
       const list = Array.isArray(j.data) ? j.data : (j.data ? [j.data] : []);
       const u = list.find(x => x && String(x.num) === ext) || list[0];
       const w = u && u.webrtc;
