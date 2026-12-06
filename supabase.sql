@@ -520,3 +520,15 @@ create index if not exists docs_contacts_phone_trgm on public.docs using gin ((d
 create index if not exists docs_contacts_email_trgm on public.docs using gin ((data->>'email') extensions.gin_trgm_ops) where col = 'contacts';
 create index if not exists docs_companies_name_trgm on public.docs using gin ((data->>'name') extensions.gin_trgm_ops) where col = 'companies';
 alter function public.docs_search(text, text) set search_path = public, extensions;
+
+-- Изменения коллекции после p_since — для кэша данных в браузере («Брокс» при входе берёт кэш и дозапрашивает только изменения).
+create index if not exists docs_col_updated on public.docs (col, updated_at);
+create or replace function public.docs_changed(p_col text, p_since timestamptz)
+returns table(id text, data jsonb, last_id text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  return query select d.id, public.docs_lite(p_col, case when p_col in ('deals','contacts') then 'lite' else '' end, d.data), null::text
+    from public.docs d where d.col = p_col and d.updated_at > p_since and public.docs_can_view(p_col, d.data)
+    order by d.updated_at limit 900;
+  return query select null::text, null::jsonb, to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
+end $$;

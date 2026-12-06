@@ -778,11 +778,41 @@ async function loadAll(){ S.full={};
   if(res.some((r,i)=>r.status==='rejected'&&CORE.includes(light[i]))){ console.warn('loadAll',res.filter(r=>r.status==='rejected').map(r=>r.reason)); return false }
   light.forEach((c,i)=>{ S[c]=res[i].status==='fulfilled'?res[i].value:(S[c]||{}) }); S.stages=(S.config.pipeline||{}).stages||null; dataChanged();
   loadHeavy(); return true }
-async function loadHeavy(){ const seq=(S.heavySeq=(S.heavySeq||0)+1); S.loading=Object.keys(LITE); render();
+// ── Кэш в браузере ─────────────────────────────────────────────
+// Сделки, контакты, задачи и переписка хранятся в IndexedDB этого браузера (только для вошедшего сотрудника).
+// При входе: показываем кэш сразу, затем docs_changed отдаёт изменения с прошлого раза. Кэш старше 7 дней не используем.
+const HEAVY=['deals','tasks','chat','contacts'], CACHE_DAYS=7;
+function idb(){ return new Promise((ok,bad)=>{ try{ const r=indexedDB.open('broks',1); r.onupgradeneeded=()=>r.result.createObjectStore('kv'); r.onsuccess=()=>ok(r.result); r.onerror=()=>bad(r.error) }catch(e){ bad(e) } }) }
+async function idbGet(k){ try{ const db=await idb(); return await new Promise(ok=>{ const q=db.transaction('kv').objectStore('kv').get(k); q.onsuccess=()=>ok(q.result||null); q.onerror=()=>ok(null) }) }catch(e){ return null } }
+async function idbSet(k,v){ try{ const db=await idb(); await new Promise(ok=>{ const t=db.transaction('kv','readwrite'); t.objectStore('kv').put(v,k); t.oncomplete=ok; t.onerror=ok; t.onabort=ok }) }catch(e){} }
+const cacheKey=()=>'cache:'+S.me;
+let cacheT=null;
+function saveCacheSoon(){ clearTimeout(cacheT); cacheT=setTimeout(saveCache,30000) }
+async function saveCache(){ if(!S.me||!S.cacheAt||(S.loading&&S.loading.length)) return; const cols={}; HEAVY.forEach(c=>{ cols[c]=S[c] }); await idbSet(cacheKey(),{at:S.cacheAt,saved:Date.now(),cols}) }
+async function serverNow(){ const r=await sb.rpc('docs_changed',{p_col:'__none',p_since:new Date().toISOString()}); const row=(r.data||[]).find(x=>x.id==null); return row?row.last_id:new Date().toISOString() }
+// Изменения одной коллекции с момента since. Если изменений больше 900 — грузим коллекцию заново.
+async function applyChanges(c,since){ const r=await sb.rpc('docs_changed',{p_col:c,p_since:since}); if(r.error) throw r.error;
+  const rows=r.data.filter(x=>x.id!=null); if(rows.length>=900) return false;
+  rows.forEach(x=>{ if(c==='tasks'&&x.data&&x.data.done&&!(S.full&&S.full[x.data.deal])) delete S.tasks[x.id]; else if(!(c==='deals'&&S.full&&S.full[x.id])) S[c][x.id]=x.data });
+  return true }
+async function loadHeavy(){ const seq=(S.heavySeq=(S.heavySeq||0)+1);
+  const cache=await idbGet(cacheKey());
+  if(cache&&cache.cols&&cache.at&&Date.now()-(cache.saved||0)<CACHE_DAYS*864e5){
+    HEAVY.forEach(c=>{ S[c]=Object.assign(cache.cols[c]||{},pickFull(c)) }); dataChanged(); S.loading=[]; S.syncing=true; render();
+    try{ const at=await serverNow(); let ok=true;
+      for(const c of HEAVY){ if(seq!==S.heavySeq) return; if(!await applyChanges(c,cache.at)){ ok=false; break } }
+      if(ok){ S.cacheAt=at; S.syncing=false; dataChanged(); render(); saveCache(); return } }
+    catch(e){ console.warn('sync',e) }
+    S.syncing=false }
+  return loadHeavyFull(seq) }
+async function loadHeavyFull(seq){ let at=null, failed=false; try{ at=await serverNow() }catch(e){}
+  S.loading=Object.keys(LITE); render();
   // По одной крупной коллекции за раз: так база не упирается в лимит времени запроса.
   for(const c of ['deals','tasks','chat','contacts']){
-    try{ const v=c==='contacts'?await loadByIds('contacts',list('deals').map(d=>d.contact)):await loadLite(c); if(seq!==S.heavySeq) return; S[c]=Object.assign(v,pickFull(c)) }catch(e){ console.warn('Не загрузилось: '+c,e) }
-    S.loading=S.loading.filter(x=>x!==c); dataChanged(); render() } }
+    try{ const v=c==='contacts'?await loadByIds('contacts',list('deals').map(d=>d.contact)):await loadLite(c); if(seq!==S.heavySeq) return; S[c]=Object.assign(v,pickFull(c)) }catch(e){ failed=true; console.warn('Не загрузилось: '+c,e) }
+    S.loading=S.loading.filter(x=>x!==c); dataChanged(); render() }
+  // Кэш сохраняем только целиком загруженный, иначе неполные данные держались бы до недели
+  if(seq===S.heavySeq&&at&&!failed){ S.cacheAt=at; saveCache() } }
 // Записи, которые уже подгружены полностью (открытые сделки), не заменяем облегчёнными
 // Облегчённые записи по списку id, пачками по 500 (контакты рабочих сделок, найденного поиском)
 async function loadByIds(col,ids){ const out={}, uniq=[...new Set(ids.filter(Boolean))];
@@ -812,7 +842,7 @@ function subscribe(){
       const imported=n.data&&(n.data.amoId||(n.data.call&&n.data.call.amo));
       if(!imported&&(fresh||n.col==='deals'||n.col==='config'&&(n.id==='pbx_ring'||n.id==='pbx_end'))) try{ ntfLive(n) }catch(e){}
       if(imported) return }
-    renderSoon() }).subscribe();
+    renderSoon(); saveCacheSoon() }).subscribe();
   // Данные держит живая подписка; полностью перечитываем только при возврате на вкладку после 5 минут отсутствия.
   setInterval(()=>{ if(pbxOn()) fetch('/api/pbx?a=sync',{method:'POST'}).catch(()=>{}) },60000);
   let hiddenAt=0; document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') hiddenAt=Date.now(); else if(hiddenAt&&Date.now()-hiddenAt>300000) reloadSoon() }) }
@@ -868,7 +898,7 @@ document.addEventListener('submit',async e=>{ const id=e.target.id; if(!['loginF
     const {data,error}=await sb.auth.updateUser({password:p});
     if(error) return lgMsg('Ссылка устарела. Запросите письмо ещё раз.');
     lgMsg('Пароль сохранён.',true); start(data.user) }) });
-async function logout(){ try{ await sb.auth.signOut() }catch(e){} location.reload() }
+async function logout(){ clearTimeout(cacheT); if(S.me) await idbSet('cache:'+S.me,null); try{ await sb.auth.signOut() }catch(e){} location.reload() }
 function offline(){ S.mode='local'; S.me='local'; S.members={local:{name:'Вы',role:'Руководитель',access:'r_admin',createdAt:now()}}; render() }
 
 // ---------- навигация ----------
@@ -895,6 +925,7 @@ function render(force){ dataChanged();
     return }
   let html='';
   if(S.mode==='local') html+='<div class="notice warn">Пробный режим: сервер не подключён к базе, изменения не сохраняются. Проверьте ключи Supabase в настройках Vercel.</div>';
+  if(S.mode==='live'&&S.syncing) html+='<div class="notice">Обновляем данные…</div>';
   if(S.mode==='live'&&S.searching) html+='<div class="notice">Ищем по всей базе…</div>';
   if(S.mode==='live'&&S.loading&&S.loading.length) html+='<div class="notice">Загружаем '+S.loading.map(c=>({deals:'сделки',contacts:'контакты',tasks:'задачи',chat:'переписку'})[c]).join(', ')+'… CRM уже работает, данные появятся через несколько секунд.</div>';
   if(S.mode==='slow') html+='<div class="notice warn">База пока не отвечает. Данные появятся, как только восстановится связь.</div>';
