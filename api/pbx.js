@@ -119,7 +119,7 @@ async function dealAs(token, id) {
 }
 
 const CALL_ERRORS = {
-  USER_NOT_REGISTERED: 'Ваш внутренний номер сейчас не в сети: откройте софтфон или приложение onlinePBX и повторите.',
+  USER_NOT_REGISTERED: 'Ваш внутренний номер сейчас не в сети: запустите софтфон или приложение onlinePBX и повторите.',
   USER_BUSY: 'Ваш внутренний номер занят другим разговором.'
 };
 
@@ -176,7 +176,12 @@ module.exports = async (req, res) => {
       const to = normPhone(b.phone) || normPhone(contact && (contact.phoneNorm || contact.phone));
       if (!to) return res.status(400).json({ error: 'У контакта нет телефона. Впишите его в поле «Телефон контакта» и сохраните.' });
       const j = await pbx('call/now.json', { from: ext, to });
-      if (String(j.status) !== '1') return res.status(400).json({ error: CALL_ERRORS[j.errorCode] || j.comment || 'onlinePBX не начал звонок' + (j.errorCode ? ' (' + j.errorCode + ')' : '') });
+      if (String(j.status) !== '1') {
+        // onlinePBX иногда присылает причину только текстом, например «There is no registered user and no push token».
+        const offline = /no registered user|not registered|push token/i.test(String(j.comment || ''));
+        const msg = CALL_ERRORS[j.errorCode] || (offline ? 'Ваш внутренний номер ' + ext + ' сейчас не в сети. Запустите софтфон или приложение onlinePBX с этим номером и повторите звонок.' : '');
+        return res.status(400).json({ error: msg || j.comment || 'onlinePBX не начал звонок' + (j.errorCode ? ' (' + j.errorCode + ')' : '') });
+      }
       return res.json({ ok: true, ext, to, uuid: j.data && j.data.uuid });
     }
 
