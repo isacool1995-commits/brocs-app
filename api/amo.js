@@ -247,8 +247,12 @@ module.exports = async (req, res) => {
         if (att && !(att.id && drive)) fileErr.push({ t: t.id, step: 'attachment', drive: !!drive, att: Object.keys(att) });
         if (att && att.id && drive) {
           try {
-            const mr = await fetch(drive + '/v1.0/files/' + att.id, { headers: { Authorization: 'Bearer ' + TOKEN } }); const meta = mr.ok ? await mr.json() : null;
-            if (!meta) fileErr.push({ t: t.id, step: 'meta', status: mr.status, att: Object.keys(att) });
+            // Файл шаблона лежит на диске amoCRM: ищем его по uuid, при неудаче — списком файлов с фильтром.
+            const H = { headers: { Authorization: 'Bearer ' + TOKEN } };
+            let mr = await fetch(drive + '/v1.0/files/' + att.id, H), meta = mr.ok ? await mr.json() : null;
+            if (!meta) { const lr = await fetch(drive + '/v1.0/files?filter[uuid][]=' + encodeURIComponent(att.id), H); const lj = lr.ok ? await lr.json().catch(() => null) : null;
+              meta = lj && lj._embedded && lj._embedded.files && lj._embedded.files[0] || null;
+              if (!meta) fileErr.push({ t: t.id, step: 'meta', status: mr.status, list: lr.status, name: att.name, type: att.type, ext: att.is_external, idLen: String(att.id).length }); }
             const href = meta && meta._links && meta._links.download && meta._links.download.href;
             const fr = href && await fetch(href, { headers: { Authorization: 'Bearer ' + TOKEN } });
             if (meta && !(fr && fr.ok)) fileErr.push({ t: t.id, step: 'download', status: fr ? fr.status : 0, links: Object.keys(meta._links || {}) });
