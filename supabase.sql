@@ -233,6 +233,8 @@ language plpgsql security definer set search_path = public as $$
 declare
   st text; nid text; ts text := to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
 begin
+  -- Сделки, перенесённые из amoCRM (есть amoId), не копируем: в amoCRM у них уже есть свои сделки в «Рег Отделе».
+  if new.data ? 'amoId' then return new; end if;
   if new.col <> 'deals' or coalesce(new.data->>'pipeline', 'main') <> 'main' or new.data->>'stage' <> 'won' then return new; end if;
   if tg_op = 'UPDATE' and old.data->>'stage' = 'won' then return new; end if;
   select coalesce(

@@ -29,6 +29,162 @@ async function count(entity) {
   return (lo - 1) * 250 + await has(lo);
 }
 
+// ── Перенос: общие помощники ─────────────────────────────────────────────
+const WON = 'won', LOST = 'lost';
+const KNOWN_PIPES = { 'brocs': 'main', 'рег отдел': 'p_reg', 'другие продукты': 'p_other' };
+// Служебные поля рекламы и форм прячем под «Ещё поля» в карточке сделки.
+const HIDDEN_FIELD = /^(utm|openstat|roistat|gclid|yclid|fbclid|_ym_|gclientid|referrer|from$|tranid|formid|referer|formname|utm_id|input$|checkbox$|emfy|web компания|ключевые слова|реферальные|клиент пользователя|местоположение клиента|сайт$|м$|д$)/i;
+const iso = t => t ? new Date(Number(t) * 1000).toISOString() : '';
+const norm = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+function normPhone(p) { let d = String(p || '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '8') d = '7' + d.slice(1); if (d.length === 10) d = '7' + d; return d.length >= 10 ? d : ''; }
+const list = (j, key) => (j && j._embedded && j._embedded[key]) || [];
+
+async function bulk(rows) {
+  for (let i = 0; i < rows.length; i += 400) {
+    const r = await sb('/rest/v1/docs?on_conflict=col,id', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify(rows.slice(i, i + 400)) });
+    if (!r.ok) throw new Error('База не приняла записи: ' + (r.body && (r.body.message || r.body.hint) || r.status));
+  }
+}
+async function all(path, key, max) {
+  const out = [];
+  for (let page = 1; page <= (max || 40); page++) {
+    const j = await amo(path + (path.includes('?') ? '&' : '?') + 'limit=250&page=' + page);
+    const l = list(j, key); out.push(...l); if (l.length < 250) break;
+  }
+  return out;
+}
+
+// Структура: воронки и этапы как в amoCRM, поля сделок. Существующие этапы с тем же названием сохраняют свой id.
+async function importStructure() {
+  const pipes = list(await amo('leads/pipelines'), 'pipelines');
+  const pr = await sb('/rest/v1/docs?col=eq.pipelines&select=id,data');
+  const have = Array.isArray(pr.body) ? pr.body : [];
+  const pipeMap = {}, stageMap = {}, rows = [];
+  pipes.sort((a, b) => (a.sort || 0) - (b.sort || 0)).forEach((p, i) => {
+    const ex = have.find(h => norm(h.data.name) === norm(p.name)) || have.find(h => h.id === KNOWN_PIPES[norm(p.name)]);
+    const id = ex ? ex.id : (KNOWN_PIPES[norm(p.name)] || 'amo_' + p.id);
+    pipeMap[p.id] = id;
+    const old = (ex && ex.data.stages) || [];
+    const stages = [];
+    ((p._embedded && p._embedded.statuses) || []).sort((a, b) => (a.sort || 0) - (b.sort || 0)).forEach(s => {
+      if (s.id === 142) { stageMap[s.id] = WON; return; }
+      if (s.id === 143) { stageMap[s.id] = LOST; return; }
+      const o = old.find(x => norm(x.name) === norm(s.name));
+      const sid = o ? o.id : 's' + s.id;
+      stageMap[s.id] = sid; stages.push({ id: sid, name: String(s.name).trim(), color: s.color || '#99ccff' });
+    });
+    old.forEach(o => { if (!stages.some(x => x.id === o.id)) stages.push(o); }); // старые этапы, которых нет в amoCRM, не теряем
+    rows.push({ col: 'pipelines', id, data: Object.assign({}, ex ? ex.data : {}, { name: String(p.name).trim(), stages, order: i, amoId: p.id }) });
+  });
+  // Поля сделок
+  const cf = list(await amo('leads/custom_fields?limit=250'), 'custom_fields');
+  const cur = ((await getDoc('config', 'dealfields')) || {}).list || [];
+  const fieldMap = {}, L = cur.slice();
+  const TYPE = { text: 'text', textarea: 'textarea', numeric: 'number', price: 'number', select: 'select', radiobutton: 'select', multiselect: 'multiselect', checkbox: 'checkbox', date: 'date', date_time: 'date', birthday: 'date', url: 'url' };
+  cf.forEach(f => {
+    const ex = L.find(x => x.amoId === f.id) || L.find(x => norm(x.name) === norm(f.name) && !x.amoId);
+    const type = TYPE[f.type] || 'text', options = (f.enums || []).map(e => String(e.value));
+    if (ex) { ex.amoId = f.id; if (HAS(type) && options.length) ex.options = Array.from(new Set([...(ex.options || []), ...options])); fieldMap[f.id] = ex.id; return; }
+    const id = 'f_amo_' + f.id;
+    L.push({ id, name: String(f.name).trim(), type, options: HAS(type) ? options : [], amoId: f.id, hidden: HIDDEN_FIELD.test(String(f.name).trim()) });
+    fieldMap[f.id] = id;
+  });
+  rows.push({ col: 'config', id: 'dealfields', data: { list: L } });
+  await bulk(rows);
+  const st = { pipeMap, stageMap, fieldMap, at: new Date().toISOString() };
+  await putDoc('config', 'amo_struct', st);
+  return st;
+}
+const HAS = t => t === 'select' || t === 'multiselect';
+
+function cfValues(entity, fieldMap) {
+  const f = {}, extra = {};
+  (entity.custom_fields_values || []).forEach(v => {
+    const vals = (v.values || []).map(x => x.value);
+    if (!vals.length) return;
+    const id = fieldMap && fieldMap[v.field_id];
+    let val = v.field_type === 'multiselect' ? vals.map(String) : vals[0];
+    if (/date|birthday/.test(v.field_type || '')) val = typeof val === 'number' ? iso(val).slice(0, 10) : String(val).slice(0, 10);
+    if (v.field_type === 'checkbox') val = !!val;
+    if (id) f[id] = val; else extra[v.field_name] = Array.isArray(val) ? val.join(', ') : val;
+  });
+  return { f, extra };
+}
+const firstCode = (e, code) => { const v = (e.custom_fields_values || []).find(x => x.field_code === code); return v && v.values && v.values[0] ? String(v.values[0].value) : ''; };
+
+// Пачка сделок: сделки, их контакты, компании, примечания, звонки и задачи — всё одной записью в базу.
+async function importLeads(query, st, users) {
+  const leads = list(await amo('leads?with=contacts,loss_reason&' + query), 'leads');
+  if (!leads.length) return { leads: 0, done: true };
+  const own = id => users.map[String(id)] || '';
+  const uname = id => (users.names[String(id)] || '');
+  const rows = [], ids = leads.map(l => l.id);
+  // Контакты и компании
+  const cIds = new Set(), coIds = new Set();
+  leads.forEach(l => { (l._embedded.contacts || []).forEach(c => cIds.add(c.id)); (l._embedded.companies || []).forEach(c => coIds.add(c.id)); });
+  const contacts = cIds.size ? await all('contacts?with=companies&' + [...cIds].map(id => 'filter[id][]=' + id).join('&'), 'contacts', 2) : [];
+  const companies = coIds.size ? await all('companies?' + [...coIds].map(id => 'filter[id][]=' + id).join('&'), 'companies', 2) : [];
+  companies.forEach(c => {
+    const { extra } = cfValues(c);
+    const pick = re => { const k = Object.keys(extra).find(k => re.test(k)); return k ? String(extra[k]) : ''; };
+    rows.push({ col: 'companies', id: 'aco' + c.id, data: { name: c.name || 'Компания ' + c.id, owner: own(c.responsible_user_id), amoOwner: uname(c.responsible_user_id),
+      city: pick(/город/i), bin: pick(/бин|иин/i), form: pick(/форма|ип|тоо/i), phone: firstCode(c, 'PHONE'), extra, createdAt: iso(c.created_at), amoId: c.id } });
+  });
+  contacts.forEach(c => {
+    const { extra } = cfValues(c); const phone = firstCode(c, 'PHONE'), co = (c._embedded && c._embedded.companies || [])[0];
+    rows.push({ col: 'contacts', id: 'ac' + c.id, data: { name: c.name || ((c.first_name || '') + ' ' + (c.last_name || '')).trim() || 'Контакт ' + c.id,
+      phone, phoneNorm: normPhone(phone), email: firstCode(c, 'EMAIL'), company: co ? 'aco' + co.id : '', owner: own(c.responsible_user_id), amoOwner: uname(c.responsible_user_id),
+      extra, createdAt: iso(c.created_at), amoId: c.id } });
+  });
+  const contactPhone = {}; contacts.forEach(c => { contactPhone[c.id] = normPhone(firstCode(c, 'PHONE')); });
+  // Примечания и звонки
+  const notes = await all('leads/notes?' + ids.map(id => 'filter[entity_id][]=' + id).join('&'), 'notes', 20);
+  const notesBy = {};
+  notes.sort((a, b) => a.created_at - b.created_at).forEach(n => {
+    const p = n.params || {}, at = iso(n.created_at), by = own(n.created_by);
+    const dealId = 'a' + n.entity_id;
+    if (n.note_type === 'call_in' || n.note_type === 'call_out') {
+      const talk = Number(p.duration) || 0;
+      rows.push({ col: 'chat', id: 'acall_' + n.id, data: { deal: dealId, contact: '', owner: '', channel: 'phone', dir: n.note_type === 'call_in' ? 'in' : 'out', type: 'call', text: '',
+        at, by, name: '', call: { uuid: '', phone: normPhone(p.phone), talk, missed: n.note_type === 'call_in' && !talk, link: p.link || '', amo: true } } });
+      return;
+    }
+    let text = p.text || '', kind = 'note', sys = false;
+    if (n.note_type === 'service_message' || n.note_type === 'extended_service_message') { sys = true; text = [p.service, p.text].filter(Boolean).join(': '); }
+    else if (n.note_type === 'attachment') text = '📎 ' + (p.original_name || 'файл');
+    else if (n.note_type === 'sms_in' || n.note_type === 'sms_out') text = 'SMS: ' + (p.text || '');
+    else if (n.note_type === 'geolocation') text = '📍 ' + (p.address || p.text || 'геопозиция');
+    if (!text) return;
+    (notesBy[dealId] = notesBy[dealId] || []).push(Object.assign({ by, amoBy: by ? '' : uname(n.created_by), at, text: String(text).slice(0, 4000) }, sys ? { sys: true } : { kind }));
+  });
+  // Задачи
+  const tasks = await all('tasks?filter[entity_type]=leads&' + ids.map(id => 'filter[entity_id][]=' + id).join('&'), 'tasks', 10);
+  const TT = { 1: 'Звонок', 2: 'Встреча', 3: 'Письмо' };
+  tasks.forEach(t => rows.push({ col: 'tasks', id: 'at' + t.id, data: { text: (t.text || 'Задача') + (t.result && t.result.text ? ' — ' + t.result.text : ''), type: TT[t.task_type_id] || 'Дело',
+    due: iso(t.complete_till), owner: own(t.responsible_user_id), amoOwner: uname(t.responsible_user_id), deal: 'a' + t.entity_id, done: !!t.is_completed,
+    createdAt: iso(t.created_at), by: own(t.created_by), amoId: t.id } }));
+  // Сделки
+  const lostField = st.lostField;
+  leads.forEach(l => {
+    const { f } = cfValues(l, st.fieldMap);
+    const lr = l._embedded.loss_reason && l._embedded.loss_reason[0];
+    if (lr && lostField && !f[lostField]) f[lostField] = lr.name;
+    const mainC = (l._embedded.contacts || []).find(c => c.is_main) || (l._embedded.contacts || [])[0];
+    const co = (l._embedded.companies || [])[0];
+    const stage = st.stageMap[l.status_id] || (l.status_id === 142 ? WON : l.status_id === 143 ? LOST : '');
+    rows.push({ col: 'deals', id: 'a' + l.id, data: {
+      title: l.name || 'Сделка #' + l.id, budget: Number(l.price) || 0, pipeline: st.pipeMap[l.pipeline_id] || 'main', stage: stage || 's' + l.status_id,
+      owner: own(l.responsible_user_id), amoOwner: uname(l.responsible_user_id), contact: mainC ? 'ac' + mainC.id : '', company: co ? 'aco' + co.id : '',
+      tags: ((l._embedded.tags || []).map(t => t.name)), f, notes: (notesBy['a' + l.id] || []).slice(-300),
+      createdAt: iso(l.created_at), updatedAt: iso(l.updated_at), closedAt: l.closed_at ? iso(l.closed_at) : undefined, amoId: l.id } });
+  });
+  // Звонкам из amoCRM проставляем контакт и ответственного по сделке
+  const dealOf = {}; rows.filter(r => r.col === 'deals').forEach(r => { dealOf[r.id] = r.data; });
+  rows.forEach(r => { if (r.col === 'chat' && dealOf[r.data.deal]) { r.data.contact = dealOf[r.data.deal].contact; r.data.owner = dealOf[r.data.deal].owner; r.data.name = ''; } });
+  await bulk(rows);
+  return { leads: leads.length, contacts: contacts.length, companies: companies.length, notes: notes.length, tasks: tasks.length, done: leads.length < 100 };
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!configured()) return res.status(500).json({ error: 'Сервер не настроен: нет ключей Supabase.' });
@@ -141,6 +297,26 @@ module.exports = async (req, res) => {
       }
       await putDoc('config', 'amo_users', { map, skip: [...skip], at: new Date().toISOString() });
       return res.json({ ok: true, removed: out });
+    }
+
+    if (a === 'struct') {
+      const st = await importStructure();
+      return res.json({ ok: true, pipes: Object.keys(st.pipeMap).length, stages: Object.keys(st.stageMap).length, fields: Object.keys(st.fieldMap).length });
+    }
+
+    if (a === 'import') {
+      // Пробный перенос — 100 последних по изменению сделок; полный идёт страницами (page) по 100.
+      const st = (await getDoc('config', 'amo_struct')) || await importStructure();
+      const df = ((await getDoc('config', 'dealfields')) || {}).list || [];
+      st.lostField = (df.find(x => norm(x.name) === 'причина отказа') || {}).id || '';
+      const um = ((await getDoc('config', 'amo_users')) || {}).map || {};
+      const u = list(await amo('users?limit=250'), 'users'); const names = {}; u.forEach(x => { names[String(x.id)] = x.name; });
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const order = req.query.mode === 'all' ? 'order[id]=asc' : 'order[updated_at]=desc';
+      const r = await importLeads('limit=100&page=' + page + '&' + order, st, { map: um, names });
+      const prog = (await getDoc('config', 'amo_import')) || {};
+      await putDoc('config', 'amo_import', Object.assign(prog, { [req.query.mode === 'all' ? 'page' : 'trialPage']: page, at: new Date().toISOString(), last: r }));
+      return res.json(Object.assign({ ok: true, page }, r));
     }
 
     if (a === 'count') {
