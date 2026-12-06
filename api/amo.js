@@ -272,6 +272,12 @@ module.exports = async (req, res) => {
       }
       return res.json({ ok: true, list, noFile, fileErr, drive: !!drive });
     }
+    if (a === 'pin-test') {
+      // Проверка: отдаёт ли лента сделки (там есть признак «закреплено») доступ по токену интеграции.
+      const r = await fetch('https://' + DOMAIN + '/ajax/v3/leads/' + Number(req.query.id) + '/events_timeline?limit=1', { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Requested-With': 'XMLHttpRequest' } });
+      const t = await r.text(); let items = []; try { items = (JSON.parse(t)._embedded || {}).items || []; } catch (e) {}
+      return res.json({ status: r.status, len: t.length, items: items.length, pins: items.filter(x => x.pinned).map(x => ({ note: x.note_id, type: x.note_type, text: String((x.data || {}).text || '').slice(0, 40) })) });
+    }
     if (a === 'notes-probe') {
       // Разведка: какие поля amoCRM отдаёт у примечаний сделок (ищем признак закрепления).
       const keys = {}, params = {}, types = {}, pinned = [];
