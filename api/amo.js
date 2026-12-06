@@ -105,7 +105,7 @@ module.exports = async (req, res) => {
         }
         if (map[amoId] && await getDoc('members', map[amoId])) { out.push({ amoId, id: map[amoId], exists: true }); continue; }
         const email = String(x.email || '').trim().toLowerCase();
-        if (!/^[^@s]+@[^@s]+.[^@s]+$/.test(email)) { out.push({ amoId, error: 'нет почты в amoCRM' }); continue; }
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { out.push({ amoId, error: 'нет почты в amoCRM' }); continue; }
         const r = await sb('/auth/v1/admin/users', { method: 'POST', body: JSON.stringify({ email, email_confirm: true, user_metadata: { name: x.name } }) });
         if (!r.ok) { out.push({ amoId, error: /already|exists/i.test(JSON.stringify(r.body || '')) ? 'почта уже занята в «Брокс»' : 'Supabase не создал аккаунт' }); continue; }
         const id = r.body.id;
