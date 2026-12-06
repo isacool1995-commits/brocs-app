@@ -336,6 +336,19 @@ module.exports = async (req, res) => {
       }
       return res.json({ ok: true, after: last, scanned, found, notes, done: ids.length < 400 && scanned === ids.length });
     }
+    if (a === 'pin-file-test') {
+      const steps = {}; const noteId = Number(req.query.note);
+      const n = await amo('leads/notes/' + noteId).catch(e => ({ err: e.message })); steps.note = n && n.err ? n.err : { type: n && n.note_type, params: Object.keys((n && n.params) || {}) };
+      const p = (n && n.params) || {};
+      const acc = await amo('account?with=drive_url').catch(() => null); const drive = acc && acc.drive_url; steps.drive = !!drive;
+      if (p.file_uuid && drive) { const H = { headers: { Authorization: 'Bearer ' + TOKEN } };
+        const m1 = await fetch(drive + '/v1.0/files/' + p.file_uuid, H); steps.meta1 = m1.status;
+        const m2 = await fetch(drive + '/v1.0/files?filter[uuid][]=' + encodeURIComponent(p.file_uuid), H); const j2 = m2.ok ? await m2.json().catch(() => null) : null; steps.meta2 = m2.status + ' files=' + (j2 && j2._embedded && j2._embedded.files ? j2._embedded.files.length : 0);
+        const meta = j2 && j2._embedded && j2._embedded.files && j2._embedded.files[0]; steps.links = meta ? Object.keys(meta._links || {}) : null;
+        const href = meta && meta._links && meta._links.download && meta._links.download.href; if (href) { const fr = await fetch(href, H); steps.dl = fr.status + ' ' + fr.headers.get('content-type'); }
+        const v = p.version_uuid; if (v) { const m3 = await fetch(drive + '/v1.0/files/' + p.file_uuid + '/versions/' + v, H); steps.ver = m3.status; } }
+      return res.json(steps);
+    }
     if (a === 'pin-test') {
       // Проверка: отдаёт ли лента сделки (там есть признак «закреплено») доступ по токену интеграции.
       const r = await fetch('https://' + DOMAIN + '/ajax/v3/leads/' + Number(req.query.id) + '/events_timeline?limit=1', { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Requested-With': 'XMLHttpRequest' } });
