@@ -641,7 +641,7 @@ function pipeOf(id){ const ps=pipelines(); return ps.find(p=>p.id===id)||ps[0] }
 function stagesOf(pid){ const p=pipeOf(pid); return p.stages&&p.stages.length?p.stages:DEFAULT_STAGES }
 const stages=()=>stagesOf(S.pipe);
 const dealPipe=d=>(d.pipeline&&pipelines().some(p=>p.id===d.pipeline))?d.pipeline:MAIN;
-function setPipe(id){ S.pipe=id; try{ localStorage.setItem('broks.pipe',id) }catch(e){} }
+function setPipe(id){ S.pipe=id; try{ localStorage.setItem('broks.pipe',id) }catch(e){} setTimeout(syncHash,0) }
 function stageOf(id){ if(id===WON) return {id:WON,name:'Успешно',color:'var(--ok)'}; if(id===LOST) return {id:LOST,name:'Отказ',color:'var(--bad)'}; if(id===COLD) return {id:COLD,name:'Холодная',color:'#4F86C6'};
   for(const p of pipelines()){ const s=(p.stages&&p.stages.length?p.stages:DEFAULT_STAGES).find(s=>s.id===id); if(s) return s } return {id,name:'Без этапа',color:'#7A869A'} }
 function stageOptions(pid,cur){ return stagesOf(pid).map(s=>'<option value="'+esc(s.id)+'"'+(cur===s.id?' selected':'')+'>'+esc(s.name)+'</option>').join('')+'<option value="'+WON+'"'+(cur===WON?' selected':'')+'>Успешно реализовано</option><option value="'+LOST+'"'+(cur===LOST?' selected':'')+'>Закрыто: отказ</option><option value='+COLD+''+(cur===COLD?' selected':'')+'>Холодная</option>' }
@@ -879,7 +879,7 @@ async function start(user){
   const timer=setTimeout(()=>{ if(S.mode==='starting'){ S.mode='slow'; render() } },10000);
   let ok=await loadAll();
   if(ok&&!S.members[S.me]){ try{ await api('claim',{}); ok=await loadAll() }catch(e){} }
-  clearTimeout(timer); S.mode=ok?'live':(S.bootCache||S.mode==='live'?'live':'slow'); render(); if(ok) subscribe() }
+  clearTimeout(timer); S.mode=ok?'live':(S.bootCache||S.mode==='live'?'live':'slow'); render(); if(ok) subscribe(); restoreOpen() }
 async function apiPublic(action,payload){
   let r; try{ r=await fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({action},payload||{}))}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
   let j={}; try{ j=await r.json() }catch(e){}
@@ -912,12 +912,30 @@ document.addEventListener('submit',async e=>{ const id=e.target.id; if(!['loginF
     if(error) return lgMsg('Ссылка устарела. Запросите письмо ещё раз.');
     lgMsg('Пароль сохранён.',true); start(data.user) }) });
 async function logout(){ clearTimeout(cacheT); if(S.me) await idbSet('cache:'+S.me,null); try{ await sb.auth.signOut() }catch(e){} location.reload() }
-function offline(){ S.mode='local'; S.me='local'; S.members={local:{name:'Вы',role:'Руководитель',access:'r_admin',createdAt:now()}}; render() }
+function offline(){ S.mode='local'; S.me='local'; S.members={local:{name:'Вы',role:'Руководитель',access:'r_admin',createdAt:now()}}; render(); restoreOpen() }
 
 // ---------- навигация ----------
-function readHash(){ const h=(location.hash||'').slice(1); if(h==='team'){ S.view='settings'; S.setTab='users'; return } if(VIEWS.some(v=>v[0]===h)) S.view=h }
+// Адрес вида #deals?p=main&m=list&o=deal:a123 — после обновления страницы открываем то же место.
+function readHash(){ const raw=(location.hash||'').slice(1), h=raw.split('?')[0], q=new URLSearchParams(raw.split('?')[1]||'');
+  if(h==='team'){ S.view='settings'; S.setTab='users'; return }
+  if(VIEWS.some(v=>v[0]===h)) S.view=h;
+  if(q.get('p')) S.pipe=q.get('p');
+  if(q.get('m')==='list'||q.get('m')==='board') S.dealsMode=q.get('m');
+  if(q.get('t')) S.setTab=q.get('t');
+  const o=q.get('o'); if(o&&/^(deal|contact|company|task):/.test(o)){ const i=o.indexOf(':'); S.pendingOpen={kind:o.slice(0,i),id:o.slice(i+1)} } }
+function buildHash(){ const q=new URLSearchParams();
+  if(S.view==='deals'){ if(S.pipe) q.set('p',S.pipe); if(S.dealsMode==='list') q.set('m','list') }
+  if(S.view==='settings'&&S.setTab) q.set('t',S.setTab);
+  const o=S.overlay; if(o&&!o.isNew&&o.id&&/^(deal|contact|company|task)$/.test(o.kind)) q.set('o',o.kind+':'+o.id);
+  const qs=q.toString(); return '#'+S.view+(qs?'?'+qs:'') }
+function syncHash(){ if(S.pendingOpen) return; const h=buildHash(); if(location.hash!==h){ try{ history.replaceState(null,'',location.pathname+location.search+h) }catch(e){} } }
+// После загрузки данных открываем карточку из адреса; старую сделку сначала подгружаем из базы.
+async function restoreOpen(){ const p=S.pendingOpen; if(!p) return;
+  const col={deal:'deals',contact:'contacts',company:'companies',task:'tasks'}[p.kind];
+  if(!S[col][p.id]&&p.kind==='deal'&&sb) await loadDealFull(p.id);
+  S.pendingOpen=null; if(S[col][p.id]) openOverlay({kind:p.kind,id:p.id}); syncHash() }
 window.addEventListener('hashchange',()=>{ readHash(); render(true) });
-function go(v){ S.view=v; try{ history.replaceState(null,'','#'+v) }catch(e){} render(true); window.scrollTo(0,0) }
+function go(v){ S.view=v; render(true); syncHash(); window.scrollTo(0,0) }
 
 // ---------- отрисовка ----------
 function render(force){ dataChanged();
@@ -1654,8 +1672,8 @@ function vSetup(){
   return h }
 
 // ---------- окна ----------
-function closeOverlay(){ S.overlay=null; $('#overlay').innerHTML='' }
-function openOverlay(o){ S.overlay=o; ({sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
+function closeOverlay(){ S.overlay=null; $('#overlay').innerHTML=''; syncHash() }
+function openOverlay(o){ S.overlay=o; setTimeout(syncHash,0); ({sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
 function applyLock(o){ const root=$('#overlay'); applyPerms(root); const ent={deal:'deals',task:'tasks',contact:'contacts',company:'companies'}[o.kind];
   if(!ent||o.isNew||S.overlay!==o) return; const rec=S[ent][o.id]; if(!rec) return; const ed=can(ent,'edit',rec), dl=can(ent,'del',rec);
   root.querySelectorAll('[data-a="deal-del"],[data-a="task-del"],[data-a="contact-del"],[data-a="company-del"]').forEach(b=>{ b.hidden=!dl });
@@ -2061,7 +2079,7 @@ const A={
       try{ const j=await api('block',{id,blocked:true}); S.members[id]=j.data; render(); closeOverlay(); toast('Доступ закрыт') }catch(e){ toast(e.message) } },'') },
   'member-unblock':async el=>{ if(!isBoss()) return; const id=el.dataset.id;
     try{ const j=await api('block',{id,blocked:false}); S.members[id]=j.data; if(S.overlay) closeOverlay(); render(); toast('Доступ возвращён. Сотрудник входит со своим паролем') }catch(e){ toast(e.message) } },
-  'set-tab':el=>{ S.setTab=el.dataset.v; render(true) },
+  'set-tab':el=>{ S.setTab=el.dataset.v; render(true); syncHash() },
   'mail-sync':()=>syncMail(true),
   'mail-compose':()=>openOverlay({kind:'mailcompose'}),
   'mail-boxes':()=>{ if(isBoss()) openOverlay({kind:'mailboxes'}) },
@@ -2128,7 +2146,7 @@ const A={
   'gen-pass':el=>{ const i=$('#'+(el.dataset.t||'m-pass')); if(i){ i.value=genPass(); i.focus(); i.select() } },
   logout:()=>logout(),
   'lg-mode':el=>showLogin(el.dataset.v),
-  'deals-mode':el=>{ S.dealsMode=el.dataset.v; render(true) },
+  'deals-mode':el=>{ S.dealsMode=el.dataset.v; render(true); syncHash() },
   'deals-status':el=>{ S.dealsStatus=el.dataset.v; render(true) },
   'task-filter':el=>{ S.taskFilter=el.dataset.v; render(true) },
   'contact-tab':el=>{ S.contactTab=el.dataset.v; render(true) },
