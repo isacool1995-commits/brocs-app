@@ -385,6 +385,20 @@ td.r,th.r{text-align:right}
 .scrim{position:fixed;inset:0;background:rgba(10,18,26,.45);z-index:20}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(1240px,100%);background:var(--bg);z-index:21;display:flex;flex-direction:column;box-shadow:-10px 0 30px rgba(0,0,0,.2);padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);padding-right:env(safe-area-inset-right,0px)}
 .dbody{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,390px) minmax(0,1fr);overflow:hidden}
+/* Сделка страницей: занимает всё место справа от меню, без затемнения */
+.drawer.page{left:220px;width:auto;box-shadow:none;animation:none;z-index:19}
+body.rail-min .drawer.page{left:64px}
+.drawer.page .dbody{grid-template-columns:minmax(0,390px) minmax(0,1fr) 250px}
+.dwid{overflow-y:auto;background:var(--surface-2);border-left:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:10px}
+.dwid h3{margin:0 2px 2px;font-size:15px}
+.wid{border-radius:10px;overflow:hidden;background:var(--surface);border:1px solid var(--line)}
+.wid>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:10px 12px;color:#fff;font-weight:800;font-size:15px}
+.wid>summary::-webkit-details-marker{display:none}
+.wid>summary::after{content:'⌄';margin-left:auto;font-size:16px}
+.wid[open]>summary::after{content:'⌃'}
+.wid .wb{padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:13px}
+.wid .wb .btn{justify-content:center}
+.wid-add{color:var(--accent);font-weight:700;background:none;border:0;text-align:left;cursor:pointer;padding:2px}
 .dleft{overflow-y:auto;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:14px;padding:14px 18px 24px}
 .dtop{display:flex;justify-content:space-between;gap:8px;margin:0 -8px}
 .cf-block{display:flex;flex-direction:column;gap:12px;padding-top:12px;border-top:1px solid var(--line)}
@@ -487,6 +501,8 @@ td.r,th.r{text-align:right}
 .waTo{font-size:12.5px;color:var(--muted);margin-right:auto;min-width:0}
 .btn.wa{background:#1F9D55;border-color:#1F9D55;color:#fff;text-decoration:none}
 .btn.wa:hover{filter:brightness(1.08)}
+@media (max-width:1280px){.drawer.page .dbody{grid-template-columns:minmax(0,360px) minmax(0,1fr)}.dwid{display:none}}
+@media (max-width:760px){.drawer.page{left:0}}
 @media (max-width:1000px){.dbody{grid-template-columns:minmax(250px,34%) minmax(0,1fr)}.dleft .grid2{grid-template-columns:1fr}.dleft{padding-inline:14px}}
 @media (max-width:540px){.dbody{grid-template-columns:1fr;overflow-y:auto}.dleft{overflow:visible;border-right:0;border-bottom:1px solid var(--line)}.dright{min-height:80vh}}
 .modal{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(540px,calc(100% - 32px));max-height:calc(100% - 40px);overflow-y:auto;background:var(--surface);border-radius:12px;z-index:31;box-shadow:0 20px 50px rgba(0,0,0,.3);display:flex;flex-direction:column}
@@ -937,7 +953,7 @@ async function start(user){
   const cache=await idbGet('cache:'+user.id);
   if(cache&&cache.cols&&cache.cols.members&&cache.cols.members[user.id]&&Date.now()-(cache.saved||0)<CACHE_DAYS*864e5){
     COLS.forEach(c=>{ if(cache.cols[c]) S[c]=cache.cols[c] }); S.stages=((S.config||{}).pipeline||{}).stages||null; S.bootCache=cache; S.mode='live'; S.syncing=true; dataChanged() }
-  render();
+  render(); if(S.pendingOpen&&S.bootCache) restoreOpen();
   const timer=setTimeout(()=>{ if(S.mode==='starting'){ S.mode='slow'; render() } },10000);
   let ok=await loadAll();
   if(ok&&!S.members[S.me]){ try{ await api('claim',{}); ok=await loadAll() }catch(e){} }
@@ -997,7 +1013,7 @@ async function restoreOpen(){ const p=S.pendingOpen; if(!p) return;
   if(!S[col][p.id]&&p.kind==='deal'&&sb) await loadDealFull(p.id);
   S.pendingOpen=null; if(S[col][p.id]) openOverlay({kind:p.kind,id:p.id}); syncHash() }
 window.addEventListener('hashchange',()=>{ readHash(); render(true) });
-function go(v){ S.view=v; render(true); syncHash(); window.scrollTo(0,0) }
+function go(v){ if(S.overlay&&S.overlay.kind==='deal'){ S.overlay=null; $('#overlay').innerHTML='' } S.view=v; render(true); syncHash(); window.scrollTo(0,0) }
 
 // ---------- отрисовка ----------
 function render(force){ dataChanged(); setTimeout(()=>drawAi(),0); if(S.view!=='deals'&&S.bulk) S.bulk=null; setTimeout(bulkBar,0);
@@ -1888,6 +1904,19 @@ function clientName(d){ const c=S.contacts[d.contact], co=S.companies[d.company]
 function fillTpl(t,d){ const c=S.contacts[d.contact]; const nm=c&&c.name?c.name.split(/\s+/)[0]:'';
   let s=t.split('{сумма}').join(rub(d.budget)).split('{менеджер}').join(memberName(S.me)).split('{ответственный}').join(memberName(d.owner)); s=nm?s.split('{имя}').join(nm):s.replace(/\{имя\},?\s*/g,''); return s.charAt(0).toUpperCase()+s.slice(1) }
 
+// Виджеты сделки, как в amoCRM: каждый — сворачиваемый блок со своим цветом.
+function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), calls=list('chat').filter(c=>c.deal===o.id&&c.type==='call').length, msgs=list('chat').filter(c=>c.deal===o.id&&c.channel==='whatsapp'&&c.type!=='call').length;
+  let h='<aside class="dwid" aria-label="Виджеты"><h3>Виджеты</h3>';
+  if(wa.length) h+='<details class="wid" open><summary style="background:#25D366"><i class="wa-ic" style="background-color:#fff0" aria-hidden="true"></i>WhatsApp</summary><div class="wb">'+
+    (ph?'<div>Клиент: <b class="num">'+esc(fmtPhone(ph))+'</b></div>':'<div style="color:var(--warn)">У контакта нет телефона</div>')+
+    '<div style="color:var(--muted)">Сообщений в сделке: '+msgs+'</div>'+
+    '<button type="button" class="btn sm wa-btn" data-a="wa-open">Открыть переписку</button>'+
+    '<div style="color:var(--muted)">Писать с номера:</div>'+wa.map(n=>'<button type="button" class="btn sm" data-a="ph-wa" data-from="'+esc(n)+'">'+esc(fmtPhone(n))+' · '+waViaName(n)+'</button>').join('')+'</div></details>';
+  if(pbxOn()) h+='<details class="wid" open><summary style="background:#2F6FDB">📞 Телефония</summary><div class="wb">'+
+    '<div style="color:var(--muted)">Звонков в сделке: '+calls+'</div>'+(ph?'<button type="button" class="btn sm primary" data-a="pbx-call">Позвонить '+esc(fmtPhone(ph))+'</button>':'<div style="color:var(--warn)">У контакта нет телефона</div>')+'</div></details>';
+  if((d.pinned||[]).length) h+='<details class="wid"><summary style="background:#C9A227">📌 Закреплено · '+d.pinned.length+'</summary><div class="wb"><button type="button" class="btn sm" data-a="pins-goto">Показать в ленте</button></div></details>';
+  if(isBoss()) h+='<button type="button" class="wid-add" data-a="wid-add">+ Добавить виджеты</button>';
+  return h+'</aside>' }
 function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.full[o.id])) loadDealFull(o.id); if(o.isNew&&!o.pipe) o.pipe=pipeOf(S.pipe).id; const d=o.isNew?{title:'',budget:'',pipeline:o.pipe,stage:o.stage||stagesOf(o.pipe)[0].id,owner:S.me,contact:o.contact||'',company:'',tags:[]}:S.deals[o.id];
   if(!d){ closeOverlay(); return }
   if(!o.pipe) o.pipe=dealPipe(d); const stOpts=stageOptions(o.pipe,d.stage);
@@ -1905,7 +1934,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
     '<div id="cp-note" class="cpane" hidden><textarea class="inp" id="noteText" rows="2" placeholder="Что обсудили с клиентом? Примечание видит вся команда."></textarea><div class="crow"><span class="waTo"></span><button type="button" class="btn sm primary" data-a="note-add">Добавить примечание</button></div></div>'+
     '<div id="cp-task" class="cpane" hidden><input class="inp" id="qt-text" placeholder="Что сделать: позвонить, отправить КП…"><div class="crow"><select class="inp" id="qt-type" style="width:auto">'+TASK_TYPES.map(x=>'<option>'+x+'</option>').join('')+'</select><input class="inp" id="qt-due" type="datetime-local" style="width:auto" value="'+toLocalInput((()=>{const x=new Date();x.setDate(x.getDate()+1);x.setHours(10,0,0,0);return x.toISOString()})())+'"><select class="inp" id="qt-owner" style="width:auto">'+memberOptions(d.owner||S.me,true)+'</select><button type="button" class="btn sm primary" data-a="qt-add">Поставить задачу</button></div></div>'+
    '</div>';
-  $('#overlay').innerHTML='<div class="scrim" data-a="close"></div><aside class="drawer" role="dialog" aria-modal="true" aria-label="Сделка"><div class="dbody">'+
+  $('#overlay').innerHTML='<aside class="drawer page" role="dialog" aria-label="Сделка"><div class="dbody">'+
    '<div class="dleft">'+
     '<div class="dtop"><button class="btn sm ghost" data-a="close">← Закрыть</button><span style="display:flex;gap:4px">'+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
     '<input class="dtitle" id="d-title" form="dealForm" required value="'+esc(d.title)+'" placeholder="Название сделки" aria-label="Название сделки">'+
@@ -1927,6 +1956,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
     '<div id="clientBox"></div>'+
    '</div>'+
    '<div class="dright"><div id="pinBox"></div><div id="waBar"></div><div class="feedwrap" id="feedWrap"><div class="feed" id="feed">'+(o.isNew?emptyBox('Здесь будет переписка','Сначала заполните название и нажмите «Создать сделку».'):'')+'</div></div>'+composer+'</div>'+
+  (o.isNew?'':dealWidgets(d))+
   '</div></aside>';
   if(o.isNew) o.tags=(d.tags||[]).slice();
   renderStageBar(d.stage); renderDealTags(true);
@@ -2463,6 +2493,8 @@ const A={
     if(o.waOnly&&sb&&d.contact){ const ids=list('deals').filter(x=>x.contact===d.contact).map(x=>x.id).slice(0,50);
       const {data}=await sb.from('docs').select('id,data').eq('col','chat').in('data->>deal',ids).limit(900); (data||[]).forEach(r=>{ S.chat[r.id]=r.data }); if(S.overlay===o) renderDealLive(true) }
     const w=$('#waText'); if(w) w.focus() },
+  'wid-add':()=>{ closeOverlay(); S.setTab='messaging'; go('settings') },
+  'pins-goto':()=>{ const p=document.querySelector('.pins'); if(p){ p.open=true; p.scrollIntoView({block:'start'}) } },
   'wa-close':()=>{ const o=S.overlay; if(o){ o.waOnly=false; renderDealLive(true) } },
   'wz-history':async (el,e,quiet)=>{ const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
     try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a=iframe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({deal:o.id})}); const j=await r.json().catch(()=>({}));
