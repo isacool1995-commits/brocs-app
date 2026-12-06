@@ -45,6 +45,14 @@ async function bulk(rows) {
     if (!r.ok) throw new Error('База не приняла записи: ' + (r.body && (r.body.message || r.body.hint) || r.status));
   }
 }
+// Типы задач аккаунта amoCRM (Связаться, Встреча, Презентация, Каспи…)
+let TTcache = null;
+async function taskTypes() {
+  if (TTcache) return TTcache;
+  const acc = await amo('account?with=task_types').catch(() => null);
+  TTcache = {}; ((acc && acc._embedded && acc._embedded.task_types) || []).forEach(t => { TTcache[t.id] = t.name; });
+  return TTcache;
+}
 async function all(path, key, max) {
   const out = [];
   for (let page = 1; page <= (max || 40); page++) {
@@ -181,7 +189,7 @@ async function importLeads(query, st, users) {
   });
   // Задачи
   const tasks = await all('tasks?filter[entity_type]=leads&' + ids.map(id => 'filter[entity_id][]=' + id).join('&'), 'tasks', 10);
-  const TT = { 1: 'Звонок', 2: 'Встреча', 3: 'Письмо' };
+  const TT = Object.assign({ 1: 'Связаться', 2: 'Встреча' }, await taskTypes());
   tasks.forEach(t => rows.push({ col: 'tasks', id: 'at' + t.id, data: { text: (t.text || 'Задача') + (t.result && t.result.text ? ' — ' + t.result.text : ''), type: TT[t.task_type_id] || 'Дело',
     due: iso(t.complete_till), owner: own(t.responsible_user_id), amoOwner: uname(t.responsible_user_id), deal: 'a' + t.entity_id, done: !!t.is_completed,
     createdAt: iso(t.created_at), by: own(t.created_by), amoId: t.id } }));
@@ -616,11 +624,11 @@ module.exports = async (req, res) => {
       const ids = tasks.map(t => 'at' + t.id);
       const ex = await sb('/rest/v1/docs?col=eq.tasks&select=id,updated_at,data->>done&id=in.(' + ids.join(',') + ')');
       const doneHere = new Set((Array.isArray(ex.body) ? ex.body : []).filter(x => x.done === 'true').map(x => x.id)), had = new Set((Array.isArray(ex.body) ? ex.body : []).map(x => x.id)), updHere = {}; (Array.isArray(ex.body) ? ex.body : []).forEach(x => { updHere[x.id] = new Date(x.updated_at).getTime(); });
-      const TT = { 1: 'Звонок', 2: 'Встреча', 3: 'Письмо' }, rows = [], unmapped = {};
+      const TT = Object.assign({ 1: 'Связаться', 2: 'Встреча' }, await taskTypes()), rows = [], unmapped = {};
       for (const t of tasks) {
         const id = 'at' + t.id;
         if (doneHere.has(id) && !t.is_completed) continue; // в «Брокс» уже выполнили
-        if (had.has(id) && updHere[id] >= t.updated_at * 1000) continue; // в «Брокс» свежее — не трогаем
+        if (req.query.force !== '1' && had.has(id) && updHere[id] >= t.updated_at * 1000) continue; // в «Брокс» свежее — не трогаем
         const link = t.entity_type === 'leads' ? { deal: 'a' + t.entity_id } : t.entity_type === 'contacts' ? { contact: 'ac' + t.entity_id } : t.entity_type === 'companies' ? { company: 'aco' + t.entity_id } : {};
         const owner = own(t.responsible_user_id); if (!owner) unmapped[names[String(t.responsible_user_id)] || t.responsible_user_id] = (unmapped[names[String(t.responsible_user_id)] || t.responsible_user_id] || 0) + 1;
         rows.push({ col: 'tasks', id, data: Object.assign({ text: (t.text || 'Задача') + (t.result && t.result.text ? ' — ' + t.result.text : ''), type: TT[t.task_type_id] || 'Дело',
