@@ -133,8 +133,13 @@ module.exports = async (req, res) => {
       // Сотрудники в Wazzup — это пользователи amoCRM, поэтому автора указываем по amoId. Не принял — отправляем без автора.
       const msg = { channelId: ch.id, chatType: channel, chatId, text, crmMessageId };
       let r = await wz('POST', 'message', me.amoId ? Object.assign({ crmUserId: String(me.amoId) }, msg) : msg);
-      if (!r.ok && me.amoId && /user/i.test(JSON.stringify(r.body || ''))) r = await wz('POST', 'message', msg);
-      if (!r.ok) return res.status(400).json({ error: 'Wazzup не отправил сообщение: ' + wzError(r) });
+      if (!r.ok && me.amoId) r = await wz('POST', 'message', Object.assign({}, msg, { crmMessageId: newId() }));
+      // Полный ответ Wazzup на последнюю отправку — для разбора, если снова откажет
+      await putDoc('config', 'messaging_send', { provider: 'wazzup', ok: r.ok, status: r.status, body: r.ok ? null : r.body, channel: ch.id, at: new Date().toISOString() }).catch(() => {});
+      if (!r.ok) {
+        const d = r.body && Array.isArray(r.body.data) && r.body.data[0];
+        return res.status(400).json({ error: 'Wazzup не отправил сообщение: ' + ((d && (d.description || d.code)) || wzError(r)) });
+      }
       const now = new Date().toISOString(), msgId = (r.body && r.body.messageId) || crmMessageId;
       const doc = { deal: row.id, contact: row.data.contact, owner: row.data.owner || '', channel, dir: 'out', text, type: 'text',
         from: ch.phone || '', chatId, source: 'crm', by: user.id, msgId, status: 'sent', provider: 'wazzup', at: now };
