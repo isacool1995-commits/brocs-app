@@ -47,17 +47,25 @@ module.exports = async (req, res) => {
         const f = await amo(e + '/custom_fields?limit=250');
         fields[e] = ((f && f._embedded && f._embedded.custom_fields) || []).map(x => ({ id: x.id, name: x.name, type: x.type, code: x.code || '', enums: (x.enums || []).map(v => v.value).slice(0, 30) }));
       }
-      const counts = {};
-      for (const e of ['leads', 'contacts', 'companies', 'tasks', 'leads/notes']) counts[e] = await count(e);
       const scan = {
         at: new Date().toISOString(), domain: DOMAIN, account: acc && acc.name,
         pipelines: ((pipes && pipes._embedded && pipes._embedded.pipelines) || []).map(p => ({ id: p.id, name: p.name, main: !!p.is_main,
           statuses: ((p._embedded && p._embedded.statuses) || []).map(s => ({ id: s.id, name: s.name, color: s.color, type: s.type })) })),
         users: ((users && users._embedded && users._embedded.users) || []).map(u => ({ id: u.id, name: u.name, email: u.email, active: !(u.rights && u.rights.is_active === false) })),
-        fields, counts
+        fields, counts: ((await getDoc('config', 'amo_scan')) || {}).counts || {}
       };
       await putDoc('config', 'amo_scan', scan);
       return res.json(Object.assign({ ok: true }, scan));
+    }
+    if (a === 'count') {
+      // Подсчёт одного вида записей: укладывается в лимит времени функции, итог дописывается в разведку.
+      const e = String(req.query.e || '');
+      if (!['leads', 'contacts', 'companies', 'tasks', 'leads/notes', 'contacts/notes', 'companies/notes', 'events'].includes(e)) return res.status(400).json({ error: 'Неизвестный вид записей.' });
+      const n = await count(e);
+      const scan = (await getDoc('config', 'amo_scan')) || {};
+      scan.counts = Object.assign({}, scan.counts, { [e]: n });
+      await putDoc('config', 'amo_scan', scan);
+      return res.json({ ok: true, e, n });
     }
     return res.status(400).json({ error: 'Неизвестное действие.' });
   } catch (e) {
