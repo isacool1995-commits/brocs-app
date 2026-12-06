@@ -179,6 +179,15 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 @media (prefers-reduced-motion:reduce){.callbar .cb-ic{animation:none}}
 .callbar .mt{color:var(--muted);font-size:12.5px}
 .callbar .cb-t{font-weight:800;font-size:16px;min-width:44px;text-align:right}
+.sipbtn+.bell{margin-top:0}
+.sip-ic{position:relative;display:inline-flex}
+.sip-ic svg{width:18px;height:18px}
+.sip-dot{position:absolute;right:-3px;bottom:-2px;width:8px;height:8px;border-radius:50%;border:2px solid var(--rail);background:var(--muted)}
+.sip-dot.ok{background:var(--ok)}.sip-dot.warn{background:var(--warn)}.sip-dot.bad{background:var(--bad)}
+.ph-note{color:var(--muted);font-weight:600;margin-left:4px}
+.callbar .cb-ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.callbar .cb-no{background:var(--bad);border-color:var(--bad);color:#fff}
+.callbar.sip.ringing{border-left-color:var(--warn)}
 .callbar .cb-x{border:0;background:none;font-size:20px;line-height:1;color:var(--muted);cursor:pointer;padding:2px 4px}
 .pipe-dd>summary{list-style:none;display:flex;align-items:center;gap:6px;cursor:pointer;padding:4px 8px;margin-left:-8px;border-radius:8px;user-select:none}
 .pipe-dd>summary::-webkit-details-marker{display:none}
@@ -495,6 +504,7 @@ table.perm select{font-weight:700;height:32px}
       <span><b>Брокс</b><small>CRM команды</small></span>
     </a>
     <nav class="nav" id="nav"></nav>
+    <button type="button" class="bell sipbtn" id="sipBtn" data-a="sip-open" hidden></button>
     <button type="button" class="bell" id="bell" data-a="ntf-toggle" aria-expanded="false" hidden></button>
     <div class="rail-foot" id="railfoot"></div>
     <button type="button" class="rail-tgl" id="railTgl" data-a="rail-toggle" aria-label="Свернуть меню" title="Свернуть меню"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg><span class="lbl">Свернуть меню</span></button>
@@ -555,11 +565,13 @@ table.perm select{font-weight:700;height:32px}
 <div id="dfLayer"></div>
 <div id="ntfPop" class="ntf-pop" aria-live="polite"></div>
 <div id="callBar" aria-live="polite"></div>
+<audio id="sipAudio" autoplay></audio>
 
 <script>
 (function(){
 const ICONS={
   bell:'<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  phone:'<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
   home:'<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/>',
   deals:'<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
   tasks:'<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/>',
@@ -806,7 +818,7 @@ function render(force){
   html+=({home:vHome,deals:vDeals,tasks:vTasks,contacts:vContacts,reports:vReports,team:vTeam,setup:vSetup,settings:vSettings,mail:vMail}[S.view])();
   main.innerHTML=html; applyPerms(main);
   if(S.overlay&&S.overlay.kind==='deal'&&!S.overlay.isNew){ renderDealLive(); updateWa() }
-  renderBell(); if(S.ntfOpen) drawNtf();
+  renderBell(); renderSip(); if(S.ntfOpen) drawNtf();
   renderDfBtn(); if(S.dfOpen&&S.view!=='deals') dfToggle(false)
 }
 document.addEventListener('focusout',()=>{ setTimeout(()=>{ if(pendingRender) render() },0) });
@@ -1220,23 +1232,95 @@ function vSetPbx(){ const p=(S.config&&S.config.pbx)||{}, sy=(S.config&&S.config
     (noExt.length?'<p class="notice warn" style="margin:0">Без внутреннего номера: '+noExt.map(m=>esc(memberName(m.id))).join(', ')+'. Они не смогут звонить из сделки, а их звонки попадут в CRM без имени менеджера. Номер задаётся в карточке пользователя в разделе «Пользователи».</p>':'')+
     '<span class="set-hint" style="margin:0">Звонок из сделки сначала звонит на внутренний номер менеджера (софтфон или приложение onlinePBX), а когда он ответит — клиенту. Все звонки с записью разговора появляются в ленте сделки в течение минуты.</span></div></section>';
   return h }
+// Телефон в браузере: номер onlinePBX регистрируется прямо со страницы «Брокс» (WebRTC, wss://<домен АТС>:8082).
+// SIP-пароль номера хранится только в этом браузере и в базу не попадает.
+const SIP={ua:null,state:'off',err:'',session:null,lib:null,tried:false};
+const SIP_PC={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+const sipKey=()=>'broks.sip.'+S.me;
+function sipCfg(){ try{ return JSON.parse(localStorage.getItem(sipKey())||'null')||{} }catch(e){ return {} } }
+function sipSave(c){ try{ localStorage.setItem(sipKey(),JSON.stringify(c)) }catch(e){} }
+const myExt=()=>String((S.members[S.me]||{}).ext||'');
+function loadJsSip(){ if(window.JsSIP) return Promise.resolve(window.JsSIP); if(SIP.lib) return SIP.lib;
+  SIP.lib=new Promise((ok,bad)=>{ const sc=document.createElement('script'); sc.src='https://cdnjs.cloudflare.com/ajax/libs/jssip/3.12.0/jssip.min.js';
+    sc.integrity='sha384-1P/fuQbgbz98q82MgmDK/GNKqtF5Oq2T7xE3e7T3wJwcNFpQGILcaDpJuTgHrDCt'; sc.crossOrigin='anonymous';
+    sc.onload=()=>ok(window.JsSIP); sc.onerror=()=>{ SIP.lib=null; bad(new Error('Не загрузился модуль телефона. Проверьте интернет.')) }; document.head.appendChild(sc) });
+  return SIP.lib }
+async function sipStart(){ const c=sipCfg(), dom=((S.config&&S.config.pbx)||{}).domain||'', ext=myExt();
+  if(!dom||!ext||!c.pass){ sipStop(); return }
+  sipStop(true); SIP.state='connecting'; SIP.err=''; renderSip();
+  try{ const J=await loadJsSip();
+    const ua=new J.UA({sockets:[new J.WebSocketInterface('wss://'+dom+':8082')],uri:'sip:'+ext+'@'+dom,password:c.pass,register:true,session_timers:false,user_agent:'Broks CRM'});
+    ua.on('registered',()=>{ if(SIP.ua!==ua) return; SIP.state='on'; SIP.err=''; renderSip() });
+    ua.on('unregistered',()=>{ if(SIP.ua===ua&&SIP.state==='on'){ SIP.state='connecting'; renderSip() } });
+    ua.on('registrationFailed',e=>{ if(SIP.ua!==ua) return; SIP.state='error';
+      SIP.err=/auth|401|403|forbidden/i.test(String(e.cause||''))?'Неверный пароль номера '+ext+'. Скопируйте его заново из панели onlinePBX.':'Не удалось подключить номер '+ext+(e.cause?' ('+e.cause+')':'')+'.'; renderSip() });
+    ua.on('disconnected',()=>{ if(SIP.ua===ua&&SIP.state==='on'){ SIP.state='connecting'; renderSip() } });
+    ua.on('newRTCSession',e=>sipSession(e.session,e.originator));
+    SIP.ua=ua; ua.start() }
+  catch(e){ SIP.state='error'; SIP.err=e.message; renderSip() } }
+function sipStop(silent){ if(SIP.ua){ const u=SIP.ua; SIP.ua=null; try{ u.stop() }catch(e){} } SIP.state='off'; if(!silent) renderSip() }
+function renderSip(){ const b=$('#sipBtn'); if(!b) return; const show=!!S.me&&pbxOn(); b.hidden=!show; if(!show) return;
+  if(!SIP.tried&&sipCfg().on){ SIP.tried=true; sipStart() }
+  const st={on:['ok','Телефон · '+myExt()],connecting:['warn','Подключаем…'],error:['bad','Телефон: ошибка'],off:['muted','Телефон выключен']}[SIP.state];
+  b.innerHTML='<span class="sip-ic">'+icon('phone')+'<i class="sip-dot '+st[0]+'"></i></span><span class="lbl">'+esc(st[1])+'</span>';
+  b.title=SIP.state==='on'?'Номер '+myExt()+' в сети: звонки идут через браузер':SIP.err||st[1];
+  if(S.overlay&&S.overlay.kind==='sip') drawSip() }
+function drawSip(){ const ext=myExt(), c=sipCfg(), dom=((S.config&&S.config.pbx)||{}).domain||'';
+  const stTxt={on:'<span class="pill ok">✓ В сети</span> Звонки из сделок идут прямо через браузер.',connecting:'<span class="pill warn">Подключаем…</span>',error:'<span class="pill bad">Ошибка</span> '+esc(SIP.err),off:'<span class="pill">Выключен</span>'}[SIP.state];
+  modal('Мой телефон',
+    (ext?'<p style="margin:0">Внутренний номер onlinePBX: <b class="num">'+esc(ext)+'</b>'+(dom?' · '+esc(dom):'')+'</p>'
+      :'<p class="notice warn" style="margin:0">Вам не назначен внутренний номер. Администратор вписывает его в «Настройки → Пользователи».</p>')+
+    '<div class="f"><label for="sip-pass">Пароль номера (SIP)</label><input class="inp" id="sip-pass" type="password" autocomplete="new-password" placeholder="'+(c.pass?'Сохранён в этом браузере':'Пароль из панели onlinePBX')+'"'+(ext?'':' disabled')+'></div>'+
+    '<p class="set-hint" style="margin:0">Пароль есть в панели onlinePBX: «Настройка АТС» → пользователь '+esc(ext||'…')+' → поле «Пароль» (значок глаза показывает его). Пароль хранится только в этом браузере. Говорить можно через наушники или микрофон компьютера, программу устанавливать не нужно.</p>'+
+    '<div class="permx" style="padding:10px 0 0;border-top:1px solid var(--line)"><div>'+stTxt+'</div>'+(SIP.state==='on'?'<span class="set-hint" style="margin:0">Проверка звука: «Эхо-тест» позвонит на 9196, и вы услышите свой голос.</span>':'')+'</div>',
+    (SIP.state==='on'||SIP.state==='connecting'?'<button class="btn" data-a="sip-off">Выключить</button>':'')+(SIP.state==='on'?'<button class="btn" data-a="sip-echo">Эхо-тест</button>':'')+'<button class="btn" data-a="close">Закрыть</button>'+(ext?'<button class="btn primary" data-a="sip-on">'+(c.pass?'Подключить':'Сохранить и подключить')+'</button>':'')) }
+function dealByPhone(ph){ const c=list('contacts').find(x=>normPhone(x.phoneNorm||x.phone)===ph); if(!c) return null;
+  return list('deals').filter(x=>x.contact===c.id&&isOpen(x)).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))[0]||null }
+function sipCause(c){ return ({'User Denied Media Access':'Разрешите браузеру доступ к микрофону и повторите.','Busy':'Номер занят.','Rejected':'Звонок отклонён.','Unavailable':'Абонент недоступен.','Not Found':'Номер не найден.','Request Timeout':'Абонент не ответил.','Canceled':'Звонок отменён.','No Answer':'Абонент не ответил.','Connection Error':'Нет связи с АТС.'})[c]||('Звонок не состоялся: '+c) }
+function sipCall(phone,dealId){ if(!SIP.ua||SIP.state!=='on'){ toast('Телефон в браузере не подключён'); return false }
+  if(SIP.session&&!SIP.session.isEnded()){ toast('Сначала завершите текущий звонок'); return false }
+  const dom=((S.config&&S.config.pbx)||{}).domain;
+  try{ SIP.nextDeal=dealId||''; SIP.ua.call('sip:'+phone+'@'+dom,{mediaConstraints:{audio:true,video:false},pcConfig:SIP_PC,rtcOfferConstraints:{offerToReceiveAudio:true,offerToReceiveVideo:false}}); return true }
+  catch(e){ toast('Не получилось позвонить: '+e.message); return false } }
+function sipSession(ss,origin){ const remote=origin==='remote';
+  if(SIP.session&&!SIP.session.isEnded()){ if(remote) try{ ss.terminate({status_code:486}) }catch(e){} return }
+  SIP.session=ss; const u=(ss.remote_identity&&ss.remote_identity.uri&&ss.remote_identity.uri.user)||'', ph=normPhone(u)||u, d=dealByPhone(ph);
+  S.call={sip:true,dir:remote?'in':'out',phone:ph,state:remote?'ringing':'calling',at:now(),deal:remote?(d&&d.id):(SIP.nextDeal||(d&&d.id)),name:(ss.remote_identity&&ss.remote_identity.display_name)||''};
+  const hook=pc=>pc.addEventListener('track',ev=>{ const a=$('#sipAudio'); if(a&&ev.streams[0]){ a.srcObject=ev.streams[0]; a.play&&a.play().catch(()=>{}) } });
+  if(ss.connection) hook(ss.connection); ss.on('peerconnection',e=>hook(e.peerconnection));
+  ss.on('confirmed',()=>{ if(SIP.session!==ss) return; sipRing(false); S.call.state='talk'; S.call.at=now(); drawCallBar() });
+  ss.on('ended',()=>sipDone(ss));
+  ss.on('failed',e=>{ sipDone(ss); if(!remote&&e.cause&&e.cause!=='Canceled') toast(sipCause(e.cause)) });
+  if(remote){ sipRing(true); ntfPopup({at:now(),icon:'📞',title:'Входящий звонок'+(d?' · '+clientName(d):''),text:fmtPhone(ph)+(d?' · '+d.title:' · новый клиент'),deal:d&&d.id}) }
+  clearInterval(S.callT); drawCallBar(); S.callT=setInterval(tickCallBar,1000) }
+function sipDone(ss){ if(SIP.session!==ss) return; SIP.session=null; sipRing(false); const a=$('#sipAudio'); if(a) a.srcObject=null; endCall() }
+// Гудок входящего: короткий сигнал раз в три секунды, пока звонок не приняли или не сбросили
+function sipRing(on){ clearInterval(SIP.ringT); if(!on) return;
+  try{ const ctx=SIP.ac||(SIP.ac=new (window.AudioContext||window.webkitAudioContext)()); if(ctx.resume) ctx.resume();
+    const beep=()=>{ const o=ctx.createOscillator(), g=ctx.createGain(); o.frequency.value=480; g.gain.value=.09; o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime+1) };
+    beep(); SIP.ringT=setInterval(beep,3000) }catch(e){} }
 // Номера WhatsApp, с которых пишет «Брокс» («Настройки → Мессенджеры»).
 function waNumbers(){ return String(((S.config&&S.config.messaging)||{}).numbers||'').split(/[,;\s]+/).map(normPhone).filter(Boolean) }
 // Плашка «Идёт звонок»: появляется при звонке из сделки и при входящем, гаснет по событию завершения из onlinePBX.
-function callBar(x){ S.call=Object.assign({at:now()},x); clearInterval(S.callT); drawCallBar(); S.callT=setInterval(tickCallBar,1000) }
+function callBar(x){ if(S.call&&S.call.sip) return; S.call=Object.assign({at:now()},x); clearInterval(S.callT); drawCallBar(); S.callT=setInterval(tickCallBar,1000) }
 function endCall(){ S.call=null; clearInterval(S.callT); const b=$('#callBar'); if(b) b.innerHTML='' }
-function callEnded(v){ const c=S.call; if(!c||!v) return; if((v.uuid&&v.uuid===c.uuid)||(v.phone&&normPhone(v.phone)===c.phone)) endCall() }
+function callEnded(v){ const c=S.call; if(!c||!v||c.sip) return; if((v.uuid&&v.uuid===c.uuid)||(v.phone&&normPhone(v.phone)===c.phone)) endCall() }
 function drawCallBar(){ const c=S.call, b=$('#callBar'); if(!b) return; if(!c){ b.innerHTML=''; return }
   const ct=list('contacts').find(x=>normPhone(x.phoneNorm||x.phone)===c.phone), name=c.name||(ct&&ct.name)||'Клиент';
-  b.innerHTML='<div class="callbar '+(c.dir==='in'?'in':'out')+'" role="status"><span class="cb-ic" aria-hidden="true">📞</span><div class="grow"><b>'+(c.dir==='in'?'Входящий звонок':'Идёт звонок')+'</b><div class="mt">'+esc(name)+' · <span class="num">'+esc(fmtPhone(c.phone))+'</span>'+(c.ext?' · внутр. '+esc(c.ext):'')+'</div></div><span class="cb-t num"></span>'+
-    (c.deal&&S.deals[c.deal]?'<button type="button" class="btn sm" data-a="open-deal" data-id="'+esc(c.deal)+'">Открыть сделку</button>':'')+'<button type="button" class="cb-x" data-a="call-bar-close" aria-label="Скрыть" title="Скрыть">×</button></div>';
+  const title=c.sip?({ringing:'Входящий звонок',calling:'Вызываем…',talk:'Разговор'})[c.state]:(c.dir==='in'?'Входящий звонок':'Идёт звонок');
+  const muted=c.sip&&SIP.session&&SIP.session.isMuted&&SIP.session.isMuted().audio;
+  const ctl=!c.sip?'':c.state==='ringing'?'<button type="button" class="btn sm cb-ok" data-a="sip-answer">Ответить</button><button type="button" class="btn sm cb-no" data-a="sip-hangup">Отклонить</button>'
+    :(c.state==='talk'?'<button type="button" class="btn sm" data-a="sip-mute" aria-pressed="'+!!muted+'">'+(muted?'🔇 Микрофон выкл.':'🎙 Микрофон')+'</button>':'')+'<button type="button" class="btn sm cb-no" data-a="sip-hangup">Положить трубку</button>';
+  b.innerHTML='<div class="callbar '+(c.dir==='in'?'in':'out')+(c.sip?' sip '+c.state:'')+'" role="status"><span class="cb-ic" aria-hidden="true">📞</span><div class="grow"><b>'+title+'</b><div class="mt">'+esc(name)+' · <span class="num">'+esc(fmtPhone(c.phone))+'</span>'+(c.ext?' · внутр. '+esc(c.ext):'')+'</div></div><span class="cb-t num"></span>'+
+    (c.deal&&S.deals[c.deal]?'<button type="button" class="btn sm" data-a="open-deal" data-id="'+esc(c.deal)+'">Открыть сделку</button>':'')+ctl+(c.sip?'':'<button type="button" class="cb-x" data-a="call-bar-close" aria-label="Скрыть" title="Скрыть">×</button>')+'</div>';
   tickCallBar() }
-function tickCallBar(){ const c=S.call; if(!c) return; const sec=(Date.now()-new Date(c.at))/1000; if(sec>3600){ endCall(); return } const t=document.querySelector('#callBar .cb-t'); if(t) t.textContent=fmtDur(sec) }
+function tickCallBar(){ const c=S.call; if(!c) return; const sec=(Date.now()-new Date(c.at))/1000;
+  if(c.sip&&c.state!=='talk'){ const t=document.querySelector('#callBar .cb-t'); if(t) t.textContent=''; return } if(sec>3600){ endCall(); return } const t=document.querySelector('#callBar .cb-t'); if(t) t.textContent=fmtDur(sec) }
 function phMenu(show){ const m=$('#phMenu'), inp=$('#d-cphone'); if(!m||!inp) return;
   const ph=normPhone(inp.value); if(!show||!ph||S.phEdit){ m.hidden=true; return }
   const wa=waNumbers(), cur=(S.overlay||{}).waFrom||'';
   m.innerHTML='<div class="ph-h num">'+esc(fmtPhone(ph))+'</div>'+
-    (pbxOn()?'<button type="button" role="menuitem" data-a="pbx-call"><span class="ph-ic">📞</span>onlinePBX</button>':'<a role="menuitem" href="tel:+'+esc(ph)+'"><span class="ph-ic">📞</span>Позвонить с телефона</a>')+
+    (pbxOn()?'<button type="button" role="menuitem" data-a="pbx-call"><span class="ph-ic">📞</span>onlinePBX'+(SIP.state==='on'?' <small class="ph-note">через браузер</small>':'')+'</button>':'<a role="menuitem" href="tel:+'+esc(ph)+'"><span class="ph-ic">📞</span>Позвонить с телефона</a>')+
     wa.map(n=>'<button type="button" role="menuitem" data-a="ph-wa" data-from="'+esc(n)+'"'+(n===cur?' aria-current="true"':'')+'><i class="ph-wa" aria-hidden="true"></i>WhatsApp <span class="num">'+esc(fmtPhone(n))+'</span></button>').join('')+
     '<hr>'+
     '<button type="button" role="menuitem" data-a="copy" data-v="+'+esc(ph)+'"><span class="ph-ic">⧉</span>Копировать</button>'+
@@ -1325,7 +1409,7 @@ function vSetup(){
 
 // ---------- окна ----------
 function closeOverlay(){ S.overlay=null; $('#overlay').innerHTML='' }
-function openOverlay(o){ S.overlay=o; ({reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
+function openOverlay(o){ S.overlay=o; ({sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
 function applyLock(o){ const root=$('#overlay'); applyPerms(root); const ent={deal:'deals',task:'tasks',contact:'contacts',company:'companies'}[o.kind];
   if(!ent||o.isNew||S.overlay!==o) return; const rec=S[ent][o.id]; if(!rec) return; const ed=can(ent,'edit',rec), dl=can(ent,'del',rec);
   root.querySelectorAll('[data-a="deal-del"],[data-a="task-del"],[data-a="contact-del"],[data-a="company-del"]').forEach(b=>{ b.hidden=!dl });
@@ -1638,11 +1722,11 @@ function ntfPopup(x){ const id='p'+(++popSeq); S.ntfPops[id]=x; const box=$('#nt
   if(document.visibilityState!=='visible'&&('Notification' in window)&&Notification.permission==='granted'){
     try{ const n=new Notification(x.title,{body:x.text,tag:'broks-'+(x.deal||x.task||id)}); n.onclick=()=>{ window.focus(); ntfOpenItem(x); n.close() } }catch(e){} } }
 // Входящий звонок: карточка всплывает у менеджера с этим внутренним номером (или у всех, если номер неизвестен).
-function ringNtf(v){ if(!v.phone||Date.now()-new Date(v.at)>60000) return; const mine=(S.members[S.me]||{}).ext;
+function ringNtf(v){ if(!v.phone||Date.now()-new Date(v.at)>60000||(SIP.state==='on'&&SIP.session)) return; const mine=(S.members[S.me]||{}).ext;
   if(v.ext&&mine&&v.ext!==mine) return; const k='ring'+v.at, shown=S.ntfShown=S.ntfShown||{}; if(shown[k]) return; shown[k]=1;
   const c=list('contacts').find(x=>normPhone(x.phoneNorm||x.phone)===v.phone), d=c&&list('deals').filter(x=>x.contact===c.id&&isOpen(x)).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))[0];
   ntfPopup({at:v.at,icon:'📞',title:'Входящий звонок'+(c?' · '+c.name:''),text:fmtPhone(v.phone)+(d?' · '+d.title:' · новый клиент'),deal:d&&d.id});
-  callBar({dir:'in',phone:v.phone,uuid:v.uuid||'',ext:v.ext,deal:d&&d.id,at:v.at}) }
+  if(SIP.state!=='on') callBar({dir:'in',phone:v.phone,uuid:v.uuid||'',ext:v.ext,deal:d&&d.id,at:v.at}) }
 function ntfLive(n){ const v=n.data||{}; if(n.col==='chat'&&v.type==='call') callEnded({uuid:(v.call||{}).uuid,phone:(v.call||{}).phone});
   if(n.col==='config'&&n.id==='pbx_ring') ringNtf(v);
   else if(n.col==='config'&&n.id==='pbx_end') callEnded(v);
@@ -1826,7 +1910,17 @@ const A={
   'ph-tpl':()=>{ phMenu(false); const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const ch=$('#chatChannel'); if(ch) ch.value='whatsapp';
     const tp=document.querySelector('#cp-wa .tpls'); if(tp){ tp.classList.add('flash'); setTimeout(()=>tp.classList.remove('flash'),1600); const b=tp.querySelector('button'); if(b) b.focus() } },
   'call-bar-close':()=>endCall(),
-  'pbx-call':async el=>{ phMenu(false); const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
+  'sip-open':()=>openOverlay({kind:'sip'}),
+  'sip-on':()=>{ const p=$('#sip-pass').value, c=sipCfg(); if(!p&&!c.pass){ toast('Вставьте пароль номера'); $('#sip-pass').focus(); return }
+    sipSave({pass:p||c.pass,on:true}); SIP.tried=true;
+    if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia) navigator.mediaDevices.getUserMedia({audio:true}).then(st=>st.getTracks().forEach(t=>t.stop())).catch(()=>toast('Разрешите доступ к микрофону, иначе собеседник вас не услышит'));
+    sipStart() },
+  'sip-off':()=>{ const c=sipCfg(); c.on=false; sipSave(c); sipStop() },
+  'sip-echo':()=>{ closeOverlay(); sipCall('9196') },
+  'sip-answer':()=>{ const ss=SIP.session; if(!ss) return; sipRing(false); try{ ss.answer({mediaConstraints:{audio:true,video:false},pcConfig:SIP_PC}) }catch(e){ toast('Не получилось ответить: '+e.message) } },
+  'sip-hangup':()=>{ const ss=SIP.session; if(ss) try{ ss.terminate() }catch(e){ sipDone(ss) } },
+  'sip-mute':()=>{ const ss=SIP.session; if(!ss) return; if(ss.isMuted().audio) ss.unmute({audio:true}); else ss.mute({audio:true}); drawCallBar() },
+  'pbx-call':async el=>{ phMenu(false); if(SIP.state==='on'){ const o=S.overlay, ph=normPhone(($('#d-cphone')||{}).value||'')||(o&&!o.isNew&&dealPhone(S.deals[o.id])); if(!ph){ toast('У контакта нет телефона'); return } sipCall(ph,o&&o.id); return } const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
     try{ const j=await apiPbx('call',{deal:o.id,phone:$('#d-cphone').value}); toast('Звоним: сначала зазвонит ваш номер '+j.ext+', затем клиент');
       callBar({dir:'out',phone:j.to,uuid:j.uuid||'',ext:j.ext,deal:o.id}) }catch(e){ toast(e.message) } finally{ setTimeout(()=>{ el.disabled=false },4000) } },
   'call-rec':async el=>{ const uuid=el.dataset.v, box=document.getElementById('rec-'+uuid); if(!box) return; el.disabled=true;
