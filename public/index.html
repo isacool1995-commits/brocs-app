@@ -322,7 +322,9 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .av.sm{width:22px;height:22px;font-size:9.5px}
 
 /* Воронка */
-.boardwrap{overflow-x:auto;padding-bottom:6px;margin-inline:-4px}
+.boardwrap{overflow-x:auto;padding-bottom:6px;margin-inline:-4px;cursor:grab}
+.boardwrap.grabbing{cursor:grabbing;user-select:none}
+.boardwrap.grabbing *{cursor:grabbing}
 .board{display:flex;gap:12px;padding-inline:4px;align-items:flex-start;min-height:200px}
 .col{flex:0 0 272px;width:272px;min-width:0;max-width:272px;overflow:hidden;background:var(--surface-2);border-radius:10px;display:flex;flex-direction:column;height:calc(100vh - 196px);min-height:320px}
 .col.over{outline:2px dashed var(--accent);outline-offset:-2px}
@@ -2009,6 +2011,13 @@ document.addEventListener('pointerdown',e=>{ const sp=e.target.closest&&e.target
   const mv=ev=>{ const h=Math.max(44,Math.min(window.innerHeight*0.8,h0+ev.clientY-y0)); box.style.maxHeight='none'; box.style.height=h+'px'; S.pinH=Math.round(h) };
   const up=()=>{ sp.classList.remove('drag'); sp.removeEventListener('pointermove',mv); sp.removeEventListener('pointerup',up); try{ localStorage.setItem('broks.pinH',String(S.pinH)) }catch(x){} };
   sp.addEventListener('pointermove',mv); sp.addEventListener('pointerup',up) });
+// Зажали мышь на пустом месте воронки (не на карточке и не на кнопке) — тянем доску вбок.
+document.addEventListener('mousedown',e=>{ const bw=e.target.closest&&e.target.closest('.boardwrap'); if(!bw||e.button!==0) return;
+  if(e.target.closest('.card,button,a,input,select,textarea,summary,label')) return;
+  const x0=e.clientX, s0=bw.scrollLeft; bw.classList.add('grabbing'); e.preventDefault();
+  const mv=ev=>{ bw.scrollLeft=s0-(ev.clientX-x0) };
+  const up=()=>{ bw.classList.remove('grabbing'); document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up) };
+  document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up) });
 function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
   if(d.unread>0&&can('deals','edit',d)&&!o.unreadCleared){ o.unreadCleared=true; put('deals',o.id,Object.assign({},d,{unread:0})) }
   renderDealTags();
