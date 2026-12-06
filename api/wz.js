@@ -167,14 +167,12 @@ module.exports = async (req, res) => {
       const phone = contact && normPhone(contact.phoneNorm || contact.phone);
       const chatId = (contact && contact.chat_whatsapp) || phone;
       if (!chatId) return res.status(400).json({ error: 'У контакта нет телефона.' });
-      const wid = String(me.amoId || user.id), name = String(me.name || 'Сотрудник').slice(0, 150);
-      let r = await wz('POST', 'iframe', { user: { id: wid, name }, scope: 'card', filter: [{ chatType: 'whatsapp', chatId }], activeChat: { chatType: 'whatsapp', chatId } });
-      if (!r.ok && !me.amoId) {
-        // Сотрудника ещё нет в Wazzup — добавляем и пробуем снова
-        await wz('POST', 'users', [{ id: wid, name }]);
-        r = await wz('POST', 'iframe', { user: { id: wid, name }, scope: 'card', filter: [{ chatType: 'whatsapp', chatId }], activeChat: { chatType: 'whatsapp', chatId } });
-      }
-      if (!r.ok || !r.body || !r.body.url) return res.status(400).json({ error: 'Wazzup не открыл чат: ' + wzError(r) });
+      // Пользователь окна — сотрудник «Брокс» в интеграции Wazzup по API (сотрудники amoCRM живут в другой интеграции Wazzup).
+      const wid = 'broks-' + user.id, name = String(me.name || 'Сотрудник').slice(0, 150);
+      const open = () => wz('POST', 'iframe', { user: { id: wid, name }, scope: 'card', filter: [{ chatType: 'whatsapp', chatId }], activeChat: { chatType: 'whatsapp', chatId } });
+      let r = await open();
+      if (!r.ok) { const u = await wz('POST', 'users', [{ id: wid, name }]); r = await open(); if (!r.ok) r.usersStatus = u.status; }
+      if (!r.ok || !r.body || !r.body.url) return res.status(400).json({ error: 'Wazzup не открыл чат: ' + wzError(r), users: r.usersStatus });
       return res.json({ ok: true, url: r.body.url });
     }
 
