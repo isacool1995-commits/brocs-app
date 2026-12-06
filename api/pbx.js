@@ -51,7 +51,8 @@ async function membersByExt() {
 }
 
 // Звонок из истории onlinePBX превращаем в запись ленты сделки (коллекция chat, канал phone).
-async function saveCall(c, exts) {
+// opt: { owner — ответственный по умолчанию, missedTask — ставить задачу «Перезвонить» } из «Настройки → Телефония».
+async function saveCall(c, exts, opt) {
   const type = c.accountcode || '';
   if (type !== 'inbound' && type !== 'outbound') return false; // внутренние звонки между сотрудниками пропускаем
   const id = 'call_' + String(c.uuid).replace(/[^A-Za-z0-9-]/g, '');
@@ -73,7 +74,7 @@ async function saveCall(c, exts) {
   if (!deal) {
     deal = { id: newId(), data: {
       title: 'Звонок: ' + contact.data.name, budget: 0, pipeline: 'main', stage: await firstStage(),
-      owner: exts[ext] || '', contact: contact.id, company: contact.data.company || '', tags: ['Звонок'], f: {},
+      owner: exts[ext] || opt.owner || '', contact: contact.id, company: contact.data.company || '', tags: ['Звонок'], f: {},
       createdAt: at, updatedAt: at,
       notes: [{ sys: true, by: '', at, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' звонка' }]
     } };
@@ -81,7 +82,19 @@ async function saveCall(c, exts) {
   const missed = dir === 'in' && !talk;
   const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: at });
   if (missed) ddata.unread = (Number(ddata.unread) || 0) + 1;
+  // Распределение: сделку без ответственного получает тот, кто ответил на звонок, иначе ответственный по умолчанию.
+  if (!ddata.owner && (exts[ext] || opt.owner)) {
+    ddata.owner = exts[ext] || opt.owner;
+    ddata.notes = (ddata.notes || []).concat([{ sys: true, kind: 'owner', by: '', to: ddata.owner, at: new Date().toISOString(), text: 'Ответственный назначен по звонку' }]).slice(-300);
+  }
   await putDoc('deals', deal.id, ddata);
+  // Пропущенный входящий: задача «Перезвонить» ответственному, одна на звонок.
+  if (missed && opt.missedTask && ddata.owner && !(await getDoc('tasks', 'mc_' + c.uuid))) {
+    await putDoc('tasks', 'mc_' + String(c.uuid).replace(/[^A-Za-z0-9-]/g, ''), {
+      text: 'Перезвонить: ' + contact.data.name + ' (+' + phone + '), пропущенный звонок', type: 'Звонок',
+      due: new Date(Date.now() + 15 * 60000).toISOString(), owner: ddata.owner, deal: deal.id, done: false, by: '', createdAt: new Date().toISOString(), auto: 'missed'
+    });
+  }
   await putDoc('chat', id, {
     deal: deal.id, contact: contact.id, owner: ddata.owner || '', channel: 'phone', dir, type: 'call', text: '',
     name: contact.data.name, at, by: exts[ext] || '',
@@ -102,9 +115,11 @@ async function sync(force) {
   if (String(j.status) !== '1') throw new Error((j.comment || 'onlinePBX не отдал историю звонков') + (j.errorCode ? ' (' + j.errorCode + ')' : ''));
   const calls = (Array.isArray(j.data) ? j.data : []).sort((a, b) => (a.start_stamp || 0) - (b.start_stamp || 0));
   const exts = await membersByExt();
+  const cfg = (await getDoc('config', 'pbx')) || {};
+  const opt = { owner: cfg.owner || '', missedTask: cfg.missedTask !== false };
   let added = 0, stamp = Number(st.stamp) || 0;
   for (const c of calls) {
-    if (await saveCall(c, exts)) added++;
+    if (await saveCall(c, exts, opt)) added++;
     stamp = Math.max(stamp, Number(c.start_stamp) || 0);
   }
   await putDoc('config', 'pbx_sync', { ranAt: nowS, stamp, ok: true, added, at: new Date().toISOString() });
@@ -168,21 +183,21 @@ module.exports = async (req, res) => {
     if (a === 'call') {
       if (req.method !== 'POST') return res.status(405).json({ error: 'Нужен POST-запрос.' });
       const b = body(req);
-      const ext = String(me.ext || '').trim();
-      if (!ext) return res.status(400).json({ error: 'У вас не указан внутренний номер onlinePBX. Администратор задаёт его в «Настройки → Пользователи».' });
+      const ext = String(me.ext || '').trim(), mob = normPhone(me.mob);
+      if (!ext && !mob) return res.status(400).json({ error: 'Вам не указан ни мобильный для звонков, ни внутренний номер onlinePBX. Администратор задаёт их в «Настройки → Пользователи».' });
       const row = await dealAs(token, b.deal);
       if (!row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
       const contact = row.data.contact ? await getDoc('contacts', row.data.contact) : null;
       const to = normPhone(b.phone) || normPhone(contact && (contact.phoneNorm || contact.phone));
       if (!to) return res.status(400).json({ error: 'У контакта нет телефона. Впишите его в поле «Телефон контакта» и сохраните.' });
-      const j = await pbx('call/now.json', { from: ext, to });
+      const j = await pbx('call/now.json', mob ? { from: mob, to, from_orig_number: to, from_orig_name: 'Брокс: клиент' } : { from: ext, to });
       if (String(j.status) !== '1') {
         // onlinePBX иногда присылает причину только текстом, например «There is no registered user and no push token».
         const offline = /no registered user|not registered|push token/i.test(String(j.comment || ''));
-        const msg = CALL_ERRORS[j.errorCode] || (offline ? 'Ваш внутренний номер ' + ext + ' сейчас не в сети. Запустите софтфон или приложение onlinePBX с этим номером и повторите звонок.' : '');
+        const msg = CALL_ERRORS[j.errorCode] || (offline && !mob ? 'Ваш внутренний номер ' + ext + ' сейчас не в сети. Укажите мобильный для звонков в «Настройки → Пользователи» или запустите приложение onlinePBX и повторите звонок.' : '');
         return res.status(400).json({ error: msg || j.comment || 'onlinePBX не начал звонок' + (j.errorCode ? ' (' + j.errorCode + ')' : '') });
       }
-      return res.json({ ok: true, ext, to, uuid: j.data && j.data.uuid });
+      return res.json({ ok: true, ext, to, via: mob ? 'mobile' : 'ext', mob, uuid: j.data && j.data.uuid });
     }
 
     if (a === 'webrtc') {

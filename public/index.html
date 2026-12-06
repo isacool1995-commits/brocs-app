@@ -1227,10 +1227,14 @@ function vSetPbx(){ const p=(S.config&&S.config.pbx)||{}, sy=(S.config&&S.config
     '<div class="permx" style="border-top:0"><div class="crow"><button type="button" class="btn sm primary" data-a="pbx-check">Проверить связь</button>'+(st&&!st.ok?'<span style="color:var(--bad)">'+esc(st.error||(!st.hasKey?'В Vercel нет ONLINEPBX_API_KEY.':!st.domain?'Не указан домен АТС.':'Нет связи с onlinePBX.'))+'</span>':st&&st.ok?'<span>Звонков загружено: '+((st.synced&&st.synced.added)||0)+'</span>':'')+'</div>'+
     (sy&&sy.at?'<span class="set-hint" style="margin:0">Последняя загрузка звонков: '+esc(fmtDate(sy.at,true))+'</span>':'')+
     (last?'<span class="set-hint" style="margin:0">Последний вебхук: '+esc(last.event||'без названия события')+', '+esc(fmtDate(last.at,true))+'</span>':'')+'</div></section>';
+  h+='<section class="panel"><header><h2>Входящие звонки</h2></header><div class="set-grid">'+
+    '<label class="set-row"><span>Ответственный по умолчанию</span><select class="inp" data-a="pbx-owner">'+'<option value="">Не назначать</option>'+team().map(m=>'<option value="'+esc(m.id)+'"'+(p.owner===m.id?' selected':'')+'>'+esc(memberName(m.id))+'</option>').join('')+'</select></label>'+
+    '<label class="set-row"><span>Пропущенные</span><span class="chk-l"><input type="checkbox" data-a="pbx-missed"'+(p.missedTask!==false?' checked':'')+'> Ставить задачу «Перезвонить» ответственному</span></label>'+
+    '</div><p class="set-hint">Новая сделка со звонка достаётся тому, кто ответил. Если никто не ответил или звонящий новый, сделку получает ответственный по умолчанию. По пропущенному звонку ответственному ставится задача «Перезвонить» на ближайшие 15 минут.</p></section>';
   h+='<section class="panel"><header><h2>Внутренние номера</h2></header><div class="permx" style="border-top:0">'+
-    (exts.length?'<p style="margin:0">'+exts.map(m=>esc(memberName(m.id))+' — <b class="num">'+esc(m.ext)+'</b>').join(' · ')+'</p>':'')+
+    (exts.length?'<p style="margin:0">'+exts.map(m=>esc(memberName(m.id))+' — <b class="num">'+esc(m.ext)+'</b>'+(m.mob?' · моб. <span class="num">'+esc(fmtPhone(m.mob))+'</span>':'')).join(' · ')+'</p>':'')+
     (noExt.length?'<p class="notice warn" style="margin:0">Без внутреннего номера: '+noExt.map(m=>esc(memberName(m.id))).join(', ')+'. Они не смогут звонить из сделки, а их звонки попадут в CRM без имени менеджера. Номер задаётся в карточке пользователя в разделе «Пользователи».</p>':'')+
-    '<span class="set-hint" style="margin:0">Звонок из сделки сначала звонит на внутренний номер менеджера (софтфон или приложение onlinePBX), а когда он ответит — клиенту. Все звонки с записью разговора появляются в ленте сделки в течение минуты.</span></div></section>';
+    '<span class="set-hint" style="margin:0">Звонок из сделки: АТС сначала звонит менеджеру — на его мобильный, если он указан в карточке пользователя, иначе на внутренний номер (приложение onlinePBX). Когда менеджер ответит, АТС соединяет его с клиентом, клиент видит номер компании. Звонки с записью разговора появляются в ленте сделки в течение минуты.</span></div></section>';
   return h }
 // Телефон в браузере: номер onlinePBX подключается прямо со страницы «Брокс».
 // onlinePBX (FreeSWITCH) принимает звонки из браузера по протоколу Verto: JSON-RPC через wss://<домен АТС>:8082, голос — WebRTC.
@@ -1299,7 +1303,7 @@ VCall.prototype.answer=async function(){ try{ await this.media(); const pc=this.
 VCall.prototype.terminate=function(){ if(this.ended) return; vSend('verto.bye',{cause:'NORMAL_CLEARING',causeCode:16,dialogParams:{callID:this.id},sessid:SIP.sessid}).catch(()=>{}); this.end() };
 VCall.prototype.fail=function(msg){ if(this.ended) return; this.failMsg=msg; if(SIP.ws) vSend('verto.bye',{cause:'NORMAL_CLEARING',causeCode:16,dialogParams:{callID:this.id},sessid:SIP.sessid}).catch(()=>{}); this.end() };
 VCall.prototype.end=function(){ if(this.ended) return; this.ended=true; if(this.stream) this.stream.getTracks().forEach(t=>t.stop()); if(this.pc) try{ this.pc.close() }catch(e){} this.emit('ended') };
-function renderSip(){ const b=$('#sipBtn'); if(!b) return; const show=!!S.me&&pbxOn(); b.hidden=!show; if(!show) return;
+function renderSip(){ const b=$('#sipBtn'); if(!b) return; const show=!!S.me&&pbxOn()&&!!((S.config&&S.config.pbx)||{}).webrtc; b.hidden=!show; if(!show){ if(SIP.ws) sipStop(true); return }
   if(!SIP.tried&&sipCfg().on){ SIP.tried=true; sipStart() }
   const st={on:['ok','Телефон · '+myExt()],connecting:['warn','Подключаем…'],error:['bad','Телефон: ошибка'],off:['muted','Телефон выключен']}[SIP.state];
   b.innerHTML='<span class="sip-ic">'+icon('phone')+'<i class="sip-dot '+st[0]+'"></i></span><span class="lbl">'+esc(st[1])+'</span>';
@@ -1355,7 +1359,7 @@ function phMenu(show){ const m=$('#phMenu'), inp=$('#d-cphone'); if(!m||!inp) re
   const ph=normPhone(inp.value); if(!show||!ph||S.phEdit){ m.hidden=true; return }
   const wa=waNumbers(), cur=(S.overlay||{}).waFrom||'';
   m.innerHTML='<div class="ph-h num">'+esc(fmtPhone(ph))+'</div>'+
-    (pbxOn()?'<button type="button" role="menuitem" data-a="pbx-call"><span class="ph-ic">📞</span>onlinePBX'+(SIP.state==='on'?' <small class="ph-note">через браузер</small>':'')+'</button>':'<a role="menuitem" href="tel:+'+esc(ph)+'"><span class="ph-ic">📞</span>Позвонить с телефона</a>')+
+    (pbxOn()?'<button type="button" role="menuitem" data-a="pbx-call"><span class="ph-ic">📞</span>onlinePBX'+(SIP.state==='on'?' <small class="ph-note">через браузер</small>':(S.members[S.me]||{}).mob?' <small class="ph-note">через ваш мобильный</small>':'')+'</button>':'<a role="menuitem" href="tel:+'+esc(ph)+'"><span class="ph-ic">📞</span>Позвонить с телефона</a>')+
     wa.map(n=>'<button type="button" role="menuitem" data-a="ph-wa" data-from="'+esc(n)+'"'+(n===cur?' aria-current="true"':'')+'><i class="ph-wa" aria-hidden="true"></i>WhatsApp <span class="num">'+esc(fmtPhone(n))+'</span></button>').join('')+
     '<hr>'+
     '<button type="button" role="menuitem" data-a="copy" data-v="+'+esc(ph)+'"><span class="ph-ic">⧉</span>Копировать</button>'+
@@ -1681,7 +1685,7 @@ function drawMember(){ const o=S.overlay; const m=o.isNew?{name:'',role:'Мен�
    (o.isNew?'<label class="f">Почта для входа<input class="inp" id="m-email" type="email" autocomplete="off" placeholder="name@mail.kz"></label>'+
      '<div class="f">Пароль<div class="crow"><input class="inp" id="m-pass" type="text" autocomplete="off" style="flex:1;min-width:0" placeholder="Не меньше 6 символов"><button type="button" class="btn sm" data-a="gen-pass">Придумать</button></div></div>'
      :'<p style="margin:0;color:var(--muted)">Почта для входа: <b>'+esc(m.email||'—')+'</b></p>')+
-   (o.isNew?'':'<label class="f">Внутренний номер onlinePBX<input class="inp num" id="m-ext" inputmode="numeric" maxlength="6" value="'+esc(m.ext||'')+'" placeholder="например, 101"></label>')+
+   (o.isNew?'':'<div class="grid2"><label class="f">Внутренний номер onlinePBX<input class="inp num" id="m-ext" inputmode="numeric" maxlength="6" value="'+esc(m.ext||'')+'" placeholder="например, 101"></label><label class="f">Мобильный для звонков из CRM<input class="inp num" id="m-mob" type="tel" value="'+esc(m.mob?'+'+m.mob:'')+'" placeholder="+7 7__ ___ __ __"></label></div>')+
    '<label class="f">Отдел<select class="inp" id="m-dept"><option value="">Без отдела</option>'+departments().map(d=>'<option value="'+esc(d.id)+'"'+(m.dept===d.id?' selected':'')+'>'+esc(d.name)+'</option>').join('')+'</select></label>'+
    '<label class="f">Профиль доступа<select class="inp" id="m-access"'+(self?' disabled':'')+'>'+roles().map(x=>'<option value="'+esc(x.id)+'"'+(x.id===r.id?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select></label>'+
    (self?'<p style="margin:0;color:var(--muted);font-size:12.5px">Свой профиль доступа поменять нельзя, чтобы случайно не потерять права администратора.</p>':'')+
@@ -1698,6 +1702,8 @@ async function saveMember(){ const o=S.overlay; const name=$('#m-name').value.tr
   const id=o.isNew?'m_'+newId():o.id; const prev=o.isNew?{createdAt:now()}:S.members[id];
   const m=Object.assign({},prev,{name,dept}); delete m.label;
   const ext=$('#m-ext')?$('#m-ext').value.replace(/\D/g,''):(prev.ext||''); if(ext) m.ext=ext; else delete m.ext;
+  const mob=$('#m-mob')?normPhone($('#m-mob').value):(prev.mob||''); if(mob) m.mob=mob; else delete m.mob;
+  if($('#m-mob')&&$('#m-mob').value.trim()&&!mob){ toast('Проверьте мобильный: нужен номер вида +7 701 123 45 67'); return }
   if(ext&&team().some(x=>x.id!==id&&x.ext===ext)){ toast('Внутренний номер '+ext+' уже у другого сотрудника'); return }
   if(id!==S.me){ m.access=access; const rr=roles().find(x=>x.id===access); m.role=rr&&rr.manage?'Руководитель':'Менеджер' }
   if(await put('members',id,m)){ toast(o.isNew?'Сотрудник добавлен':'Сохранено'); closeOverlay() } }
@@ -1956,7 +1962,7 @@ const A={
   'sip-hangup':()=>{ const ss=SIP.session; if(ss) ss.terminate() },
   'sip-mute':()=>{ const ss=SIP.session; if(!ss) return; if(ss.isMuted().audio) ss.unmute(); else ss.mute(); drawCallBar() },
   'pbx-call':async el=>{ phMenu(false); if(SIP.state==='on'){ const o=S.overlay, ph=normPhone(($('#d-cphone')||{}).value||'')||(o&&!o.isNew&&dealPhone(S.deals[o.id])); if(!ph){ toast('У контакта нет телефона'); return } sipCall(ph,o&&o.id); return } const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
-    try{ const j=await apiPbx('call',{deal:o.id,phone:$('#d-cphone').value}); toast('Звоним: сначала зазвонит ваш номер '+j.ext+', затем клиент');
+    try{ const j=await apiPbx('call',{deal:o.id,phone:$('#d-cphone').value}); toast(j.via==='mobile'?'Сначала зазвонит ваш мобильный '+fmtPhone(j.mob)+'. Ответьте — АТС соединит с клиентом':'Звоним: сначала зазвонит ваш номер '+j.ext+', затем клиент');
       callBar({dir:'out',phone:j.to,uuid:j.uuid||'',ext:j.ext,deal:o.id}) }catch(e){ toast(e.message) } finally{ setTimeout(()=>{ el.disabled=false },4000) } },
   'call-rec':async el=>{ const uuid=el.dataset.v, box=document.getElementById('rec-'+uuid); if(!box) return; el.disabled=true;
     try{ const j=await apiPbx('rec',{uuid},'GET'); box.innerHTML='<audio controls autoplay preload="none" src="'+esc(j.url)+'"></audio>'; el.hidden=true }catch(e){ toast(e.message); el.disabled=false } },
@@ -1984,6 +1990,8 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='fe-type'){ feCollect(); drawFieldsEditor() }
   else if(a==='msg-numbers'){ const v=el.value.split(/[,;\s]+/).map(normPhone).filter(Boolean).join(', '); el.value=v;
     saveConfig('messaging',{numbers:v}).then(ok=>{ if(ok) toast(v?'Номер сохранён':'Номер очищен') }) }
+  else if(a==='pbx-owner'){ saveConfig('pbx',{owner:el.value}).then(ok=>{ if(ok) toast(el.value?'Ответственный по умолчанию: '+memberName(el.value):'Ответственный по умолчанию не назначается') }) }
+  else if(a==='pbx-missed'){ const v=el.checked; saveConfig('pbx',{missedTask:v}).then(ok=>{ if(ok) toast(v?'Задачи по пропущенным включены':'Задачи по пропущенным выключены') }) }
   else if(a==='pbx-domain'){ const v=el.value.trim().replace(/^https?:\/\//,'').replace(/\/.*$/,'').toLowerCase(); el.value=v;
     saveConfig('pbx',{domain:v}).then(ok=>{ if(ok) toast(v?'Домен сохранён':'Телефония выключена') }) }
   else if(a==='msg-paused'){ const v=el.checked; saveConfig('messaging',{paused:v}).then(ok=>{ if(ok) toast(v?'Приём сообщений в «Брокс» на паузе':'Приём сообщений в «Брокс» включён') }) }
