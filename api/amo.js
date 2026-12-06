@@ -252,9 +252,9 @@ async function pinsBatch(after, budgetMs) {
   if (!q.ok || !Array.isArray(q.body)) throw new Error('База не отдала список сделок: ' + q.status);
   const ids = q.body.map(r => r.id).filter(id => /^a\d+$/.test(id));
   let last = after, scanned = 0, found = 0, notes = 0;
-  for (let i = 0; i < ids.length; i += 5) {
+  for (let i = 0; i < ids.length; i += 7) {
     if (Date.now() - started > budgetMs) break;
-    const part = ids.slice(i, i + 5);
+    const part = ids.slice(i, i + 7); // amoCRM пускает до 7 запросов в секунду
     const got = await Promise.all(part.map(id => timelinePins(id.slice(1)).then(p => [id, p])));
     for (const [id, p] of got) if (p.length) { found++; notes += await savePins(id, p); }
     scanned += part.length; last = Number(part[part.length - 1].slice(1));
@@ -271,10 +271,10 @@ async function pinsChain(req, res) {
   const p = (await getDoc('config', 'amo_pins')) || {};
   if (req.query.run !== p.run || p.stop || p.done) return res.json({ ok: true, idle: true });
   // Замок: пока идёт пачка (до 55 с), вторую не запускаем.
-  if (p.lockAt && Date.now() - new Date(p.lockAt) < 55000) return res.json({ ok: true, busy: true });
+  if (p.lockAt && Date.now() - new Date(p.lockAt) < 58000) return res.json({ ok: true, busy: true });
   await putDoc('config', 'amo_pins', Object.assign({}, p, { lockAt: new Date().toISOString() }));
   let r;
-  try { r = await pinsBatch(Number(p.after) || 0, 38000); }
+  try { r = await pinsBatch(Number(p.after) || 0, 45000); }
   catch (e) { await putDoc('config', 'amo_pins', Object.assign({}, p, { err: e.message, errAt: new Date().toISOString(), fails: (p.fails || 0) + 1 }));
     if ((p.fails || 0) < 20) { await new Promise(ok => setTimeout(ok, 8000)); await nextLink(req, p.run); }
     return res.json({ ok: false, error: e.message }); }
@@ -375,7 +375,7 @@ module.exports = async (req, res) => {
       const p = (await getDoc('config', 'amo_pins')) || {};
       if (!p.run || p.stop || p.done) return res.json({ ok: true, idle: true });
       const last = Math.max(new Date(p.at || 0).getTime(), new Date(p.lockAt || 0).getTime(), new Date(p.startedAt || 0).getTime());
-      if (Date.now() - last < 75000) return res.json({ ok: true, fresh: true });
+      if (Date.now() - last < 20000) return res.json({ ok: true, fresh: true });
       req.query.run = p.run; return pinsChain(req, res);
     }
     if (a === 'pins-stop') {
