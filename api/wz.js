@@ -138,6 +138,27 @@ module.exports = async (req, res) => {
       return res.json({ ok: true, id, data: doc });
     }
 
+    if (a === 'iframe') {
+      // Окно чата Wazzup со всей перепиской клиента (история хранится в Wazzup). Пользователь Wazzup — сотрудник amoCRM,
+      // поэтому берём его amoId (у перенесённых из amoCRM он есть), иначе id в «Брокс».
+      const b = body(req);
+      const row = await dealAs(token, b.deal);
+      if (!row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
+      const contact = row.data.contact ? await getDoc('contacts', row.data.contact) : null;
+      const phone = contact && normPhone(contact.phoneNorm || contact.phone);
+      const chatId = (contact && contact.chat_whatsapp) || phone;
+      if (!chatId) return res.status(400).json({ error: 'У контакта нет телефона.' });
+      const wid = String(me.amoId || user.id), name = String(me.name || 'Сотрудник').slice(0, 150);
+      let r = await wz('POST', 'iframe', { user: { id: wid, name }, scope: 'card', filter: [{ chatType: 'whatsapp', chatId }], activeChat: { chatType: 'whatsapp', chatId } });
+      if (!r.ok && !me.amoId) {
+        // Сотрудника ещё нет в Wazzup — добавляем и пробуем снова
+        await wz('POST', 'users', [{ id: wid, name }]);
+        r = await wz('POST', 'iframe', { user: { id: wid, name }, scope: 'card', filter: [{ chatType: 'whatsapp', chatId }], activeChat: { chatType: 'whatsapp', chatId } });
+      }
+      if (!r.ok || !r.body || !r.body.url) return res.status(400).json({ error: 'Wazzup не открыл чат: ' + wzError(r) });
+      return res.json({ ok: true, url: r.body.url });
+    }
+
     if (a === 'setup') {
       if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
       const c = await wz('GET', 'channels');
