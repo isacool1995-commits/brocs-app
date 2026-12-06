@@ -1633,7 +1633,7 @@ VCall.prototype.terminate=function(){ if(this.ended) return; vSend('verto.bye',{
 VCall.prototype.fail=function(msg){ if(this.ended) return; this.failMsg=msg; if(SIP.ws) vSend('verto.bye',{cause:'NORMAL_CLEARING',causeCode:16,dialogParams:{callID:this.id},sessid:SIP.sessid}).catch(()=>{}); this.end() };
 VCall.prototype.end=function(){ if(this.ended) return; this.ended=true; if(this.stream) this.stream.getTracks().forEach(t=>t.stop()); if(this.pc) try{ this.pc.close() }catch(e){} this.emit('ended') };
 function renderSip(){ const b=$('#sipBtn'); if(!b) return; const show=!!S.me&&pbxOn()&&!!myExt(); b.hidden=!show; if(!show){ if(SIP.ws) sipStop(true); return }
-  if(!SIP.tried&&sipCfg().on){ SIP.tried=true; sipStart() }
+  if(!SIP.tried&&sipCfg().on&&!/[?&]nosip=1/.test(location.search)){ SIP.tried=true; sipStart() } // ?nosip=1 — вторая вкладка без телефона
   const st={on:['ok','Телефон · '+myExt()],connecting:['warn','Подключаем…'],error:['bad','Телефон: ошибка'],off:['muted','Телефон выключен']}[SIP.state];
   b.innerHTML='<span class="sip-ic">'+icon('phone')+'<i class="sip-dot '+st[0]+'"></i></span><span class="lbl">'+esc(st[1])+'</span>';
   b.title=SIP.state==='on'?'Номер '+myExt()+' в сети: звонки идут через браузер':SIP.err||st[1];
