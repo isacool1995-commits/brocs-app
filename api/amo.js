@@ -252,11 +252,12 @@ async function pinsBatch(after, budgetMs) {
   if (!q.ok || !Array.isArray(q.body)) throw new Error('База не отдала список сделок: ' + q.status);
   const ids = q.body.map(r => r.id).filter(id => /^a\d+$/.test(id));
   let last = after, scanned = 0, found = 0, notes = 0;
-  for (let i = 0; i < ids.length; i += 7) {
+  for (let i = 0; i < ids.length; i += 10) {
     if (Date.now() - started > budgetMs) break;
-    const part = ids.slice(i, i + 7); // amoCRM пускает до 7 запросов в секунду
+    const part = ids.slice(i, i + 10); // при превышении лимита amoCRM (429) запрос повторяется с паузой
     const got = await Promise.all(part.map(id => timelinePins(id.slice(1)).then(p => [id, p])));
-    for (const [id, p] of got) if (p.length) { found++; notes += await savePins(id, p); }
+    const saved = await Promise.all(got.filter(([, p]) => p.length).map(([id, p]) => savePins(id, p)));
+    found += saved.length; notes += saved.reduce((a, b) => a + b, 0);
     scanned += part.length; last = Number(part[part.length - 1].slice(1));
   }
   return { after: last, scanned, found, notes, done: ids.length < 400 && scanned === ids.length };
