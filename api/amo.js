@@ -211,7 +211,8 @@ async function importLeads(query, st, users) {
 // Лента с limit=1 всё равно отдаёт все закреплённые, поэтому запрос лёгкий.
 async function timelinePins(amoId) {
   for (let t = 0; t < 4; t++) {
-    const r = await fetch('https://' + DOMAIN + '/ajax/v3/leads/' + amoId + '/events_timeline?limit=1', { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Requested-With': 'XMLHttpRequest' } });
+    let r; try { r = await fetch('https://' + DOMAIN + '/ajax/v3/leads/' + amoId + '/events_timeline?limit=1', { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Requested-With': 'XMLHttpRequest' }, signal: AbortSignal.timeout(15000) }); }
+    catch (e) { await new Promise(ok => setTimeout(ok, 1500 * (t + 1))); continue; } // обрыв связи — повторяем
     if (r.status === 429) { await new Promise(ok => setTimeout(ok, 1500 * (t + 1))); continue; }
     if (r.status === 404 || r.status === 204) return [];
     if (!r.ok) throw new Error('amoCRM ответил ' + r.status + ' на сделку ' + amoId);
