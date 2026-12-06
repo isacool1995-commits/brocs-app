@@ -123,12 +123,17 @@ module.exports = async (req, res) => {
       const st = await settings();
       const usable = st.channels.filter(c => c.transport === channel && (!st.use || !st.use.length || st.use.includes(c.id)));
       const want = normPhone(b.from);
-      const ch = (want && usable.find(c => normPhone(c.phone) === want)) || usable.find(c => c.id === contact['wzch_' + channel]) || usable.find(c => c.state === 'active') || usable[0];
+      // Сначала выбранный номер, потом номер, через который клиент уже писал, — но только если канал работает
+      const live = usable.filter(c => c.state === 'active');
+      const ch = (want && live.find(c => normPhone(c.phone) === want)) || live.find(c => c.id === contact['wzch_' + channel]) || live[0] || usable[0];
       if (!ch) return res.status(400).json({ error: 'Нет подключённого канала ' + (NAMES[channel] || channel) + ' в Wazzup. Откройте «Настройки → Мессенджеры» и нажмите «Обновить каналы».' });
       const chatId = contact['chat_' + channel] || (channel === 'whatsapp' ? normPhone(contact.phoneNorm || contact.phone) : '');
       if (!chatId) return res.status(400).json({ error: 'У контакта нет ' + (channel === 'whatsapp' ? 'телефона' : 'чата ' + NAMES[channel]) + '.' });
       const crmMessageId = newId();
-      const r = await wz('POST', 'message', { channelId: ch.id, chatType: channel, chatId, text, crmMessageId, crmUserId: user.id });
+      // Сотрудники в Wazzup — это пользователи amoCRM, поэтому автора указываем по amoId. Не принял — отправляем без автора.
+      const msg = { channelId: ch.id, chatType: channel, chatId, text, crmMessageId };
+      let r = await wz('POST', 'message', me.amoId ? Object.assign({ crmUserId: String(me.amoId) }, msg) : msg);
+      if (!r.ok && me.amoId && /user/i.test(JSON.stringify(r.body || ''))) r = await wz('POST', 'message', msg);
       if (!r.ok) return res.status(400).json({ error: 'Wazzup не отправил сообщение: ' + wzError(r) });
       const now = new Date().toISOString(), msgId = (r.body && r.body.messageId) || crmMessageId;
       const doc = { deal: row.id, contact: row.data.contact, owner: row.data.owner || '', channel, dir: 'out', text, type: 'text',

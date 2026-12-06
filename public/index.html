@@ -160,6 +160,8 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .call-btn{white-space:nowrap}
 .cf-more{grid-column:1/-1}
 .more-note{color:var(--muted);font-size:12.5px;padding:8px 12px;margin:0}
+.wa-btn{background:#25D366;border-color:#25D366;color:#fff;font-weight:800;white-space:nowrap}
+.wa-btn:hover{background:#1ebe5a}
 .wz-frame{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.35);display:grid;place-items:center;padding:16px}
 .wz-box{width:min(960px,100%);height:min(760px,100%);background:var(--surface);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)}
 .wz-box header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line)}
@@ -1709,7 +1711,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
      '<label class="f">Клиент (бренд)<select class="inp" id="d-company" data-a="sel-new" data-t="d-newco">'+coOpts+'</select></label>'+
      '<div id="d-newco" hidden><label class="f">Название бренда<input class="inp" id="d-nco-name"></label></div>'+
      '<label class="f">Контактное лицо<select class="inp" id="d-contact" data-a="sel-new" data-t="d-newc">'+cOpts+'</select></label>'+
-     '<div class="f ph-wrap" id="d-cph"><label for="d-cphone">Телефон контакта</label><div class="crow" style="flex-wrap:nowrap"><input class="inp num" id="d-cphone" type="tel" style="flex:1;min-width:0" value="'+esc((S.contacts[d.contact]||{}).phone||'')+'" placeholder="+7 7__ ___ __ __"'+(o.isNew?'':' data-ph="1" title="Нажмите, чтобы позвонить или написать"')+' autocomplete="off">'+(!o.isNew&&pbxOn()?'<button type="button" class="btn sm call-btn" data-a="pbx-call" title="Позвонить через onlinePBX" aria-label="Позвонить">📞</button>':'')+'</div><div class="ph-menu" id="phMenu" role="menu" hidden></div></div>'+
+     '<div class="f ph-wrap" id="d-cph"><label for="d-cphone">Телефон контакта</label><div class="crow" style="flex-wrap:nowrap"><input class="inp num" id="d-cphone" type="tel" style="flex:1;min-width:0" value="'+esc((S.contacts[d.contact]||{}).phone||'')+'" placeholder="+7 7__ ___ __ __"'+(o.isNew?'':' data-ph="1" title="Нажмите, чтобы позвонить или написать"')+' autocomplete="off">'+(!o.isNew&&pbxOn()?'<button type="button" class="btn sm call-btn" data-a="pbx-call" title="Позвонить через onlinePBX" aria-label="Позвонить">📞</button>':'')+(!o.isNew&&msgProvider()==='wazzup'?'<button type="button" class="btn sm wa-btn" data-a="wz-history" title="Открыть чат WhatsApp с клиентом" aria-label="WhatsApp">WhatsApp</button>':'')+'</div><div class="ph-menu" id="phMenu" role="menu" hidden></div></div>'+
      '<div id="d-newc" class="grid2" hidden><label class="f">Имя<input class="inp" id="d-nc-name"></label><label class="f">Телефон<input class="inp" id="d-nc-phone" type="tel" placeholder="+7 7__ ___ __ __"></label></div>'+
      fieldsBlock(d)+
      '<button class="btn primary" type="submit">'+(o.isNew?'Создать сделку':'Сохранить')+'</button>'+
