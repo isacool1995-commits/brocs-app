@@ -123,7 +123,8 @@ const CALL_ERRORS = {
   USER_BUSY: 'Ваш внутренний номер занят другим разговором.'
 };
 
-// Вебхук onlinePBX: формат событий у разных версий панели отличается, поэтому поля ищем по нескольким именам.
+// Вебхук onlinePBX (kb.onlinepbx.ru/vebkhuki-onlinepbx): POST x-www-form-urlencoded с полями event, direction, caller, callee, uuid.
+// Поля ищем и по запасным именам на случай другой версии панели.
 function pick(o, names) { for (const n of names) { if (o[n] != null && o[n] !== '') return String(o[n]); } return ''; }
 
 module.exports = async (req, res) => {
@@ -140,7 +141,9 @@ module.exports = async (req, res) => {
       const phone = normPhone(pick(q, ['caller', 'caller_number', 'caller_id_number', 'from', 'src', 'phone', 'client_phone']));
       const ext = pick(q, ['callee', 'user', 'destination_number', 'to', 'dst', 'ext']);
       await putDoc('config', 'pbx_last', { at: new Date().toISOString(), event, keys: Object.keys(q).slice(0, 40) }).catch(() => {});
-      if (phone && dirIn && /start|ring|incoming|new/.test(event)) {
+      // Всплывающая карточка: «Дозвон до пользователя» (call_user_start) приходит отдельно для каждого менеджера,
+      // которому звонит АТС, и в callee стоит его внутренний номер. call_start идёт на номер группы, его пропускаем.
+      if (phone && dirIn && event === 'call_user_start') {
         await putDoc('config', 'pbx_ring', { at: new Date().toISOString(), phone, ext: /^\d{1,6}$/.test(ext) ? ext : '', uuid: pick(q, ['uuid', 'call_uuid', 'call_id']) });
       }
       if (/end|hangup|finish|complete|missed/.test(event) || !event) await sync(true).catch(() => {});
