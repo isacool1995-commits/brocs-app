@@ -430,8 +430,8 @@ begin
     select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
       where d.col = 'tasks' and coalesce(d.data->>'done', 'false') <> 'true' and d.id > aft order by d.id limit lim) x;
   elsif p_mode = 'recent' and p_col = 'chat' then
-    with m as materialized (select d.id from public.docs d where d.col = 'chat' and (d.data->>'at') >= p_since)
-    select array_agg(q.id order by q.id) into ids from (select m.id from m where m.id > aft order by m.id limit lim) q;
+    -- дата подставляется в запрос буквально: так база всегда берёт индекс дат docs_chat_at (через API без этого — таймаут)
+    execute format('select array_agg(q.id order by q.id) from (select d.id from public.docs d where d.col = %L and (d.data->>%L) >= %L and d.id > %L order by d.id limit %s) q', 'chat', 'at', coalesce(p_since, ''), aft, lim) into ids;
     if ids is not null then
       select array_agg(d.data order by d.id) into datas from public.docs d where d.col = 'chat' and d.id = any(ids);
     end if;

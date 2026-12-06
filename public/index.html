@@ -752,13 +752,19 @@ async function loadCol(col){ const out={}; let last='';
 // только невыполненные задачи, сообщения и звонки за 30 дней. Остальное по сделке подгружает loadDealFull при её открытии.
 const LITE={deals:'lite',contacts:'lite',tasks:'open',chat:'recent'};
 async function loadLite(col){ const out={}, mode=LITE[col], since=new Date(Date.now()-30*864e5).toISOString().slice(0,10); let last='';
-  for(;;){ const q=()=>sb.rpc('docs_page',{p_col:col,p_after:last,p_limit:2000,p_mode:mode,p_since:since});
+  // 900 записей + служебная строка: сервер отдаёт не больше 1000 строк за запрос.
+  for(;;){ const q=()=>sb.rpc('docs_page',{p_col:col,p_after:last,p_limit:900,p_mode:mode,p_since:since});
     let r=await q(); if(r.error){ await new Promise(ok=>setTimeout(ok,1500)); r=await q() } if(r.error) throw r.error;
     // Служебная строка (id = null) сообщает последний просмотренный id; null — записей больше нет.
     let next=null; r.data.forEach(x=>{ if(x.id==null) next=x.last_id; else out[x.id]=x.data }); if(!next) return out; last=next } }
-async function loadAll(){ let res; S.full={};
-  try{ res=await Promise.all(COLS.map(c=>LITE[c]?loadLite(c):loadCol(c))) }catch(e){ console.warn('loadAll',e); return false }
-  COLS.forEach((c,i)=>{ S[c]=res[i] }); S.stages=(S.config.pipeline||{}).stages||null; dataChanged(); return true }
+// Сотрудники, роли, воронки и настройки обязательны; если не загрузилась второстепенная коллекция (например, сообщения),
+// работаем без неё, а не показываем пустую CRM.
+const CORE=['members','roles','pipelines','config','depts'];
+async function loadAll(){ S.full={};
+  const res=await Promise.allSettled(COLS.map(c=>LITE[c]?loadLite(c):loadCol(c)));
+  if(res.some((r,i)=>r.status==='rejected'&&CORE.includes(COLS[i]))){ console.warn('loadAll',res.filter(r=>r.status==='rejected').map(r=>r.reason)); return false }
+  res.forEach((r,i)=>{ if(r.status==='rejected') console.warn('Не загрузилось: '+COLS[i],r.reason) });
+  COLS.forEach((c,i)=>{ S[c]=res[i].status==='fulfilled'?res[i].value:(S[c]||{}) }); S.stages=(S.config.pipeline||{}).stages||null; dataChanged(); return true }
 let reloadT=null;
 function reloadSoon(){ clearTimeout(reloadT); reloadT=setTimeout(()=>{ loadAll().then(ok=>{ if(ok) render() }) },400) }
 function subscribe(){
