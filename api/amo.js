@@ -90,9 +90,11 @@ module.exports = async (req, res) => {
         const id = 'd_amo_' + depts.length; const data = { name: name.slice(0, 50), order: depts.length };
         await putDoc('depts', id, data); depts.push({ id, data }); return id;
       };
-      const map = ((await getDoc('config', 'amo_users')) || {}).map || {};
+      const prevSt = (await getDoc('config', 'amo_users')) || {};
+      const map = prevSt.map || {}, skip = new Set(prevSt.skip || []);
       const out = [];
       for (const amoId of ids) {
+        if (skip.has(amoId) && String(link[amoId] || '') === 'new') { out.push({ amoId, skipped: true }); continue; }
         const x = byId[amoId]; if (!x) { out.push({ amoId, error: 'нет в amoCRM' }); continue; }
         const active = !(x.rights && x.rights.is_active === false);
         const dept = await deptFor(groups[x.rights && x.rights.group_id] || '');
@@ -120,8 +122,25 @@ module.exports = async (req, res) => {
         await putDoc('members', id, { name: String(x.name || '').slice(0, 80), email, dept, access: 'r_manager', role: 'Менеджер', amoId, noPass: true, blocked: !active, createdAt: new Date().toISOString() });
         map[amoId] = id; out.push({ amoId, id, created: true });
       }
-      await putDoc('config', 'amo_users', { map, at: new Date().toISOString() });
+      await putDoc('config', 'amo_users', { map, skip: [...skip], at: new Date().toISOString() });
       return res.json({ ok: true, result: out });
+    }
+
+    if (a === 'drop-inactive') {
+      // Убирает из «Брокс» сотрудников, отключённых в amoCRM: аккаунт и карточку. В amoCRM они остаются.
+      // Их amo-id запоминаем как «не переносить», чтобы повторное создание их не вернуло.
+      const st = (await getDoc('config', 'amo_users')) || {}; const map = st.map || {}, skip = new Set(st.skip || []);
+      const mr = await sb('/rest/v1/docs?col=eq.members&select=id,data');
+      const out = [];
+      for (const r of (Array.isArray(mr.body) ? mr.body : [])) {
+        const m = r.data || {};
+        if (!m.amoId || !m.blocked || r.id === user.id) continue;
+        await sb('/auth/v1/admin/users/' + encodeURIComponent(r.id), { method: 'DELETE' });
+        await sb('/rest/v1/docs?col=eq.members&id=eq.' + encodeURIComponent(r.id), { method: 'DELETE' });
+        delete map[m.amoId]; skip.add(String(m.amoId)); out.push(m.name);
+      }
+      await putDoc('config', 'amo_users', { map, skip: [...skip], at: new Date().toISOString() });
+      return res.json({ ok: true, removed: out });
     }
 
     if (a === 'count') {
