@@ -547,6 +547,12 @@ module.exports = async (req, res) => {
       return res.json(Object.assign({ ok: true, page }, r));
     }
 
+    if (a === 'chat-src') {
+      const r = await fetch('https://' + DOMAIN + '/ajax/v3/leads/' + Number(req.query.id) + '/events_timeline', { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Requested-With': 'XMLHttpRequest' } });
+      const j = await r.json(), e = j._embedded || {}, it = (e.items || []).filter(x => x.type === 89 || x.type === 90).slice(0, 3);
+      const flat = (o, p = '', out = {}) => { if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if (v && typeof v === 'object' && !Array.isArray(v)) flat(v, p + k + '.', out); else out[p + k] = typeof v === 'string' ? v.replace(/[A-Za-z0-9_-]{30,}/g, '<l>').slice(0, 60) : Array.isArray(v) ? 'arr' + v.length : v; } return out; };
+      return res.json({ chats: Array.isArray(e.chats) ? e.chats.slice(0, 3).map(c => flat(c)) : flat(e.chats), origins: e.chat_origins ? flat(e.chat_origins) : null, items: it.map(x => ({ chat_id: x.data && x.data.chat_id, dialog: x.data && x.data.dialog, recip: x.data && x.data.recipient && x.data.recipient.origin_profile, author: x.data && x.data.author && x.data.author.origin_profile, meta: flat(x.data && x.data.metadata), params: flat(x.data && x.data.params) })) });
+    }
     if (a === 'import-new') {
       const st = (await getDoc('config', 'amo_struct')) || await importStructure();
       const df = ((await getDoc('config', 'dealfields')) || {}).list || [];
