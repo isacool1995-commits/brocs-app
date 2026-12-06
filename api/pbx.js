@@ -123,7 +123,8 @@ async function sync(force) {
     seen.push({ type: c.accountcode || '', from: String(c.caller_id_number || ''), to: String(c.destination_number || ''), talk: c.user_talk_time || 0, saved: ok });
     stamp = Math.max(stamp, Number(c.start_stamp) || 0);
   }
-  await putDoc('config', 'pbx_sync', { ranAt: nowS, stamp, ok: true, added, at: new Date().toISOString() });
+  // Причины пропуска звонков (без номеров) — для разбора, почему звонок не попал в сделку.
+  await putDoc('config', 'pbx_sync', { ranAt: nowS, stamp, ok: true, added, at: new Date().toISOString(), last: seen.slice(-10).map(x => ({ type: x.type, talk: x.talk, saved: x.saved })) });
   return { added, seen: calls.length, calls: seen.slice(-10) };
 }
 
