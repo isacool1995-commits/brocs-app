@@ -1232,33 +1232,73 @@ function vSetPbx(){ const p=(S.config&&S.config.pbx)||{}, sy=(S.config&&S.config
     (noExt.length?'<p class="notice warn" style="margin:0">Без внутреннего номера: '+noExt.map(m=>esc(memberName(m.id))).join(', ')+'. Они не смогут звонить из сделки, а их звонки попадут в CRM без имени менеджера. Номер задаётся в карточке пользователя в разделе «Пользователи».</p>':'')+
     '<span class="set-hint" style="margin:0">Звонок из сделки сначала звонит на внутренний номер менеджера (софтфон или приложение onlinePBX), а когда он ответит — клиенту. Все звонки с записью разговора появляются в ленте сделки в течение минуты.</span></div></section>';
   return h }
-// Телефон в браузере: номер onlinePBX регистрируется прямо со страницы «Брокс» (WebRTC, wss://<домен АТС>:8082).
+// Телефон в браузере: номер onlinePBX подключается прямо со страницы «Брокс».
+// onlinePBX (FreeSWITCH) принимает звонки из браузера по протоколу Verto: JSON-RPC через wss://<домен АТС>:8082, голос — WebRTC.
 // SIP-пароль номера хранится только в этом браузере и в базу не попадает.
-const SIP={ua:null,state:'off',err:'',session:null,lib:null,tried:false};
+const SIP={ws:null,state:'off',err:'',session:null,tried:false,rid:0,pend:{},sessid:'',retry:0,want:false};
 const SIP_PC={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
 const sipKey=()=>'broks.sip.'+S.me;
 function sipCfg(){ try{ return JSON.parse(localStorage.getItem(sipKey())||'null')||{} }catch(e){ return {} } }
 function sipSave(c){ try{ localStorage.setItem(sipKey(),JSON.stringify(c)) }catch(e){} }
 const myExt=()=>String((S.members[S.me]||{}).ext||'');
-function loadJsSip(){ if(window.JsSIP) return Promise.resolve(window.JsSIP); if(SIP.lib) return SIP.lib;
-  SIP.lib=new Promise((ok,bad)=>{ const sc=document.createElement('script'); sc.src='https://cdnjs.cloudflare.com/ajax/libs/jssip/3.12.0/jssip.min.js';
-    sc.integrity='sha384-1P/fuQbgbz98q82MgmDK/GNKqtF5Oq2T7xE3e7T3wJwcNFpQGILcaDpJuTgHrDCt'; sc.crossOrigin='anonymous';
-    sc.onload=()=>ok(window.JsSIP); sc.onerror=()=>{ SIP.lib=null; bad(new Error('Не загрузился модуль телефона. Проверьте интернет.')) }; document.head.appendChild(sc) });
-  return SIP.lib }
-async function sipStart(){ const c=sipCfg(), dom=((S.config&&S.config.pbx)||{}).domain||'', ext=myExt();
+const pbxDom=()=>((S.config&&S.config.pbx)||{}).domain||'';
+const uuid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(16)+Math.random().toString(16).slice(2));
+function vSend(method,params){ return new Promise((ok,bad)=>{ const ws=SIP.ws; if(!ws||ws.readyState!==1) return bad(new Error('Нет связи с АТС'));
+  const id=++SIP.rid; SIP.pend[id]={ok,bad}; ws.send(JSON.stringify({jsonrpc:'2.0',method,params,id}));
+  setTimeout(()=>{ if(SIP.pend[id]){ delete SIP.pend[id]; bad(new Error('АТС не ответила')) } },15000) }) }
+function sipStart(){ const c=sipCfg(), dom=pbxDom(), ext=myExt();
   if(!dom||!ext||!c.pass){ sipStop(); return }
-  sipStop(true); SIP.state='connecting'; SIP.err=''; renderSip();
-  try{ const J=await loadJsSip();
-    const ua=new J.UA({sockets:[new J.WebSocketInterface('wss://'+dom+':8082')],uri:'sip:'+ext+'@'+dom,password:c.pass,register:true,session_timers:false,user_agent:'Broks CRM'});
-    ua.on('registered',()=>{ if(SIP.ua!==ua) return; SIP.state='on'; SIP.err=''; renderSip() });
-    ua.on('unregistered',()=>{ if(SIP.ua===ua&&SIP.state==='on'){ SIP.state='connecting'; renderSip() } });
-    ua.on('registrationFailed',e=>{ if(SIP.ua!==ua) return; SIP.state='error';
-      SIP.err=/auth|401|403|forbidden/i.test(String(e.cause||''))?'Неверный пароль номера '+ext+'. Скопируйте его заново из панели onlinePBX.':'Не удалось подключить номер '+ext+(e.cause?' ('+e.cause+')':'')+'.'; renderSip() });
-    ua.on('disconnected',()=>{ if(SIP.ua===ua&&SIP.state==='on'){ SIP.state='connecting'; renderSip() } });
-    ua.on('newRTCSession',e=>sipSession(e.session,e.originator));
-    SIP.ua=ua; ua.start() }
-  catch(e){ SIP.state='error'; SIP.err=e.message; renderSip() } }
-function sipStop(silent){ if(SIP.ua){ const u=SIP.ua; SIP.ua=null; try{ u.stop() }catch(e){} } SIP.state='off'; if(!silent) renderSip() }
+  sipStop(true); SIP.want=true; SIP.state='connecting'; SIP.err=''; renderSip(); vConnect() }
+function vConnect(){ const c=sipCfg(), dom=pbxDom(), ext=myExt(); let ws;
+  try{ ws=new WebSocket('wss://'+dom+':8082') }catch(e){ SIP.state='error'; SIP.err='Не удалось открыть соединение с АТС.'; renderSip(); return }
+  SIP.ws=ws; SIP.sessid=SIP.sessid||uuid();
+  ws.onopen=()=>vSend('login',{login:ext+'@'+dom,passwd:c.pass,sessid:SIP.sessid,loginParams:{},userVariables:{}})
+    .then(()=>{ if(SIP.ws!==ws) return; SIP.state='on'; SIP.err=''; SIP.retry=0; renderSip();
+      clearInterval(SIP.pingT); SIP.pingT=setInterval(()=>vSend('echo',{}).catch(()=>{}),25000) })
+    .catch(e=>{ if(SIP.ws!==ws) return; SIP.want=false; SIP.state='error';
+      SIP.err=/auth/i.test(e.message)||e.code===-32001?'Неверный пароль номера '+ext+'. Скопируйте его заново из панели onlinePBX.':'Не удалось подключить номер '+ext+': '+e.message; renderSip(); try{ ws.close() }catch(x){} });
+  ws.onmessage=e=>{ let m; try{ m=JSON.parse(e.data) }catch(x){ return }
+    if(m.id!=null&&!m.method){ const p=SIP.pend[m.id]; if(!p) return; delete SIP.pend[m.id];
+      if(m.error) p.bad(Object.assign(new Error(m.error.message||'Ошибка АТС'),{code:m.error.code})); else p.ok(m.result||{}); return }
+    if(m.method){ if(m.id!=null) ws.send(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{method:m.method}})); vEvent(m.method,m.params||{}) } };
+  ws.onclose=()=>{ if(SIP.ws!==ws) return; SIP.ws=null; clearInterval(SIP.pingT); Object.values(SIP.pend).forEach(p=>p.bad(new Error('Связь с АТС прервалась'))); SIP.pend={};
+    if(SIP.session) SIP.session.end();
+    if(SIP.want){ SIP.state='connecting'; renderSip(); const d=Math.min(30,2*Math.pow(2,SIP.retry++)); setTimeout(()=>{ if(SIP.want&&!SIP.ws) vConnect() },d*1000) }
+    else if(SIP.state!=='error'){ SIP.state='off'; renderSip() } } }
+function sipStop(silent){ SIP.want=false; clearInterval(SIP.pingT); if(SIP.session) SIP.session.terminate();
+  const ws=SIP.ws; SIP.ws=null; if(ws){ try{ if(ws.readyState===1) ws.send(JSON.stringify({jsonrpc:'2.0',method:'logout',params:{},id:++SIP.rid})); ws.close() }catch(e){} }
+  SIP.state='off'; if(!silent) renderSip() }
+// Сообщения АТС: входящий звонок, ответ, медиа, завершение
+function vEvent(method,p){ const call=SIP.session&&SIP.session.id===p.callID?SIP.session:null;
+  if(method==='verto.invite'){ if(SIP.session){ vSend('verto.bye',{cause:'USER_BUSY',causeCode:17,dialogParams:{callID:p.callID},sessid:SIP.sessid}).catch(()=>{}); return }
+    const vc=new VCall(p.callID,'in',p.caller_id_number||'',p.caller_id_name||''); vc.offer=p.sdp; sipSession(vc) }
+  else if((method==='verto.media'||method==='verto.answer')&&call){ if(p.sdp&&!call.remoteSet){ call.remoteSet=true; call.pc.setRemoteDescription({type:'answer',sdp:p.sdp}).catch(()=>{}) } if(method==='verto.answer') call.emit('confirmed') }
+  else if(method==='verto.bye'&&call){ call.cause=p.cause||''; call.end() }
+  else if(method==='verto.punt'){ SIP.want=false; SIP.state='error'; SIP.err='Номер '+myExt()+' подключили в другой вкладке или программе.'; if(SIP.ws) try{ SIP.ws.close() }catch(e){} renderSip() } }
+// Один звонок: свой RTCPeerConnection, микрофон и SDP без trickle ICE (Verto ждёт полный SDP)
+function VCall(id,dir,num,name){ this.id=id; this.dir=dir; this.num=num; this.name=name; this.pc=null; this.stream=null; this.ended=false; this.muted=false; this.remoteSet=false; this.h={} }
+VCall.prototype.on=function(ev,fn){ (this.h[ev]=this.h[ev]||[]).push(fn) };
+VCall.prototype.emit=function(ev,x){ (this.h[ev]||[]).forEach(f=>{ try{ f(x) }catch(e){} }) };
+VCall.prototype.isEnded=function(){ return this.ended };
+VCall.prototype.isMuted=function(){ return {audio:this.muted} };
+VCall.prototype.mute=function(){ this.muted=true; if(this.stream) this.stream.getAudioTracks().forEach(t=>{ t.enabled=false }) };
+VCall.prototype.unmute=function(){ this.muted=false; if(this.stream) this.stream.getAudioTracks().forEach(t=>{ t.enabled=true }) };
+VCall.prototype.media=async function(){ try{ this.stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false}) }catch(e){ throw new Error('Разрешите браузеру доступ к микрофону и повторите.') }
+  const pc=this.pc=new RTCPeerConnection(SIP_PC); this.stream.getTracks().forEach(t=>pc.addTrack(t,this.stream));
+  pc.addEventListener('track',ev=>{ const a=$('#sipAudio'); if(a&&ev.streams[0]){ a.srcObject=ev.streams[0]; a.play&&a.play().catch(()=>{}) } }) };
+VCall.prototype.gathered=function(){ const pc=this.pc; return new Promise(ok=>{ if(pc.iceGatheringState==='complete') return ok();
+  const t=setTimeout(ok,2500); pc.addEventListener('icegatheringstatechange',()=>{ if(pc.iceGatheringState==='complete'){ clearTimeout(t); ok() } }) }) };
+VCall.prototype.dialog=function(){ const ext=myExt(); return {callID:this.id,destination_number:this.num,caller_id_name:memberName(S.me),caller_id_number:ext,remote_caller_id_name:this.name||'',remote_caller_id_number:this.num,login:ext+'@'+pbxDom(),useVideo:false,useStereo:false,screenShare:false,useCamera:false,useMic:'any',useSpeak:'any',tag:'sipAudio',videoParams:{},audioParams:{},incomingBandwidth:'default',outgoingBandwidth:'default'} };
+VCall.prototype.start=async function(){ try{ await this.media(); const pc=this.pc; await pc.setLocalDescription(await pc.createOffer({offerToReceiveAudio:true,offerToReceiveVideo:false})); await this.gathered();
+    if(this.ended) return; await vSend('verto.invite',{sdp:pc.localDescription.sdp,dialogParams:this.dialog(),sessid:SIP.sessid}) }
+  catch(e){ this.fail(e.message) } };
+VCall.prototype.answer=async function(){ try{ await this.media(); const pc=this.pc; await pc.setRemoteDescription({type:'offer',sdp:this.offer}); this.remoteSet=true;
+    await pc.setLocalDescription(await pc.createAnswer()); await this.gathered(); if(this.ended) return;
+    await vSend('verto.answer',{sdp:pc.localDescription.sdp,dialogParams:this.dialog(),sessid:SIP.sessid}); this.emit('confirmed') }
+  catch(e){ this.fail(e.message) } };
+VCall.prototype.terminate=function(){ if(this.ended) return; vSend('verto.bye',{cause:'NORMAL_CLEARING',causeCode:16,dialogParams:{callID:this.id},sessid:SIP.sessid}).catch(()=>{}); this.end() };
+VCall.prototype.fail=function(msg){ if(this.ended) return; this.failMsg=msg; if(SIP.ws) vSend('verto.bye',{cause:'NORMAL_CLEARING',causeCode:16,dialogParams:{callID:this.id},sessid:SIP.sessid}).catch(()=>{}); this.end() };
+VCall.prototype.end=function(){ if(this.ended) return; this.ended=true; if(this.stream) this.stream.getTracks().forEach(t=>t.stop()); if(this.pc) try{ this.pc.close() }catch(e){} this.emit('ended') };
 function renderSip(){ const b=$('#sipBtn'); if(!b) return; const show=!!S.me&&pbxOn(); b.hidden=!show; if(!show) return;
   if(!SIP.tried&&sipCfg().on){ SIP.tried=true; sipStart() }
   const st={on:['ok','Телефон · '+myExt()],connecting:['warn','Подключаем…'],error:['bad','Телефон: ошибка'],off:['muted','Телефон выключен']}[SIP.state];
@@ -1276,24 +1316,19 @@ function drawSip(){ const ext=myExt(), c=sipCfg(), dom=((S.config&&S.config.pbx)
     (SIP.state==='on'||SIP.state==='connecting'?'<button class="btn" data-a="sip-off">Выключить</button>':'')+(SIP.state==='on'?'<button class="btn" data-a="sip-echo">Эхо-тест</button>':'')+'<button class="btn" data-a="close">Закрыть</button>'+(ext?'<button class="btn primary" data-a="sip-on">'+(c.pass?'Подключить':'Сохранить и подключить')+'</button>':'')) }
 function dealByPhone(ph){ const c=list('contacts').find(x=>normPhone(x.phoneNorm||x.phone)===ph); if(!c) return null;
   return list('deals').filter(x=>x.contact===c.id&&isOpen(x)).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))[0]||null }
-function sipCause(c){ return ({'User Denied Media Access':'Разрешите браузеру доступ к микрофону и повторите.','Busy':'Номер занят.','Rejected':'Звонок отклонён.','Unavailable':'Абонент недоступен.','Not Found':'Номер не найден.','Request Timeout':'Абонент не ответил.','Canceled':'Звонок отменён.','No Answer':'Абонент не ответил.','Connection Error':'Нет связи с АТС.'})[c]||('Звонок не состоялся: '+c) }
-function sipCall(phone,dealId){ if(!SIP.ua||SIP.state!=='on'){ toast('Телефон в браузере не подключён'); return false }
-  if(SIP.session&&!SIP.session.isEnded()){ toast('Сначала завершите текущий звонок'); return false }
-  const dom=((S.config&&S.config.pbx)||{}).domain;
-  try{ SIP.nextDeal=dealId||''; SIP.ua.call('sip:'+phone+'@'+dom,{mediaConstraints:{audio:true,video:false},pcConfig:SIP_PC,rtcOfferConstraints:{offerToReceiveAudio:true,offerToReceiveVideo:false}}); return true }
-  catch(e){ toast('Не получилось позвонить: '+e.message); return false } }
-function sipSession(ss,origin){ const remote=origin==='remote';
-  if(SIP.session&&!SIP.session.isEnded()){ if(remote) try{ ss.terminate({status_code:486}) }catch(e){} return }
-  SIP.session=ss; const u=(ss.remote_identity&&ss.remote_identity.uri&&ss.remote_identity.uri.user)||'', ph=normPhone(u)||u, d=dealByPhone(ph);
-  S.call={sip:true,dir:remote?'in':'out',phone:ph,state:remote?'ringing':'calling',at:now(),deal:remote?(d&&d.id):(SIP.nextDeal||(d&&d.id)),name:(ss.remote_identity&&ss.remote_identity.display_name)||''};
-  const hook=pc=>pc.addEventListener('track',ev=>{ const a=$('#sipAudio'); if(a&&ev.streams[0]){ a.srcObject=ev.streams[0]; a.play&&a.play().catch(()=>{}) } });
-  if(ss.connection) hook(ss.connection); ss.on('peerconnection',e=>hook(e.peerconnection));
-  ss.on('confirmed',()=>{ if(SIP.session!==ss) return; sipRing(false); S.call.state='talk'; S.call.at=now(); drawCallBar() });
-  ss.on('ended',()=>sipDone(ss));
-  ss.on('failed',e=>{ sipDone(ss); if(!remote&&e.cause&&e.cause!=='Canceled') toast(sipCause(e.cause)) });
+const BYE_TEXT={USER_BUSY:'Номер занят.',CALL_REJECTED:'Звонок отклонён.',NO_ANSWER:'Абонент не ответил.',NO_USER_RESPONSE:'Абонент не ответил.',UNALLOCATED_NUMBER:'Такого номера нет.',INVALID_NUMBER_FORMAT:'Ошибка в номере.',SUBSCRIBER_ABSENT:'Абонент не в сети.',USER_NOT_REGISTERED:'Абонент не в сети.',NORMAL_TEMPORARY_FAILURE:'Временная ошибка связи.',OUTGOING_CALL_BARRED:'Исходящие звонки запрещены в настройках АТС.'};
+function sipCall(phone,dealId){ if(!SIP.ws||SIP.state!=='on'){ toast('Телефон в браузере не подключён'); return false }
+  if(SIP.session){ toast('Сначала завершите текущий звонок'); return false }
+  SIP.nextDeal=dealId||''; const vc=new VCall(uuid(),'out',phone,''); sipSession(vc); vc.start(); return true }
+function sipSession(vc){ const remote=vc.dir==='in'; SIP.session=vc;
+  const ph=normPhone(vc.num)||vc.num, d=dealByPhone(ph);
+  S.call={sip:true,dir:vc.dir,phone:ph,state:remote?'ringing':'calling',at:now(),deal:remote?(d&&d.id):(SIP.nextDeal||(d&&d.id)),name:vc.name&&!/^\+?\d+$/.test(vc.name)?vc.name:''};
+  vc.on('confirmed',()=>{ if(SIP.session!==vc||S.call.state==='talk') return; sipRing(false); S.call.state='talk'; S.call.at=now(); drawCallBar() });
+  vc.on('ended',()=>{ sipDone(vc); if(vc.failMsg) toast(vc.failMsg); else if(!remote&&S.lastState!=='talk'&&vc.cause&&vc.cause!=='NORMAL_CLEARING') toast(BYE_TEXT[vc.cause]||('Звонок не состоялся: '+vc.cause)) });
   if(remote){ sipRing(true); ntfPopup({at:now(),icon:'📞',title:'Входящий звонок'+(d?' · '+clientName(d):''),text:fmtPhone(ph)+(d?' · '+d.title:' · новый клиент'),deal:d&&d.id}) }
   clearInterval(S.callT); drawCallBar(); S.callT=setInterval(tickCallBar,1000) }
-function sipDone(ss){ if(SIP.session!==ss) return; SIP.session=null; sipRing(false); const a=$('#sipAudio'); if(a) a.srcObject=null; endCall() }
+window.addEventListener('pagehide',()=>{ if(SIP.ws) sipStop(true) });
+function sipDone(vc){ if(SIP.session!==vc) return; S.lastState=S.call&&S.call.state; SIP.session=null; sipRing(false); const a=$('#sipAudio'); if(a) a.srcObject=null; endCall() }
 // Гудок входящего: короткий сигнал раз в три секунды, пока звонок не приняли или не сбросили
 function sipRing(on){ clearInterval(SIP.ringT); if(!on) return;
   try{ const ctx=SIP.ac||(SIP.ac=new (window.AudioContext||window.webkitAudioContext)()); if(ctx.resume) ctx.resume();
@@ -1917,9 +1952,9 @@ const A={
     sipStart() },
   'sip-off':()=>{ const c=sipCfg(); c.on=false; sipSave(c); sipStop() },
   'sip-echo':()=>{ closeOverlay(); sipCall('9196') },
-  'sip-answer':()=>{ const ss=SIP.session; if(!ss) return; sipRing(false); try{ ss.answer({mediaConstraints:{audio:true,video:false},pcConfig:SIP_PC}) }catch(e){ toast('Не получилось ответить: '+e.message) } },
-  'sip-hangup':()=>{ const ss=SIP.session; if(ss) try{ ss.terminate() }catch(e){ sipDone(ss) } },
-  'sip-mute':()=>{ const ss=SIP.session; if(!ss) return; if(ss.isMuted().audio) ss.unmute({audio:true}); else ss.mute({audio:true}); drawCallBar() },
+  'sip-answer':el=>{ const ss=SIP.session; if(!ss||ss.dir!=='in') return; el.disabled=true; sipRing(false); ss.answer() },
+  'sip-hangup':()=>{ const ss=SIP.session; if(ss) ss.terminate() },
+  'sip-mute':()=>{ const ss=SIP.session; if(!ss) return; if(ss.isMuted().audio) ss.unmute(); else ss.mute(); drawCallBar() },
   'pbx-call':async el=>{ phMenu(false); if(SIP.state==='on'){ const o=S.overlay, ph=normPhone(($('#d-cphone')||{}).value||'')||(o&&!o.isNew&&dealPhone(S.deals[o.id])); if(!ph){ toast('У контакта нет телефона'); return } sipCall(ph,o&&o.id); return } const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
     try{ const j=await apiPbx('call',{deal:o.id,phone:$('#d-cphone').value}); toast('Звоним: сначала зазвонит ваш номер '+j.ext+', затем клиент');
       callBar({dir:'out',phone:j.to,uuid:j.uuid||'',ext:j.ext,deal:o.id}) }catch(e){ toast(e.message) } finally{ setTimeout(()=>{ el.disabled=false },4000) } },
