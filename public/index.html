@@ -731,12 +731,15 @@ async function api(action,payload){
   let j={}; try{ j=await r.json() }catch(e){}
   if(!r.ok) throw new Error(j.error||'Сервер не ответил. Повторите.'); return j }
 
-async function loadAll(){ const fresh={}; COLS.forEach(c=>{ fresh[c]={} }); let stagesCfg=null;
-  for(let from=0;;from+=1000){ const {data,error}=await sb.from('docs').select('col,id,data').order('col').order('id').range(from,from+999);
-    if(error) return false;
-    data.forEach(r=>{ if(fresh[r.col]) fresh[r.col][r.id]=r.data; else if(r.col==='config'&&r.id==='pipeline') stagesCfg=r.data.stages||null });
-    if(data.length<1000) break }
-  COLS.forEach(c=>{ S[c]=fresh[c] }); S.stages=(S.config.pipeline||{}).stages||stagesCfg; dataChanged(); return true }
+// Загрузка по коллекциям параллельно, пачками по 1000 «после последнего id» (по ключу (col,id)).
+// Пропуск через offset на десятках тысяч записей заставлял базу перебирать все пропущенные строки и обрывался по таймауту.
+async function loadCol(col){ const out={}; let last='';
+  for(;;){ let q=sb.from('docs').select('id,data').eq('col',col).order('id').limit(1000); if(last) q=q.gt('id',last);
+    let r=await q; if(r.error){ await new Promise(ok=>setTimeout(ok,1500)); r=await q } if(r.error) throw r.error;
+    r.data.forEach(x=>{ out[x.id]=x.data }); if(r.data.length<1000) return out; last=r.data[r.data.length-1].id } }
+async function loadAll(){ let res;
+  try{ res=await Promise.all(COLS.map(loadCol)) }catch(e){ console.warn('loadAll',e); return false }
+  COLS.forEach((c,i)=>{ S[c]=res[i] }); S.stages=(S.config.pipeline||{}).stages||null; dataChanged(); return true }
 let reloadT=null;
 function reloadSoon(){ clearTimeout(reloadT); reloadT=setTimeout(()=>{ loadAll().then(ok=>{ if(ok) render() }) },400) }
 function subscribe(){
