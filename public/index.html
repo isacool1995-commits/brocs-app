@@ -1499,7 +1499,7 @@ const pbOn=()=>!!msgCfg().pbOn;
 const msgProvider=()=>wzOn()?'wazzup':'profitbot';
 function pbNumbers(){ return pbOn()?String(msgCfg().numbers||'').split(/[,;\s]+/).map(normPhone).filter(Boolean):[] }
 // Через какой сервис отправлять с номера n
-function waVia(n){ n=normPhone(n); if(n&&pbNumbers().includes(n)&&!wzChannels('whatsapp').some(c=>normPhone(c.phone)===n)) return 'profitbot'; if(!n&&!wzOn()&&pbOn()) return 'profitbot'; return 'wazzup' }
+function waVia(n){ n=normPhone(n); if(n&&pbNumbers().includes(n)&&!wzChannels('whatsapp').some(c=>c.state==='active'&&normPhone(c.phone)===n)) return 'profitbot'; if(!n&&!wzOn()&&pbOn()) return 'profitbot'; return 'wazzup' }
 // Каналы Wazzup, с которыми работает «Брокс»: все подключённые или отмеченные в «Настройки → Мессенджеры».
 function wzChannels(t){ const m=(S.config&&S.config.messaging)||{}, all=(((S.config&&S.config.messaging_wz)||{}).channels)||[], use=Array.isArray(m.wzChannels)&&m.wzChannels.length?m.wzChannels:null;
   return all.filter(c=>(!t||c.transport===t)&&(!use||use.includes(c.id))) }
