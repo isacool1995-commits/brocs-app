@@ -272,6 +272,17 @@ module.exports = async (req, res) => {
       }
       return res.json({ ok: true, list, noFile, fileErr, drive: !!drive });
     }
+    if (a === 'notes-probe') {
+      // Разведка: какие поля amoCRM отдаёт у примечаний сделок (ищем признак закрепления).
+      const keys = {}, params = {}, types = {}, pinned = [];
+      const walk = (o, p) => { if (o && typeof o === 'object') Object.keys(o).forEach(k => { if (/pin/i.test(k)) pinned.push(p + k + '=' + JSON.stringify(o[k]).slice(0, 40)); if (typeof o[k] === 'object') walk(o[k], p + k + '.'); }); };
+      for (let p = 1; p <= Number(req.query.pages || 5); p++) {
+        const j = await amo('leads/notes?limit=250&order[updated_at]=desc&page=' + p); const l = (j && j._embedded && j._embedded.notes) || [];
+        l.forEach(n => { Object.keys(n).forEach(k => keys[k] = (keys[k] || 0) + 1); Object.keys(n.params || {}).forEach(k => params[k] = (params[k] || 0) + 1); types[n.note_type] = (types[n.note_type] || 0) + 1; walk(n, ''); });
+        if (l.length < 250) break;
+      }
+      return res.json({ keys, params, types, pinned: pinned.slice(0, 30), pinnedCount: pinned.length });
+    }
     if (a === 'users') {
       // Сотрудники amoCRM с группами и предложение, с кем из «Брокс» их связать (по прежней связи или почте).
       const u = await amo('users?limit=250&with=group');
