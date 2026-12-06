@@ -159,6 +159,7 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .callmsg audio{width:100%;max-width:340px;height:34px;margin-top:6px}
 .call-btn{white-space:nowrap}
 .cf-more{grid-column:1/-1}
+.more-note{color:var(--muted);font-size:12.5px;padding:8px 12px;margin:0}
 .amo-prog{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}
 .cf-more>summary{cursor:pointer;color:var(--muted);font-weight:700;padding:6px 0}
 .cf-more[open]>summary{margin-bottom:6px}
@@ -662,7 +663,12 @@ function can(ent,act,rec){ const r=myRole(); if(r.manage) return true; const l=(
   const ow=rec&&rec.owner; if(!ow) return false; if(ow===S.me) return true;
   if(l==='dept'){ const me=S.members[S.me], o=S.members[ow]; return !!(me&&me.dept&&o&&o.dept===me.dept) } return false }
 function pipeOk(pid){ const r=myRole(); return r.manage||!Array.isArray(r.pipes)||r.pipes.includes(pid) }
-function vis(col){ let rs=list(col).filter(r=>can(col,'view',r)); if(col==='deals') rs=rs.filter(d=>pipeOk(dealPipe(d))); return rs }
+// Выборки по правам кэшируются до следующего изменения данных: на десятках тысяч записей пересчёт в каждой строке таблицы вешал браузер.
+let VIS={};
+const LIM=300; // строк в таблицах и списках за раз
+function dataChanged(){ VIS={} }
+function vis(col){ if(VIS[col]) return VIS[col]; let rs=list(col).filter(r=>can(col,'view',r)); if(col==='deals') rs=rs.filter(d=>pipeOk(dealPipe(d))); return (VIS[col]=rs) }
+function dealCount(field,id){ const k='cnt_'+field; if(!VIS[k]){ const m={}; vis('deals').forEach(d=>{ const v=d[field]; if(v) m[v]=(m[v]||0)+1 }); VIS[k]=m } return VIS[k][id]||0 }
 async function ensureRoles(){ if(list('roles').length) return true; for(const r of DEFAULT_ROLES){ const c=JSON.parse(JSON.stringify(r)); delete c.id; if(!await put('roles',r.id,c)) return false } return true }
 function applyPerms(root){ if(!root) return; const m={'new-deal':'deals','new-task':'tasks','qt-add':'tasks','new-contact':'contacts','new-company':'companies'};
   Object.keys(m).forEach(a=>root.querySelectorAll('[data-a="'+a+'"]').forEach(b=>{ b.hidden=!can(m[a],'create') })) }
@@ -730,15 +736,17 @@ async function loadAll(){ const fresh={}; COLS.forEach(c=>{ fresh[c]={} }); let 
     if(error) return false;
     data.forEach(r=>{ if(fresh[r.col]) fresh[r.col][r.id]=r.data; else if(r.col==='config'&&r.id==='pipeline') stagesCfg=r.data.stages||null });
     if(data.length<1000) break }
-  COLS.forEach(c=>{ S[c]=fresh[c] }); S.stages=(S.config.pipeline||{}).stages||stagesCfg; return true }
+  COLS.forEach(c=>{ S[c]=fresh[c] }); S.stages=(S.config.pipeline||{}).stages||stagesCfg; dataChanged(); return true }
 let reloadT=null;
 function reloadSoon(){ clearTimeout(reloadT); reloadT=setTimeout(()=>{ loadAll().then(ok=>{ if(ok) render() }) },400) }
 function subscribe(){
   live=sb.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{
+    dataChanged();
     if(p.eventType==='DELETE'){ const o=p.old||{}; if(S[o.col]) delete S[o.col][o.id] }
     else { const n=p.new||{}; const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
       const imported=n.data&&(n.data.amoId||(n.data.call&&n.data.call.amo));
-      if(!imported&&(fresh||n.col==='deals'||n.col==='config'&&(n.id==='pbx_ring'||n.id==='pbx_end'))) try{ ntfLive(n) }catch(e){} }
+      if(!imported&&(fresh||n.col==='deals'||n.col==='config'&&(n.id==='pbx_ring'||n.id==='pbx_end'))) try{ ntfLive(n) }catch(e){}
+      if(imported) return }
     renderSoon() }).subscribe();
   // Данные держит живая подписка; полностью перечитываем только при возврате на вкладку после 5 минут отсутствия.
   setInterval(()=>{ if(pbxOn()) fetch('/api/pbx?a=sync',{method:'POST'}).catch(()=>{}) },60000);
@@ -804,7 +812,7 @@ window.addEventListener('hashchange',()=>{ readHash(); render(true) });
 function go(v){ S.view=v; try{ history.replaceState(null,'','#'+v) }catch(e){} render(true); window.scrollTo(0,0) }
 
 // ---------- отрисовка ----------
-function render(force){
+function render(force){ dataChanged();
   const main=$('#main'); const a=document.activeElement;
   if(!force&&a&&main.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){ pendingRender=true; return }
   pendingRender=false;
@@ -920,7 +928,7 @@ function feCollect(){ const L=S.overlay.list; L.forEach((f,i)=>{ const n=$('#fe-
   if(op) f.options=op.value.split('\n').map(s=>s.trim()).filter(Boolean).slice(0,200); if(!HAS_OPTS(f.type)) delete f.options }) }
 const emptyBox=(t,s)=>'<div class="empty"><b>'+t+'</b>'+s+'</div>';
 
-function nextTask(dealId){ return vis('tasks').filter(t=>t.deal===dealId&&!t.done).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'))[0] }
+function nextTask(dealId){ if(!VIS._nt){ const m={}; vis('tasks').forEach(t=>{ if(t.done||!t.deal) return; const c=m[t.deal]; if(!c||(t.due||'9')<(c.due||'9')) m[t.deal]=t }); VIS._nt=m } return VIS._nt[dealId] }
 function dealRow(d){ const st=stageOf(d.stage), c=S.contacts[d.contact];
   return '<div class="row" data-a="open-deal" data-id="'+esc(d.id)+'">'+avatar(d.owner,'sm')+'<div class="grow"><div class="t">'+esc(d.title)+'</div><div class="m">'+esc([c&&c.name,rub(d.budget)].filter(Boolean).join(' · '))+'</div></div><span class="pill '+(d.stage===WON?'ok':d.stage===LOST?'bad':'')+'"><i style="background:'+st.color+'"></i>'+esc(st.name)+'</span></div>' }
 function taskRow(t){ const b=bucket(t), d=S.deals[t.deal];
@@ -932,7 +940,7 @@ function vHome(){
   const closed=deals.filter(d=>!isOpen(d)), won=closed.filter(d=>d.stage===WON);
   const myT=vis('tasks').filter(t=>t.owner===S.me&&!t.done);
   const urgent=myT.filter(t=>['overdue','today'].includes(bucket(t))).sort((a,b)=>(a.due||'').localeCompare(b.due||''));
-  const recent=deals.sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||'')).slice(0,8);
+  const recent=deals.slice().sort((a,b)=>(b.updatedAt||'')>(a.updatedAt||'')?1:(b.updatedAt||'')<(a.updatedAt||'')?-1:0).slice(0,8);
   const sum=a=>a.reduce((s,d)=>s+(+d.budget||0),0);
   return '<div class="vh"><h1>Рабочий стол</h1><button class="btn" data-a="new-task">+ Задача</button><button class="btn primary" data-a="new-deal">+ Сделка</button></div>'+
   '<div class="tiles">'+
@@ -941,7 +949,7 @@ function vHome(){
    tile('Конверсия',closed.length?Math.round(won.length/closed.length*100)+'%':'—',closed.length?'из '+closed.length+' закрытых':'Нет закрытых сделок')+
    tile('Мои задачи на сегодня',String(urgent.length),urgent.filter(t=>bucket(t)==='overdue').length?'<span style="color:var(--bad);font-weight:700">'+urgent.filter(t=>bucket(t)==='overdue').length+' просрочено</span>':'Просроченных нет')+
   '</div><div class="panels">'+
-   '<section class="panel"><header><h2>Мои задачи: сегодня и просроченные</h2><button class="btn sm ghost" data-a="nav" data-v="tasks">Все задачи</button></header><div class="body">'+(urgent.length?urgent.map(taskRow).join(''):emptyBox('На сегодня всё сделано','Новые задачи появятся здесь. Создайте задачу кнопкой «+ Задача».'))+'</div></section>'+
+   '<section class="panel"><header><h2>Мои задачи: сегодня и просроченные</h2><button class="btn sm ghost" data-a="nav" data-v="tasks">Все задачи</button></header><div class="body">'+(urgent.length?urgent.slice(0,50).map(taskRow).join(''):emptyBox('На сегодня всё сделано','Новые задачи появятся здесь. Создайте задачу кнопкой «+ Задача».'))+'</div></section>'+
    '<section class="panel"><header><h2>Последние сделки</h2><button class="btn sm ghost" data-a="nav" data-v="deals">Воронка</button></header><div class="body">'+(recent.length?recent.map(dealRow).join(''):emptyBox('Сделок пока нет','Нажмите «+ Сделка», чтобы добавить первую.'))+'</div></section>'+
   '</div>' }
 const tile=(k,v,s)=>'<div class="tile"><span class="k">'+k+'</span><span class="v num">'+esc(v)+'</span><span class="s">'+s+'</span></div>';
@@ -973,7 +981,7 @@ function dealsList(all,pid){ const lf=lfGet(), sts=stagesOf(pid), fs=dealFields(
   if(!deals.length) return h+'<div class="panel">'+emptyBox('Сделок не найдено',S.q||dfGet().preset!=='open'?'Измените фильтры или поиск.':'Добавьте сделку кнопкой «+ Сделка».')+'</div>';
   const cols=[['title','Сделка'],['stage','Этап'],['budget','Бюджет','r'],['contact','Контакт'],['owner','Ответственный'],['createdAt','Создана'],['updatedAt','Обновлена']].concat(lf.cols.map(id=>{ const f=fs.find(x=>x.id===id); return f?[f.id,f.name]:null }).filter(Boolean));
   const th=c=>'<th class="'+(c[2]||'')+' lf-th" data-a="lf-sort" data-k="'+esc(c[0])+'">'+esc(c[1])+(lf.sort===c[0]?(lf.dir==='asc'?' ↑':' ↓'):'')+'</th>';
-  h+='<div class="tablewrap"><table class="lf-table"><thead><tr>'+cols.map(th).join('')+'</tr></thead><tbody>'+deals.map(d=>{ const st=stageOf(d.stage), c=S.contacts[d.contact], co=S.companies[d.company];
+  h+='<div class="tablewrap"><table class="lf-table"><thead><tr>'+cols.map(th).join('')+'</tr></thead><tbody>'+deals.slice(0,LIM).map(d=>{ const st=stageOf(d.stage), c=S.contacts[d.contact], co=S.companies[d.company];
     return '<tr data-a="open-deal" data-id="'+esc(d.id)+'"><td><b>'+esc(d.title)+'</b>'+(d.unread>0?' <span class="pill ok">💬 '+d.unread+'</span>':'')+(co?'<div style="color:var(--muted);font-size:12.5px">'+esc(co.name)+'</div>':'')+((d.tags||[]).length?'<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">'+d.tags.map(t=>tagHtml(t)).join('')+'</div>':'')+'</td>'+
       '<td><span class="pill '+(d.stage===WON?'ok':d.stage===LOST?'bad':'')+'"><i style="background:'+st.color+'"></i>'+esc(st.name)+'</span></td><td class="r num"><b>'+rub(d.budget)+'</b></td><td>'+esc(c?c.name:'—')+(c&&c.phone?'<div class="num" style="color:var(--muted);font-size:12.5px">'+esc(c.phone)+'</div>':'')+'</td><td>'+esc(memberName(d.owner))+'</td>'+
       '<td class="num">'+esc(fmtDate(d.createdAt))+'</td><td class="num">'+esc(fmtDate(d.updatedAt))+'</td>'+
@@ -1062,9 +1070,10 @@ function vDeals(){
     (S.q.trim()?'<span class="pill">Поиск: '+esc(S.q.trim())+'</span>':'')+'<span class="num" style="color:var(--muted);font-weight:600">'+deals.length+' '+plural(deals.length,'сделка','сделки','сделок')+' · '+rub(deals.reduce((s,d)=>s+(+d.budget||0),0))+'</span><button type="button" class="btn sm ghost" data-a="df-clear">Сбросить</button></div>';
   if(S.dealsMode==='board'){
     const open=deals.filter(isOpen);
-    h+='<div class="boardwrap"><div class="board">'+stagesOf(pid).map(st=>{ const ds=open.filter(d=>d.stage===st.id).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
+    const byStage={}; open.forEach(d=>{ (byStage[d.stage]=byStage[d.stage]||[]).push(d) });
+    h+='<div class="boardwrap"><div class="board">'+stagesOf(pid).map(st=>{ const ds=(byStage[st.id]||[]).sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
       const sum=ds.reduce((s,d)=>s+(+d.budget||0),0);
-      return '<section class="col" style="--c:'+st.color+'" data-drop="'+esc(st.id)+'"><div class="col-h"><b title="'+esc(st.name)+'">'+esc(st.name)+'</b><span class="num">'+ds.length+' '+plural(ds.length,'сделка','сделки','сделок')+': '+rub(sum)+'</span></div><button class="col-add" data-a="new-deal" data-stage="'+esc(st.id)+'">+ Быстрое добавление</button><div class="col-b">'+ds.map(card).join('')+'</div></section>' }).join('')+'</div></div>';
+      return '<section class="col" style="--c:'+st.color+'" data-drop="'+esc(st.id)+'"><div class="col-h"><b title="'+esc(st.name)+'">'+esc(st.name)+'</b><span class="num">'+ds.length+' '+plural(ds.length,'сделка','сделки','сделок')+': '+rub(sum)+'</span></div><button class="col-add" data-a="new-deal" data-stage="'+esc(st.id)+'">+ Быстрое добавление</button><div class="col-b">'+ds.slice(0,50).map(card).join('')+(ds.length>50?'<p class="more-note">и ещё '+(ds.length-50)+' — найдите через поиск или список</p>':'')+'</div></section>' }).join('')+'</div></div>';
     h+='<div class="dropbar"><div class="drop ok" data-drop="'+WON+'">Успешно реализовано</div><div class="drop bad" data-drop="'+LOST+'">Закрыто: отказ</div><div class="drop cold" data-drop="'+COLD+'">❄ Холодная</div><div class="drop" data-drop="__delete">🗑 Удалить</div></div>';
   } else {
     h+=dealsList(deals,pid);
@@ -1089,7 +1098,7 @@ function vTasks(){
   h+='<section class="panel"><div class="body">';
   groups.forEach(([k,l])=>{ let g=ts.filter(t=>bucket(t)===k).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
     if(k==='done') g=g.sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||'')).slice(0,30);
-    if(g.length) h+='<div class="tgroup"><h3 class="'+(k==='overdue'?'bad':'')+'">'+l+' · <span class="num">'+g.length+'</span></h3>'+g.map(taskRow).join('')+'</div>' });
+    if(g.length) h+='<div class="tgroup"><h3 class="'+(k==='overdue'?'bad':'')+'">'+l+' · <span class="num">'+g.length+'</span></h3>'+g.slice(0,LIM).map(taskRow).join('')+(g.length>LIM?'<p class="more-note">и ещё '+(g.length-LIM)+'</p>':'')+'</div>' });
   return h+'</div></section>' }
 
 function vContacts(){
@@ -1098,11 +1107,11 @@ function vContacts(){
   const dealsOf=(f,id)=>vis('deals').filter(d=>d[f]===id);
   if(tab==='contacts'){ const cs=vis('contacts').filter(c=>match(c.name,c.phone,c.email,c.position,S.companies[c.company]&&S.companies[c.company].name)).sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru'));
     if(!cs.length) return h+'<div class="panel">'+emptyBox('Контактов нет',S.q?'Измените поисковый запрос.':'Добавьте человека кнопкой «+ Контакт» или прямо из сделки.')+'</div>';
-    return h+'<div class="tablewrap"><table><thead><tr><th>Имя</th><th>Компания</th><th>Телефон</th><th>Почта</th><th class="r">Сделок</th><th>Ответственный</th></tr></thead><tbody>'+cs.map(c=>'<tr data-a="open-contact" data-id="'+esc(c.id)+'"><td><b>'+esc(c.name)+'</b>'+(c.position?'<div style="color:var(--muted);font-size:12.5px">'+esc(c.position)+'</div>':'')+'</td><td>'+esc(S.companies[c.company]?S.companies[c.company].name:'—')+'</td><td class="num">'+esc(c.phone||'—')+'</td><td>'+esc(c.email||'—')+'</td><td class="r num">'+dealsOf('contact',c.id).length+'</td><td>'+esc(memberName(c.owner))+'</td></tr>').join('')+'</tbody></table></div>' }
+    return h+'<div class="tablewrap"><table><thead><tr><th>Имя</th><th>Компания</th><th>Телефон</th><th>Почта</th><th class="r">Сделок</th><th>Ответственный</th></tr></thead><tbody>'+cs.slice(0,LIM).map(c=>'<tr data-a="open-contact" data-id="'+esc(c.id)+'"><td><b>'+esc(c.name)+'</b>'+(c.position?'<div style="color:var(--muted);font-size:12.5px">'+esc(c.position)+'</div>':'')+'</td><td>'+esc(S.companies[c.company]?S.companies[c.company].name:'—')+'</td><td class="num">'+esc(c.phone||'—')+'</td><td>'+esc(c.email||'—')+'</td><td class="r num">'+dealCount('contact',c.id)+'</td><td>'+esc(memberName(c.owner))+'</td></tr>').join('')+'</tbody></table></div>' }
   const cos=vis('companies').filter(c=>match(c.name,c.city,c.form,c.bin,c.pay,c.payer,c.phone,c.site,c.address)).sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru'));
   if(!cos.length) return h+'<div class="panel">'+emptyBox('Клиентов нет',S.q?'Измените поисковый запрос.':'Добавьте бренд кнопкой «+ Клиент» или прямо из сделки.')+'</div>';
   const dash=v=>v?esc(v):'<span style="color:var(--muted)">—</span>';
-  return h+'<div class="tablewrap"><table style="min-width:900px"><thead><tr><th>Бренд</th><th>Город</th><th>ИП / ТОО</th><th>Режим</th><th>Кто платит</th><th>Оплата</th><th class="r">Сделок</th></tr></thead><tbody>'+cos.map(c=>'<tr data-a="open-company" data-id="'+esc(c.id)+'"><td><b>'+esc(c.name)+'</b>'+(c.bin?'<div class="num" style="color:var(--muted);font-size:12.5px">БИН/ИИН '+esc(c.bin)+'</div>':'')+'</td><td>'+dash(c.city)+'</td><td>'+dash(c.form)+'</td><td>'+(c.tax?'<span class="pill'+(c.tax===TAX[0]?' warn':'')+'">'+esc(c.tax===TAX[0]?'Общеустановленный':'Спецрежим')+'</span>':dash(''))+'</td><td>'+dash(c.payer)+'</td><td>'+(c.pay?'<span class="tag">'+esc(c.pay)+'</span>':dash(''))+'</td><td class="r num">'+dealsOf('company',c.id).length+'</td></tr>').join('')+'</tbody></table></div>' }
+  return h+'<div class="tablewrap"><table style="min-width:900px"><thead><tr><th>Бренд</th><th>Город</th><th>ИП / ТОО</th><th>Режим</th><th>Кто платит</th><th>Оплата</th><th class="r">Сделок</th></tr></thead><tbody>'+cos.slice(0,LIM).map(c=>'<tr data-a="open-company" data-id="'+esc(c.id)+'"><td><b>'+esc(c.name)+'</b>'+(c.bin?'<div class="num" style="color:var(--muted);font-size:12.5px">БИН/ИИН '+esc(c.bin)+'</div>':'')+'</td><td>'+dash(c.city)+'</td><td>'+dash(c.form)+'</td><td>'+(c.tax?'<span class="pill'+(c.tax===TAX[0]?' warn':'')+'">'+esc(c.tax===TAX[0]?'Общеустановленный':'Спецрежим')+'</span>':dash(''))+'</td><td>'+dash(c.payer)+'</td><td>'+(c.pay?'<span class="tag">'+esc(c.pay)+'</span>':dash(''))+'</td><td class="r num">'+dealCount('company',c.id)+'</td></tr>').join('')+'</tbody></table></div>' }
 
 function vReports(){
   if(!allowedViews().includes('reports')) return '<div class="vh"><h1>Аналитика</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Доступ к аналитике открывает руководитель.')+'</div>';
@@ -1815,15 +1824,15 @@ const CH_NAMES={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'};
 function chatNtf(c){ const d=S.deals[c.deal];
   if(c.type==='call') return {at:c.at,icon:'📞',title:'Пропущенный звонок · '+(c.name||clientName(d)),text:fmtPhone((c.call||{}).phone||'')||'Перезвоните клиенту',deal:c.deal};
   return {at:c.at,icon:'💬',title:(c.name||clientName(d))+' · '+(CH_NAMES[c.channel]||c.channel),text:c.text||'📎 Файл',deal:c.deal} }
-function notifications(){ if(!S.me) return []; const out=[], since=new Date(Date.now()-NTF_DAYS*864e5).toISOString(), nowIso=now();
+function notifications(){ if(!S.me) return []; if(VIS._ntf) return VIS._ntf; const out=[], since=new Date(Date.now()-NTF_DAYS*864e5).toISOString(), nowIso=now();
   list('chat').forEach(c=>{ if(c.dir==='in'&&(c.type!=='call'||(c.call||{}).missed)&&c.at&&c.at>=since&&myDeal(S.deals[c.deal])) out.push(chatNtf(c)) });
-  vis('deals').forEach(d=>(d.notes||[]).forEach(n=>{ if(n.kind==='owner'&&n.to===S.me&&n.by!==S.me&&(n.at||'')>=since) out.push({at:n.at,icon:'👤',title:'Вам передали сделку',text:(d.title||'Без названия')+' · от '+memberName(n.by),deal:d.id}) }));
+  vis('deals').forEach(d=>(d.updatedAt||'')>=since&&(d.notes||[]).forEach(n=>{ if(n.kind==='owner'&&n.to===S.me&&n.by!==S.me&&(n.at||'')>=since) out.push({at:n.at,icon:'👤',title:'Вам передали сделку',text:(d.title||'Без названия')+' · от '+memberName(n.by),deal:d.id}) }));
   vis('tasks').forEach(t=>{ if(t.owner!==S.me||t.done) return;
     if(t.by&&t.by!==S.me&&(t.createdAt||'')>=since) out.push({at:t.createdAt,icon:'📋',title:'Новая задача от '+memberName(t.by),text:t.text,task:t.id});
     if(t.due&&t.due<nowIso&&t.due>=since) out.push({at:t.due,icon:'⏰',title:'Задача просрочена',text:t.text,task:t.id}) });
   if(allowedViews().includes('mail')) vis('mail').forEach(m=>{ if(m.folder!=='in'||m.seen||!m.date||m.date<since) return; const f=m.from||{};
     out.push({at:m.date,icon:'✉',title:'Письмо от '+(f.name||f.email||'неизвестного'),text:m.subject||'(без темы)',mail:m.id}) });
-  return out.sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,80) }
+  return VIS._ntf=out.sort((a,b)=>String(b.at)>String(a.at)?1:String(b.at)<String(a.at)?-1:0).slice(0,80) }
 const ntfWhen=iso=>fmtDate(iso)===fmtDate(now())?fmtTime(iso):fmtDate(iso,true);
 const ntfItem=(x,attr,isNew)=>'<button type="button" class="ntf-it'+(isNew?' new':'')+'" '+attr+'><span class="ntf-ic" aria-hidden="true">'+x.icon+'</span><span class="grow"><b>'+esc(x.title)+'</b><span class="ntf-tx">'+esc(x.text)+'</span></span><time class="num">'+esc(ntfWhen(x.at))+'</time></button>';
 function renderBell(){ const b=$('#bell'); if(!b) return; b.hidden=!S.me; if(!S.me) return;
