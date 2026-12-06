@@ -225,6 +225,19 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .pipe-pop button[aria-current="true"]{background:var(--accent-soft);color:var(--accent)}
 .pipe-pop button .num{color:var(--muted);font-weight:700}
 .pipe-pop hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
+.ai-fab{position:fixed;right:18px;bottom:18px;z-index:40;height:46px;padding:0 16px;border-radius:23px;border:0;background:var(--accent);color:#fff;font:inherit;font-weight:800;box-shadow:0 8px 22px rgba(0,0,0,.25);cursor:pointer;display:flex;align-items:center;gap:8px}
+.ai-box{position:fixed;right:18px;bottom:74px;z-index:41;width:min(380px,calc(100vw - 32px));height:min(520px,calc(100vh - 120px));background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden}
+.ai-box header{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--accent);color:#fff}
+.ai-box header b{flex:1}
+.ai-box header button{border:0;background:transparent;color:#fff;font-size:18px;cursor:pointer}
+.ai-log{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:var(--chat)}
+.ai-m{max-width:88%;padding:8px 11px;border-radius:12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;box-shadow:0 1px 1.5px rgba(0,0,0,.1)}
+.ai-m.user{align-self:flex-end;background:var(--out)}
+.ai-m.assistant{align-self:flex-start;background:var(--in)}
+.ai-m.wait{color:var(--muted)}
+.ai-form{display:flex;gap:6px;padding:10px;border-top:1px solid var(--line)}
+.ai-form textarea{flex:1;resize:none;height:42px}
+@media (max-width:640px){.ai-fab span{display:none}.ai-fab{padding:0 14px}}
 .pins{border-bottom:1px solid var(--line);background:var(--warn-soft);max-height:38vh;overflow:auto}
 .pins>summary{cursor:pointer;padding:8px 14px;font-weight:700;list-style:none}
 .pins>summary::-webkit-details-marker{display:none}
@@ -615,6 +628,7 @@ table.perm select{font-weight:700;height:32px}
 <div id="overlay"></div>
 <div id="confirmLayer"></div>
 <div id="bulkBar"></div>
+<div id="aiLayer"></div>
 <div id="toastLayer"></div>
 <div id="ntfLayer"></div>
 <div id="dfLayer"></div>
@@ -986,7 +1000,7 @@ window.addEventListener('hashchange',()=>{ readHash(); render(true) });
 function go(v){ S.view=v; render(true); syncHash(); window.scrollTo(0,0) }
 
 // ---------- отрисовка ----------
-function render(force){ dataChanged(); if(S.view!=='deals'&&S.bulk) S.bulk=null; setTimeout(bulkBar,0);
+function render(force){ dataChanged(); setTimeout(()=>drawAi(),0); if(S.view!=='deals'&&S.bulk) S.bulk=null; setTimeout(bulkBar,0);
   const main=$('#main'); const a=document.activeElement;
   if(!force&&a&&main.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){ pendingRender=true; return }
   pendingRender=false;
@@ -1455,7 +1469,7 @@ function drawMailBoxes(){ const boxes=S.boxes||[];
     '<div class="grid2"><label class="f">Сервер SMTP<input class="inp" id="mb-smtp" placeholder="smtp.mail.ru"></label><label class="f">Порт SMTP<input class="inp num" id="mb-smtp-port" type="number" value="465"></label></div></div>',
     '<button class="btn" data-a="close">Закрыть</button><button class="btn primary" data-a="mail-box-add">Проверить и подключить</button>') }
 // ---------- Настройки ----------
-const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония'],['amo','Перенос из amoCRM'],['tpl','Шаблоны']];
+const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония'],['amo','Перенос из amoCRM'],['tpl','Шаблоны'],['ai','ИИ-помощник']];
 // Связь с ProfitBot считаем рабочей, если от него пришло хотя бы одно событие (тест или сообщение).
 const msgCfg=()=>(S.config&&S.config.messaging)||{};
 // Wazzup и ProfitBot работают одновременно: Wazzup — каналы из кабинета Wazzup, ProfitBot — номера из «Настройки → Мессенджеры».
@@ -1735,7 +1749,7 @@ const TIMEZONES=[['Asia/Almaty','(GMT +05:00) Алматы, Астана'],['Asi
 function vSettings(){
   if(!isBoss()) return '<div class="vh"><h1>Настройки</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Настройки меняет администратор.')+'</div>';
   const t=SET_TABS.some(x=>x[0]===S.setTab)?S.setTab:'general';
-  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging,pbx:vSetPbx,amo:vSetAmo,tpl:vSetTpl}[t])()+'</div></div>' }
+  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging,pbx:vSetPbx,amo:vSetAmo,tpl:vSetTpl,ai:vSetAi}[t])()+'</div></div>' }
 function vSetGeneral(){ const g=gen();
   const sel=(k,opts,v)=>'<select class="inp" id="g-'+k+'" data-a="gen-set" data-k="'+k+'">'+opts.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v)===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select>';
   const row=(l,c)=>'<label class="set-row"><span>'+l+'</span>'+c+'</label>';
@@ -1823,6 +1837,35 @@ const TEMPLATES=[
 // Шаблоны сообщений: свои из «Настройки → Шаблоны» (текст и файл), иначе встроенные. {имя} и {сумма} подставляются.
 function msgTemplates(){ const l=((S.config&&S.config.templates)||{}).list; return Array.isArray(l)&&l.length?l:TEMPLATES.map((t,i)=>({id:'b'+i,name:t[0],text:t[1]})) }
 const fileIcon=f=>/^image\//.test((f&&f.type)||'')?'🖼':'📎';
+// ---------- ИИ-помощник ----------
+async function apiAi(a,payload){ const {data:{session}}=await sb.auth.getSession();
+  let r; try{ r=await fetch('/api/ai?a='+a,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(payload||{})}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
+  let j={}; try{ j=await r.json() }catch(e){ throw new Error('Сервер не ответил вовремя. Повторите.') } if(!r.ok) throw new Error(j.error||'Ошибка помощника.'); return j }
+function drawAi(focus){ const L=$('#aiLayer'); if(!L) return; if(!S.me||!sb){ L.innerHTML=''; return } const A=S.ai=S.ai||{open:false,log:[]};
+  let h='<button type="button" class="ai-fab" data-a="ai-toggle" aria-expanded="'+A.open+'" title="ИИ-помощник">✨<span>Помощник</span></button>';
+  if(A.open) h+='<section class="ai-box" role="dialog" aria-label="ИИ-помощник"><header><b>✨ ИИ-помощник</b><button type="button" data-a="ai-clear" title="Новый разговор">↺</button><button type="button" data-a="ai-toggle" aria-label="Закрыть">✕</button></header>'+
+    '<div class="ai-log" id="aiLog">'+(A.log.length?'':'<div class="ai-m assistant">Здравствуйте! Отвечаю только по базе знаний компании. Задайте вопрос.</div>')+A.log.map(m=>'<div class="ai-m '+m.role+'">'+esc(m.text)+'</div>').join('')+(A.busy?'<div class="ai-m assistant wait">Думаю…</div>':'')+'</div>'+
+    '<form class="ai-form" data-a="ai-form"><textarea class="inp" id="aiQ" placeholder="Ваш вопрос…" '+(A.busy?'disabled':'')+'></textarea><button type="submit" class="btn primary" '+(A.busy?'disabled':'')+'>➤</button></form></section>';
+  const keep=($('#aiQ')||{}).value||''; L.innerHTML=h; const q=$('#aiQ'); if(q){ q.value=keep; if(focus&&!A.busy) q.focus() } const lg=$('#aiLog'); if(lg) lg.scrollTop=lg.scrollHeight }
+async function aiAsk(){ const A=S.ai, q=($('#aiQ')||{}).value.trim(); if(!q||A.busy) return; const history=A.log.slice(-10);
+  A.log.push({role:'user',text:q}); A.busy=true; $('#aiQ').value=''; drawAi();
+  try{ const j=await apiAi('ask',{question:q,history}); A.log.push({role:'assistant',text:j.answer}) }catch(e){ A.log.push({role:'assistant',text:'⚠ '+e.message}) }
+  A.busy=false; drawAi(true) }
+document.addEventListener('submit',e=>{ if(e.target.dataset&&e.target.dataset.a==='ai-form'){ e.preventDefault(); aiAsk() } });
+document.addEventListener('keydown',e=>{ if(e.target&&e.target.id==='aiQ'&&e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); aiAsk() } });
+function vSetAi(){ const K=S.kb||{}; if(!K.loaded&&!K.loading){ K.loading=true; S.kb=K; apiAi('list').then(j=>{ S.kb={loaded:true,items:j.items,key:j.key}; render(true) }).catch(e=>{ S.kb={loaded:true,items:[],err:e.message}; render(true) }) }
+  let h='<div class="vh"><h1>ИИ-помощник</h1></div>';
+  h+='<p class="notice" style="margin:0">Помощник — кнопка «✨ Помощник» справа внизу. Он отвечает только по материалам ниже и не берёт информацию из интернета. Если ответа в материалах нет, он так и скажет. Сотрудники видят только ответы, а сами материалы — только руководитель.</p>';
+  if(K.loaded&&!K.key) h+='<p class="notice warn" style="margin:0">Помощник ещё не подключён: добавьте в Vercel переменную <b>ANTHROPIC_API_KEY</b> (ключ из console.anthropic.com) и сделайте Redeploy. Сюда ключ не вписывайте.</p>';
+  if(K.err) h+='<p class="notice warn" style="margin:0">'+esc(K.err)+'</p>';
+  const its=K.items||[], kindL={text:'Текст',url:'Ссылка',file:'Файл',pdf:'PDF'};
+  h+='<section class="panel"><header><h2>База знаний</h2><span class="num" style="color:var(--muted)">'+its.length+' '+plural(its.length,'материал','материала','материалов')+'</span></header><div class="body">'+
+    (!K.loaded?'<p style="padding:12px 16px;margin:0">Загружаем…</p>':its.length?its.map(x=>'<div class="row"><div class="grow"><div class="t">'+esc(x.title)+'</div><div class="m">'+esc(kindL[x.kind]||x.kind)+' · '+(x.kind==='pdf'?Math.round(x.size/1024)+' КБ':x.size+' симв.')+(x.url?' · '+esc(x.url):'')+' · '+esc(fmtDate(x.at,true))+'</div></div>'+(x.kind==='url'?'<button type="button" class="btn sm" data-a="kb-refresh" data-id="'+esc(x.id)+'">Обновить</button>':'')+'<button type="button" class="btn sm ghost danger" data-a="kb-del" data-id="'+esc(x.id)+'">Удалить</button></div>').join(''):'<p style="padding:12px 16px;margin:0;color:var(--muted)">Пока пусто. Добавьте текст, ссылку или файл.</p>')+'</div></section>';
+  h+='<section class="panel"><header><h2>Добавить текст</h2></header><div class="permx" style="border-top:0"><input class="inp" id="kb-title" maxlength="120" placeholder="Название, например: Прайс на регистрацию"><textarea class="inp" id="kb-text" rows="6" placeholder="Вставьте текст: прайс, ответы на частые вопросы, регламенты…"></textarea><div class="crow"><button type="button" class="btn sm primary" data-a="kb-add-text">Добавить текст</button></div></div></section>';
+  h+='<section class="panel"><header><h2>Добавить ссылку</h2></header><div class="permx" style="border-top:0"><input class="inp" id="kb-url" type="url" placeholder="https://brocs.kz/..."><span class="set-hint" style="margin:0">Помощник один раз прочитает текст страницы. Если страница изменилась — нажмите «Обновить» у ссылки.</span><div class="crow"><button type="button" class="btn sm primary" data-a="kb-add-url">Добавить ссылку</button></div></div></section>';
+  h+='<section class="panel"><header><h2>Добавить файл</h2></header><div class="permx" style="border-top:0"><input type="file" id="kb-file" class="inp" accept=".txt,.md,.csv,.json,.html,.htm,.pdf" style="height:auto;padding:6px"><span class="set-hint" style="margin:0">Текстовые файлы (.txt, .md, .csv, .html) и PDF до 3 МБ. Документ Word сохраните как PDF или скопируйте текст в «Добавить текст».</span><div class="crow"><button type="button" class="btn sm primary" data-a="kb-add-file">Загрузить файл</button></div></div></section>';
+  return h }
+async function kbDo(a,payload,el){ if(el){ el.disabled=true } try{ const j=await apiAi(a,payload); S.kb={loaded:true,items:j.items,key:(S.kb||{}).key}; toast(a==='del'?'Материал удалён':a==='refresh'?'Ссылка обновлена':'Материал добавлен'); render(true) }catch(e){ toast(e.message); if(el) el.disabled=false } }
 function vSetTpl(){ const l=((S.config&&S.config.templates)||{}).list||[];
   let h='<div class="vh"><h1>Шаблоны сообщений</h1><div class="crow"><button class="btn" data-a="tpl-amo">Перенести из amoCRM</button><button class="btn primary" data-a="tpl-new">+ Шаблон</button></div></div>';
   h+='<p class="notice" style="margin:0">Шаблоны видны всем сотрудникам во вкладке «Шаблоны» в сделке. В тексте можно писать {имя} — подставится имя клиента, {сумма} — бюджет сделки, {менеджер} — ваше имя, {ответственный} — ответственный по сделке. К шаблону можно прикрепить файл: КП, прайс, договор, фото (до 50 МБ).'+(l.length?'':' Пока своих шаблонов нет — в сделке показываются стандартные: Приветствие, Счёт и другие.')+'</p>';
@@ -2219,6 +2262,15 @@ const A={
     if(await saveConfig('templates',{list:l})){ toast('Шаблон удалён'); closeOverlay(); render(true) } },
   // Шаблоны чатов amoCRM: текст, кнопки и файл; уже перенесённые обновляются, свои шаблоны не трогаем.
   'tpl-open':()=>{ const t=document.querySelector('.ctabs [data-v="tpl"]'); if(t) t.click() },
+  'ai-toggle':()=>{ S.ai=S.ai||{open:false,log:[]}; S.ai.open=!S.ai.open; drawAi(true) },
+  'ai-clear':()=>{ S.ai.log=[]; drawAi() },
+  'kb-add-text':el=>{ const t=$('#kb-text').value.trim(); if(!t){ toast('Вставьте текст'); return } kbDo('add',{kind:'text',title:$('#kb-title').value.trim()||t.split('\n')[0].slice(0,80),text:t},el) },
+  'kb-add-url':el=>{ const u=$('#kb-url').value.trim(); if(!u){ toast('Вставьте ссылку'); return } kbDo('add',{kind:'url',url:u},el) },
+  'kb-add-file':async el=>{ const f=($('#kb-file').files||[])[0]; if(!f){ toast('Выберите файл'); return }
+    if(/\.pdf$/i.test(f.name)){ if(f.size>3*1024*1024){ toast('PDF больше 3 МБ'); return } const buf=new Uint8Array(await f.arrayBuffer()); let bin=''; for(let i=0;i<buf.length;i+=32768) bin+=String.fromCharCode.apply(null,buf.subarray(i,i+32768)); kbDo('add',{kind:'pdf',name:f.name,title:f.name.replace(/\.pdf$/i,''),data:btoa(bin)},el); return }
+    let t=await f.text(); if(/\.html?$/i.test(f.name)) t=new DOMParser().parseFromString(t,'text/html').body.innerText; kbDo('add',{kind:'file',name:f.name,title:f.name.replace(/\.[^.]+$/,''),text:t},el) },
+  'kb-refresh':el=>kbDo('refresh',{id:el.dataset.id},el),
+  'kb-del':el=>confirmBox('Удалить материал из базы знаний?','Удалить',()=>kbDo('del',{id:el.dataset.id})),
   'tpl-amo':async el=>{ el.disabled=true; el.textContent='Переносим…';
     try{ const j=await apiAmo('templates'); if(!j.list.length){ toast('В amoCRM нет шаблонов') }
       else{ const l=(((S.config&&S.config.templates)||{}).list||[]).filter(t=>!j.list.some(x=>x.id===t.id)).concat(j.list);

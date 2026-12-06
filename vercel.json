@@ -7,6 +7,9 @@
     },
     "api/amo.js": {
       "maxDuration": 60
+    },
+    "api/ai.js": {
+      "maxDuration": 60
     }
   },
   "headers": [
