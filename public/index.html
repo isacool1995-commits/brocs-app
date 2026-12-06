@@ -750,9 +750,10 @@ async function loadCol(col){ const out={}; let last='';
     r.data.forEach(x=>{ out[x.id]=x.data }); if(r.data.length<1000) return out; last=r.data[r.data.length-1].id } }
 // Крупные коллекции при входе грузятся облегчёнными (функция базы docs_page): сделки без примечаний, контакты без доп. полей,
 // только невыполненные задачи, сообщения и звонки за 30 дней. Остальное по сделке подгружает loadDealFull при её открытии.
-const LITE={deals:'lite',contacts:'lite',tasks:'open',chat:'recent'};
+const LITE={deals:'active',contacts:'byids',tasks:'open',chat:'recent'};
+const ACTIVE_DAYS=180; // закрытые сделки за этот срок грузятся при входе, более старые — через поиск
 // Сделки и контакты грузятся 4 параллельными потоками по диапазонам id (границы даёт docs_bounds): больше база не тянет.
-async function loadLite(col){ const out={}, mode=LITE[col], since=new Date(Date.now()-30*864e5).toISOString().slice(0,10);
+async function loadLite(col){ const out={}, mode=LITE[col], since=new Date(Date.now()-(col==='deals'?ACTIVE_DAYS:30)*864e5).toISOString().slice(0,10);
   let bounds=[''];
   if(col==='deals'||col==='contacts'){ const b=await sb.rpc('docs_bounds',{p_col:col,p_parts:4}); if(!b.error&&Array.isArray(b.data)&&b.data.length) bounds=b.data.map((x,i)=>i?x:'') }
   // Поток строго между bounds[i] и bounds[i+1]; сами граничные записи догружаются отдельно. 900 записей + служебная строка:
@@ -780,9 +781,26 @@ async function loadAll(){ S.full={};
 async function loadHeavy(){ const seq=(S.heavySeq=(S.heavySeq||0)+1); S.loading=Object.keys(LITE); render();
   // По одной крупной коллекции за раз: так база не упирается в лимит времени запроса.
   for(const c of ['deals','tasks','chat','contacts']){
-    try{ const v=await loadLite(c); if(seq!==S.heavySeq) return; S[c]=Object.assign(v,pickFull(c)) }catch(e){ console.warn('Не загрузилось: '+c,e) }
+    try{ const v=c==='contacts'?await loadByIds('contacts',list('deals').map(d=>d.contact)):await loadLite(c); if(seq!==S.heavySeq) return; S[c]=Object.assign(v,pickFull(c)) }catch(e){ console.warn('Не загрузилось: '+c,e) }
     S.loading=S.loading.filter(x=>x!==c); dataChanged(); render() } }
 // Записи, которые уже подгружены полностью (открытые сделки), не заменяем облегчёнными
+// Облегчённые записи по списку id, пачками по 500 (контакты рабочих сделок, найденного поиском)
+async function loadByIds(col,ids){ const out={}, uniq=[...new Set(ids.filter(Boolean))];
+  const chunks=[]; for(let i=0;i<uniq.length;i+=500) chunks.push(uniq.slice(i,i+500));
+  // по 3 запроса одновременно: быстрее, но без перегрузки базы
+  for(let i=0;i<chunks.length;i+=3) await Promise.all(chunks.slice(i,i+3).map(async ch=>{ const r=await sb.rpc('docs_by_ids',{p_col:col,p_ids:ch}); if(r.error) throw r.error; r.data.forEach(x=>{ out[x.id]=x.data }) }));
+  return out }
+// Поиск по всей базе: сделки и контакты, которых нет среди загруженных (старые закрытые, контакты без рабочих сделок)
+let srvQ='', srvT=null;
+function searchServer(q){ clearTimeout(srvT); q=String(q||'').trim(); if(!sb||q.length<2||q===srvQ) return;
+  srvT=setTimeout(async()=>{ srvQ=q; S.searching=true; render(true);
+    try{ const [d,c]=await Promise.all([sb.rpc('docs_search',{p_col:'deals',p_q:q}),sb.rpc('docs_search',{p_col:'contacts',p_q:q})]);
+      (d.data||[]).forEach(x=>{ if(!S.deals[x.id]) S.deals[x.id]=x.data });
+      (c.data||[]).forEach(x=>{ if(!S.contacts[x.id]) S.contacts[x.id]=x.data });
+      const need=(d.data||[]).map(x=>x.data.contact).filter(id=>id&&!S.contacts[id]);
+      if(need.length){ const more=await loadByIds('contacts',need); Object.assign(S.contacts,more) }
+    }catch(e){ console.warn('search',e) }
+    S.searching=false; if(String(S.q||'').trim()===q){ dataChanged(); render(true) } },400) }
 function pickFull(c){ const out={}; if(c==='deals') Object.keys(S.full||{}).forEach(id=>{ if(S.deals[id]) out[id]=S.deals[id] }); return out }
 let reloadT=null;
 function reloadSoon(){ clearTimeout(reloadT); reloadT=setTimeout(()=>{ loadAll().then(ok=>{ if(ok) render() }) },400) }
@@ -877,6 +895,7 @@ function render(force){ dataChanged();
     return }
   let html='';
   if(S.mode==='local') html+='<div class="notice warn">Пробный режим: сервер не подключён к базе, изменения не сохраняются. Проверьте ключи Supabase в настройках Vercel.</div>';
+  if(S.mode==='live'&&S.searching) html+='<div class="notice">Ищем по всей базе…</div>';
   if(S.mode==='live'&&S.loading&&S.loading.length) html+='<div class="notice">Загружаем '+S.loading.map(c=>({deals:'сделки',contacts:'контакты',tasks:'задачи',chat:'переписку'})[c]).join(', ')+'… CRM уже работает, данные появятся через несколько секунд.</div>';
   if(S.mode==='slow') html+='<div class="notice warn">База пока не отвечает. Данные появятся, как только восстановится связь.</div>';
   html+=({home:vHome,deals:vDeals,tasks:vTasks,contacts:vContacts,reports:vReports,team:vTeam,setup:vSetup,settings:vSettings,mail:vMail}[S.view])();
@@ -2194,7 +2213,7 @@ document.addEventListener('click',e=>{ const pi=e.target.closest&&e.target.close
   if(pi&&!S.phEdit&&normPhone(pi.value)){ pi.blur(); phMenu(true); return } const pm=$('#phMenu'); if(pm&&!pm.hidden&&e.target.isConnected&&!e.target.closest('.ph-wrap')) pm.hidden=true; if(!e.target.closest('#d-cph')) S.phEdit=false });
 document.addEventListener('click',e=>{ document.querySelectorAll('details.ms[open],details.stg-dd[open],details.pipe-dd[open]').forEach(d=>{ if(e.target.isConnected&&!d.contains(e.target)) d.open=false }) });
 document.addEventListener('toggle',e=>{ const d=e.target; if(d.classList&&d.classList.contains('ms')&&d.open){ const s=d.querySelector('.ms-search'); if(s) setTimeout(()=>s.focus(),0) } },true);
-let qT; $('#q').addEventListener('input',e=>{ clearTimeout(qT); qT=setTimeout(()=>{ S.q=e.target.value; render(true) },150) });
+let qT; $('#q').addEventListener('input',e=>{ clearTimeout(qT); qT=setTimeout(()=>{ S.q=e.target.value; render(true); searchServer(S.q) },150) });
 
 // перетаскивание карточек
 let dragId=null;

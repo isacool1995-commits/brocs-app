@@ -452,3 +452,71 @@ create or replace function public.docs_bounds(p_col text, p_parts int default 8)
 language sql stable security definer set search_path = public as $$
   select case when public.is_active() then (select array_agg(m order by m) from (select min(id) m from (select id, ntile(greatest(least(p_parts, 32), 1)) over (order by id) t from public.docs where col = p_col) x group by t) y) end
 $$;
+-- Рабочие сделки для входа: открытые и закрытые после p_since (облегчённые). Режим 'active' в docs_page.
+create or replace function public.docs_page(p_col text, p_after text default '', p_limit int default 1000, p_mode text default '', p_since text default '', p_before text default null)
+returns table(id text, data jsonb, last_id text)
+language plpgsql stable security definer set search_path = public as $$
+declare lim int := least(greatest(p_limit, 1), 2000); aft text := coalesce(p_after, ''); bef text := coalesce(p_before, chr(1114111)); ids text[]; datas jsonb[];
+begin
+  if p_mode = 'open' and p_col = 'tasks' then
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = 'tasks' and coalesce(d.data->>'done', 'false') <> 'true' and d.id > aft and d.id < bef order by d.id limit lim) x;
+  elsif p_mode = 'recent' and p_col = 'chat' then
+    execute format('select array_agg(q.id order by q.id) from (select z.id from (select d.id from public.docs d where d.col = %L and (d.data->>%L) >= %L offset 0) z where z.id > %L and z.id < %L order by z.id limit %s) q', 'chat', 'at', coalesce(p_since, ''), aft, bef, lim) into ids;
+    if ids is not null then
+      select array_agg(d.data order by d.id) into datas from public.docs d where d.col = 'chat' and d.id = any(ids);
+    end if;
+  elsif p_mode = 'active' and p_col = 'deals' then
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = 'deals' and d.id > aft and d.id < bef
+        and (coalesce(d.data->>'stage', '') not in ('won','lost','cold') or coalesce(d.data->>'closedAt', d.data->>'updatedAt', '') >= coalesce(p_since, ''))
+      order by d.id limit lim) x;
+  else
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = p_col and d.id > aft and d.id < bef order by d.id limit lim) x;
+  end if;
+  if ids is not null then
+    return query select u.i, public.docs_lite(p_col, case when p_mode = 'active' then 'lite' else p_mode end, u.dd), null::text
+      from unnest(ids, datas) as u(i, dd) where public.docs_can_view(p_col, u.dd);
+  end if;
+  return query select null::text, null::jsonb, (case when ids is null then null else ids[array_length(ids, 1)] end);
+end $$;
+
+-- Записи по списку id (контакты и компании рабочих сделок), облегчённые.
+create or replace function public.docs_by_ids(p_col text, p_ids text[])
+returns table(id text, data jsonb)
+language sql stable security definer set search_path = public as $$
+  select d.id, public.docs_lite(p_col, 'lite', d.data) from public.docs d
+  where d.col = p_col and d.id = any(p_ids[1:1000]) and public.docs_can_view(p_col, d.data)
+$$;
+
+-- Поиск по всей базе: сделки по названию, контакты по имени, телефону, почте. До 100 результатов, облегчённые.
+create or replace function public.docs_search(p_col text, p_q text)
+returns table(id text, data jsonb)
+language sql stable security definer set search_path = public as $$
+  select d.id, public.docs_lite(p_col, 'lite', d.data) from public.docs d
+  where d.col = p_col and length(trim(coalesce(p_q, ''))) >= 2
+    and (case when p_col = 'deals' then (d.data->>'title') ilike '%' || p_q || '%' or d.id = 'a' || regexp_replace(p_q, '\D', '', 'g')
+              when p_col = 'contacts' then (d.data->>'name') ilike '%' || p_q || '%' or (d.data->>'email') ilike '%' || p_q || '%'
+                or (length(regexp_replace(p_q, '\D', '', 'g')) >= 5 and (d.data->>'phoneNorm') like '%' || regexp_replace(p_q, '\D', '', 'g') || '%')
+              when p_col = 'companies' then (d.data->>'name') ilike '%' || p_q || '%'
+              else false end)
+    and public.docs_can_view(p_col, d.data)
+  order by d.data->>'updatedAt' desc nulls last
+  limit 100
+$$;
+
+revoke all on function public.docs_by_ids(text, text[]) from public, anon;
+revoke all on function public.docs_search(text, text) from public, anon;
+grant execute on function public.docs_by_ids(text, text[]) to authenticated;
+grant execute on function public.docs_search(text, text) to authenticated;
+select 'ok' as result;
+
+-- Быстрый поиск по подстроке (триграммы) для docs_search
+create extension if not exists pg_trgm with schema extensions;
+create index if not exists docs_deals_title_trgm on public.docs using gin ((data->>'title') extensions.gin_trgm_ops) where col = 'deals';
+create index if not exists docs_contacts_name_trgm on public.docs using gin ((data->>'name') extensions.gin_trgm_ops) where col = 'contacts';
+create index if not exists docs_contacts_phone_trgm on public.docs using gin ((data->>'phoneNorm') extensions.gin_trgm_ops) where col = 'contacts';
+create index if not exists docs_contacts_email_trgm on public.docs using gin ((data->>'email') extensions.gin_trgm_ops) where col = 'contacts';
+create index if not exists docs_companies_name_trgm on public.docs using gin ((data->>'name') extensions.gin_trgm_ops) where col = 'companies';
+alter function public.docs_search(text, text) set search_path = public, extensions;
