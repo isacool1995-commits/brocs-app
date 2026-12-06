@@ -316,6 +316,13 @@ module.exports = async (req, res) => {
       }
       return res.json({ ok: true, list, noFile, fileErr, drive: !!drive });
     }
+    if (a === 'dl-test') {
+      const n = await amo('leads/notes/' + Number(req.query.note)), p = n.params || {}, out = {};
+      const u = 'https://' + DOMAIN + '/download/drive/' + p.file_uuid + '/' + p.version_uuid + '/' + encodeURIComponent(p.file_name);
+      for (const [k, h] of [['bearer', { Authorization: 'Bearer ' + TOKEN }], ['none', {}]]) { const r = await fetch(u, { headers: h, redirect: 'manual' }); out[k] = r.status + ' ' + r.headers.get('content-type') + ' loc=' + String(r.headers.get('location') || '').split('?')[0].replace(/[A-Za-z0-9_-]{30,}/g, '<l>'); }
+      const r2 = await fetch(u, { headers: { Authorization: 'Bearer ' + TOKEN } }); out.follow = r2.status + ' ' + r2.headers.get('content-type') + ' ' + r2.url.split('?')[0].replace(/[A-Za-z0-9_-]{30,}/g, '<l>');
+      return res.json(out);
+    }
     if (a === 'pins') {
       // Пачка сделок из amoCRM (id вида a123) по порядку id; позиция и итоги хранятся в config.amo_pins.
       const after = String(req.query.after || ''), started = Date.now();
