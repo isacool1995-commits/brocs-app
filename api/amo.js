@@ -1,6 +1,6 @@
 // Перенос данных из amoCRM (REST API v4) в «Брокс». Только чтение amoCRM; запускает администратор.
 // scan — разведка: воронки, пользователи, поля и количество записей, ничего не переносит.
-const { caller, getDoc, putDoc, isAdmin, configured, sb } = require('./_sb');
+const { caller, getDoc, putDoc, isAdmin, configured, sb, URL_, SRV } = require('./_sb');
 const FOREVER = '876000h';
 
 const TOKEN = process.env.AMO_TOKEN || '';
@@ -207,6 +207,54 @@ async function importLeads(query, st, users) {
   return { leads: leads.length, contacts: contacts.length, companies: companies.length, notes: notes.length, tasks: tasks.length, done: leads.length < 100 };
 }
 
+// Закреплённые примечания есть только в ленте сделки (events_timeline): там у записи pinned=true.
+// Лента с limit=1 всё равно отдаёт все закреплённые, поэтому запрос лёгкий.
+async function timelinePins(amoId) {
+  for (let t = 0; t < 4; t++) {
+    const r = await fetch('https://' + DOMAIN + '/ajax/v3/leads/' + amoId + '/events_timeline?limit=1', { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Requested-With': 'XMLHttpRequest' } });
+    if (r.status === 429) { await new Promise(ok => setTimeout(ok, 1500 * (t + 1))); continue; }
+    if (r.status === 404 || r.status === 204) return [];
+    if (!r.ok) throw new Error('amoCRM ответил ' + r.status + ' на сделку ' + amoId);
+    const j = await r.json().catch(() => null);
+    return ((j && j._embedded && j._embedded.items) || []).filter(x => x && x.pinned);
+  }
+  throw new Error('amoCRM просит подождать: слишком много запросов.');
+}
+// Файл с диска amoCRM → закрытое хранилище files (ссылку на него выдаёт /api/file только тем, кто видит сделку).
+let driveUrl = null;
+async function ensureFilesBucket() {
+  await sb('/storage/v1/bucket', { method: 'POST', body: JSON.stringify({ id: 'files', name: 'files', public: false, file_size_limit: 52428800 }) }).catch(() => {});
+}
+async function pinFile(amoId, noteId) {
+  const n = await amo('leads/notes/' + noteId).catch(() => null), p = (n && n.params) || {};
+  if (!p.file_uuid) return null;
+  if (driveUrl === null) { const acc = await amo('account?with=drive_url').catch(() => null); driveUrl = (acc && acc.drive_url) || ''; }
+  if (!driveUrl) return null;
+  const H = { headers: { Authorization: 'Bearer ' + TOKEN } };
+  let mr = await fetch(driveUrl + '/v1.0/files/' + p.file_uuid, H), meta = mr.ok ? await mr.json() : null;
+  if (!meta) { const lr = await fetch(driveUrl + '/v1.0/files?filter[uuid][]=' + encodeURIComponent(p.file_uuid), H); const lj = lr.ok ? await lr.json().catch(() => null) : null; meta = lj && lj._embedded && lj._embedded.files && lj._embedded.files[0] || null; }
+  const href = meta && meta._links && meta._links.download && meta._links.download.href;
+  const fr = href && await fetch(href, H);
+  if (!fr || !fr.ok) return null;
+  const buf = Buffer.from(await fr.arrayBuffer()), name = p.original_name || p.file_name || (meta && meta.name) || 'Файл', type = fr.headers.get('content-type') || 'application/octet-stream';
+  const path = 'pins/' + amoId + '/' + noteId + '-' + String(name).replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
+  const up = await fetch(URL_ + '/storage/v1/object/files/' + path, { method: 'POST', headers: { apikey: SRV, Authorization: 'Bearer ' + SRV, 'Content-Type': type, 'x-upsert': 'true' }, body: buf });
+  return up.ok ? { path, name, type, size: buf.length } : null;
+}
+async function savePins(id, pins) {
+  const amoId = id.slice(1), list = [];
+  for (const x of pins) {
+    const d = x.data || {}, at = iso(x.date_create), item = { note: x.note_id, by: x.author_name || '', at, text: String(d.text || '').slice(0, 8000) };
+    if (x.note_type === 5 || d.is_drive_attachment) { item.text = ''; item.file = await pinFile(amoId, x.note_id) || { name: String(d.text || 'Файл'), missing: true }; }
+    else if (x.note_type === 10 || x.note_type === 11) { const pp = d.params || {}; item.text = 'Звонок' + (pp.PHONE ? ' ' + pp.PHONE : '') + (d.text ? ': ' + d.text : ''); }
+    list.push(item);
+  }
+  list.sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  const cur = await getDoc('deals', id); if (!cur) return 0;
+  await putDoc('deals', id, Object.assign({}, cur, { pinned: list }));
+  return list.length;
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   if (!configured()) return res.status(500).json({ error: 'Сервер не настроен: нет ключей Supabase.' });
@@ -271,6 +319,22 @@ module.exports = async (req, res) => {
         list.push({ id: 'amo' + t.id, name: String(t.name || 'Шаблон').slice(0, 60), text: ph(t.content) + (buttons.length ? '\n\n' + buttons.join(' · ') : ''), file, amoId: t.id });
       }
       return res.json({ ok: true, list, noFile, fileErr, drive: !!drive });
+    }
+    if (a === 'pins') {
+      // Пачка сделок из amoCRM (id вида a123) по порядку id; позиция и итоги хранятся в config.amo_pins.
+      const after = String(req.query.after || ''), started = Date.now();
+      if (!after) await ensureFilesBucket();
+      const q = await sb('/rest/v1/docs?col=eq.deals&id=like.a*&select=id&order=id.asc&limit=400' + (after ? '&id=gt.' + encodeURIComponent(after) : ''));
+      const ids = (Array.isArray(q.body) ? q.body : []).map(r => r.id).filter(id => /^a\d+$/.test(id));
+      let last = after, scanned = 0, found = 0, notes = 0;
+      for (let i = 0; i < ids.length; i += 5) {
+        if (Date.now() - started > 40000) break;
+        const part = ids.slice(i, i + 5);
+        const got = await Promise.all(part.map(id => timelinePins(id.slice(1)).then(p => [id, p])));
+        for (const [id, p] of got) if (p.length) { found++; notes += await savePins(id, p); }
+        scanned += part.length; last = part[part.length - 1];
+      }
+      return res.json({ ok: true, after: last, scanned, found, notes, done: ids.length < 400 && scanned === ids.length });
     }
     if (a === 'pin-test') {
       // Проверка: отдаёт ли лента сделки (там есть признак «закреплено») доступ по токену интеграции.
