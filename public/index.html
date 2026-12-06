@@ -1912,11 +1912,12 @@ function fillTpl(t,d){ const c=S.contacts[d.contact]; const nm=c&&c.name?c.name.
 // Виджеты сделки, как в amoCRM: каждый — сворачиваемый блок со своим цветом.
 function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), calls=list('chat').filter(c=>c.deal===o.id&&c.type==='call').length, msgs=list('chat').filter(c=>c.deal===o.id&&c.channel==='whatsapp'&&c.type!=='call').length;
   let h='<aside class="dwid" aria-label="Виджеты"><h3>Виджеты</h3>';
-  if(wa.length) h+='<details class="wid" open><summary style="background:#25D366"><i class="wa-ic" style="background-color:#fff0" aria-hidden="true"></i>WhatsApp</summary><div class="wb">'+
-    (ph?'<div>Клиент: <b class="num">'+esc(fmtPhone(ph))+'</b></div>':'<div style="color:var(--warn)">У контакта нет телефона</div>')+
-    '<div style="color:var(--muted)">Сообщений в сделке: '+msgs+'</div>'+
-    '<button type="button" class="btn sm wa-btn" data-a="wa-open">Открыть переписку</button>'+
-    '<div style="color:var(--muted)">Писать с номера:</div>'+wa.map(n=>'<button type="button" class="btn sm" data-a="ph-wa" data-from="'+esc(n)+'">'+esc(fmtPhone(n))+' · '+waViaName(n)+'</button>').join('')+'</div></details>';
+  const wzN=wa.filter(n=>waVia(n)==='wazzup'), pbN=wa.filter(n=>waVia(n)==='profitbot');
+  const waBlock=(name,bg,nums,extra)=>'<details class="wid" open><summary style="background:'+bg+'"><span style="font-size:19px;letter-spacing:.2px">'+name+'</span></summary><div class="wb">'+
+    (ph?'<div>Клиент: <b class="num">'+esc(fmtPhone(ph))+'</b></div>':'<div style="color:var(--warn)">У контакта нет телефона</div>')+extra+
+    '<div style="color:var(--muted)">Написать с номера:</div>'+nums.map(n=>'<button type="button" class="btn sm" data-a="ph-wa" data-from="'+esc(n)+'"><i class="wa-ic" aria-hidden="true"></i> '+esc(fmtPhone(n))+'</button>').join('')+'</div></details>';
+  if(wzN.length) h+=waBlock('Wazzup','#5CB85C',wzN,'<div style="color:var(--muted)">Сообщений в сделке: '+msgs+'</div><button type="button" class="btn sm wa-btn" data-a="wa-open">Открыть переписку</button>');
+  if(pbN.length) h+=waBlock('ProfitBot','#3B5BDB',pbN,wzN.length?'':'<button type="button" class="btn sm wa-btn" data-a="wa-open">Открыть переписку</button>');
   if(pbxOn()) h+='<details class="wid" open><summary style="background:#2F6FDB">📞 Телефония</summary><div class="wb">'+
     '<div style="color:var(--muted)">Звонков в сделке: '+calls+'</div>'+(ph?'<button type="button" class="btn sm primary" data-a="pbx-call">Позвонить '+esc(fmtPhone(ph))+'</button>':'<div style="color:var(--warn)">У контакта нет телефона</div>')+'</div></details>';
   if((d.pinned||[]).length) h+='<details class="wid"><summary style="background:#C9A227">📌 Закреплено · '+d.pinned.length+'</summary><div class="wb"><button type="button" class="btn sm" data-a="pins-goto">Показать в ленте</button></div></details>';
