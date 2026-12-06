@@ -210,6 +210,8 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .row .grow{flex:1;min-width:0}
 .row .t{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .m{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .m .tdeal{color:var(--accent);font-weight:700;background:none;border:0;padding:0;font:inherit;font-weight:700;cursor:pointer}
+.row .m .tdeal:hover{text-decoration:underline}
 
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;background:var(--surface-2);color:var(--fg);white-space:nowrap}
 .pill.ok{background:var(--ok-soft);color:var(--ok)}
@@ -877,7 +879,7 @@ function nextTask(dealId){ return vis('tasks').filter(t=>t.deal===dealId&&!t.don
 function dealRow(d){ const st=stageOf(d.stage), c=S.contacts[d.contact];
   return '<div class="row" data-a="open-deal" data-id="'+esc(d.id)+'">'+avatar(d.owner,'sm')+'<div class="grow"><div class="t">'+esc(d.title)+'</div><div class="m">'+esc([c&&c.name,rub(d.budget)].filter(Boolean).join(' · '))+'</div></div><span class="pill '+(d.stage===WON?'ok':d.stage===LOST?'bad':'')+'"><i style="background:'+st.color+'"></i>'+esc(st.name)+'</span></div>' }
 function taskRow(t){ const b=bucket(t), d=S.deals[t.deal];
-  return '<div class="row'+(t.done?' done':'')+'" data-a="open-task" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button><div class="grow"><div class="t">'+esc(t.text||'Без названия')+'</div><div class="m">'+esc([t.type,d&&d.title,memberName(t.owner)].filter(Boolean).join(' · '))+'</div></div><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span></div>' }
+  return '<div class="row'+(t.done?' done':'')+'" data-a="open-task" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button><div class="grow"><div class="t">'+esc(t.text||'Без названия')+'</div><div class="m">'+esc(t.type||'')+(d?' · <button type="button" class="tdeal" data-a="open-deal" data-id="'+esc(t.deal)+'" title="Открыть сделку">'+esc(d.title||'Сделка')+'</button>':'')+' · '+esc(memberName(t.owner))+'</div></div><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span></div>' }
 
 function vHome(){
   const deals=vis('deals'), open=deals.filter(isOpen), m0=dayStart(); m0.setDate(1);
@@ -1461,7 +1463,7 @@ function drawTask(){ const o=S.overlay; const t=o.isNew?{text:'',type:'Звон�
    '<label class="f">Что сделать<textarea class="inp" id="t-text" placeholder="Позвонить и уточнить сроки">'+esc(t.text)+'</textarea></label>'+
    '<div class="f">Тип<div class="chips">'+TASK_TYPES.map(x=>'<button type="button" class="btn sm'+(t.type===x?' primary':'')+'" data-a="task-type" data-v="'+x+'">'+x+'</button>').join('')+'</div><input type="hidden" id="t-type" value="'+esc(t.type)+'"></div>'+
    '<div class="grid2"><label class="f">Срок<input class="inp" id="t-due" type="datetime-local" value="'+esc(toLocalInput(t.due))+'"></label><label class="f">Ответственный<select class="inp" id="t-owner">'+memberOptions(t.owner,true)+'</select></label></div>'+
-   '<label class="f">Сделка<select class="inp" id="t-deal">'+dOpts+'</select></label>'+
+   '<div class="f"><label for="t-deal">Сделка</label><div class="crow" style="flex-wrap:nowrap"><select class="inp" id="t-deal" style="flex:1;min-width:0">'+dOpts+'</select>'+(t.deal&&S.deals[t.deal]?'<button type="button" class="btn sm" data-a="open-deal" data-id="'+esc(t.deal)+'">Открыть сделку →</button>':'')+'</div></div>'+
    (o.isNew?'':'<label style="display:flex;gap:8px;align-items:center;font-weight:700"><input type="checkbox" id="t-done"'+(t.done?' checked':'')+'> Выполнено</label>'),
    (o.isNew?'':'<button class="btn danger" data-a="task-del">Удалить</button>')+(o.back?'<button class="btn" data-a="task-back">Назад к сделке</button>':'<button class="btn" data-a="close">Отмена</button>')+'<button class="btn primary" data-a="task-save">'+(o.isNew?'Создать':'Сохранить')+'</button>') }
 async function saveTask(){ const o=S.overlay; const text=$('#t-text').value.trim(); if(!text){ toast('Опишите задачу'); $('#t-text').focus(); return }
