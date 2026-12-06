@@ -13,6 +13,13 @@ module.exports = async (req, res) => {
   const user = await caller(req);
   if (!user) return res.status(401).json({ error: 'Сессия истекла. Войдите заново.' });
   const b = body(req);
+  // Проверка ключа без отправки: на пустой запрос ProfitBot отвечает 401 при чужом ключе и ошибкой данных при верном.
+  if (req.query && req.query.a === 'check') {
+    const pr = await fetch('https://api.profitbot.tech/v1/messages', { method: 'POST', headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: '{}' });
+    const pj = await pr.json().catch(() => ({}));
+    const code = (pj.error && pj.error.code) || '';
+    return res.json({ status: pr.status, code, keyOk: pr.status !== 401 && code !== 'unauthorized' });
+  }
   // Файл шаблона: ProfitBot принимает только текст, поэтому файл уходит ссылкой в конце сообщения.
   const fileUrl = b.file && /^https:\/\/jlundeidupshqltjjrva\.supabase\.co\/storage\/v1\/object\/public\/templates\//.test(String(b.file.url || '')) ? String(b.file.url) : '';
   const text = (String(b.text || '').trim() + (fileUrl ? '\n' + fileUrl : '')).trim();
