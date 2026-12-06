@@ -312,17 +312,19 @@ module.exports = async (req, res) => {
     }
     if (a === 'pins') {
       // Пачка сделок из amoCRM (id вида a123) по порядку id; позиция и итоги хранятся в config.amo_pins.
-      const after = String(req.query.after || ''), started = Date.now();
+      // Идём от новых сделок к старым: по номеру сделки в amoCRM (amoId) по убыванию; after — номер, с которого продолжить.
+      const after = Number(req.query.after) || 0, started = Date.now();
       if (!after) await ensureFilesBucket();
-      const q = await sb('/rest/v1/docs?col=eq.deals&id=like.a*&select=id&order=id.asc&limit=400' + (after ? '&id=gt.' + encodeURIComponent(after) : ''));
-      const ids = (Array.isArray(q.body) ? q.body : []).map(r => r.id).filter(id => /^a\d+$/.test(id));
+      const q = await sb('/rest/v1/docs?col=eq.deals&id=like.a*&select=id&order=data->amoId.desc&limit=400' + (after ? '&data->amoId=lt.' + after : ''));
+      if (!q.ok || !Array.isArray(q.body)) throw new Error('База не отдала список сделок: ' + q.status);
+      const ids = q.body.map(r => r.id).filter(id => /^a\d+$/.test(id));
       let last = after, scanned = 0, found = 0, notes = 0;
       for (let i = 0; i < ids.length; i += 5) {
         if (Date.now() - started > 40000) break;
         const part = ids.slice(i, i + 5);
         const got = await Promise.all(part.map(id => timelinePins(id.slice(1)).then(p => [id, p])));
         for (const [id, p] of got) if (p.length) { found++; notes += await savePins(id, p); }
-        scanned += part.length; last = part[part.length - 1];
+        scanned += part.length; last = Number(part[part.length - 1].slice(1));
       }
       return res.json({ ok: true, after: last, scanned, found, notes, done: ids.length < 400 && scanned === ids.length });
     }
