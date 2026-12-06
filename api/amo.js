@@ -605,6 +605,30 @@ module.exports = async (req, res) => {
       }
       return res.json({ ok: true, page, got: got.length, existed: have.size, dup: dup.length, imported: r.leads || 0, msgs, pins, done: got.length < 40 });
     }
+    if (a === 'tasks-sync') {
+      const um = ((await getDoc('config', 'amo_users')) || {}).map || {};
+      const u = list(await amo('users?limit=250'), 'users'); const names = {}; u.forEach(x => { names[String(x.id)] = x.name; });
+      const own = id => um[String(id)] || '';
+      const mode = req.query.mode === 'changed' ? 'changed' : 'open', page = Math.max(1, Number(req.query.page) || 1);
+      const q = mode === 'open' ? 'filter[is_completed]=0' : 'filter[updated_at][from]=' + (Number(req.query.from) || 1796410800);
+      const tasks = list(await amo('tasks?limit=250&page=' + page + '&order[id]=asc&' + q), 'tasks');
+      if (!tasks.length) return res.json({ ok: true, mode, page, got: 0, done: true });
+      const ids = tasks.map(t => 'at' + t.id);
+      const ex = await sb('/rest/v1/docs?col=eq.tasks&select=id,updated_at,data->>done&id=in.(' + ids.join(',') + ')');
+      const doneHere = new Set((Array.isArray(ex.body) ? ex.body : []).filter(x => x.done === 'true').map(x => x.id)), had = new Set((Array.isArray(ex.body) ? ex.body : []).map(x => x.id)), updHere = {}; (Array.isArray(ex.body) ? ex.body : []).forEach(x => { updHere[x.id] = new Date(x.updated_at).getTime(); });
+      const TT = { 1: 'Звонок', 2: 'Встреча', 3: 'Письмо' }, rows = [], unmapped = {};
+      for (const t of tasks) {
+        const id = 'at' + t.id;
+        if (doneHere.has(id) && !t.is_completed) continue; // в «Брокс» уже выполнили
+        if (had.has(id) && updHere[id] >= t.updated_at * 1000) continue; // в «Брокс» свежее — не трогаем
+        const link = t.entity_type === 'leads' ? { deal: 'a' + t.entity_id } : t.entity_type === 'contacts' ? { contact: 'ac' + t.entity_id } : t.entity_type === 'companies' ? { company: 'aco' + t.entity_id } : {};
+        const owner = own(t.responsible_user_id); if (!owner) unmapped[names[String(t.responsible_user_id)] || t.responsible_user_id] = (unmapped[names[String(t.responsible_user_id)] || t.responsible_user_id] || 0) + 1;
+        rows.push({ col: 'tasks', id, data: Object.assign({ text: (t.text || 'Задача') + (t.result && t.result.text ? ' — ' + t.result.text : ''), type: TT[t.task_type_id] || 'Дело',
+          due: iso(t.complete_till), owner, amoOwner: names[String(t.responsible_user_id)] || '', done: !!t.is_completed, createdAt: iso(t.created_at), by: own(t.created_by), amoId: t.id }, link) });
+      }
+      if (rows.length) await bulk(rows);
+      return res.json({ ok: true, mode, page, got: tasks.length, saved: rows.length, added: rows.filter(r => !had.has(r.id)).length, unmapped, done: tasks.length < 250 });
+    }
     if (a === 'count') {
       // Подсчёт одного вида записей: укладывается в лимит времени функции, итог дописывается в разведку.
       const e = String(req.query.e || '');
