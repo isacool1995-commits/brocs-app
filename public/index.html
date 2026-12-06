@@ -159,6 +159,7 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .callmsg audio{width:100%;max-width:340px;height:34px;margin-top:6px}
 .call-btn{white-space:nowrap}
 .cf-more{grid-column:1/-1}
+.amo-prog{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}
 .cf-more>summary{cursor:pointer;color:var(--muted);font-weight:700;padding:6px 0}
 .cf-more[open]>summary{margin-bottom:6px}
 .ph-wrap{position:relative}
@@ -736,10 +737,14 @@ function subscribe(){
   live=sb.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{
     if(p.eventType==='DELETE'){ const o=p.old||{}; if(S[o.col]) delete S[o.col][o.id] }
     else { const n=p.new||{}; const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
-      if(fresh||n.col==='deals'||n.col==='config'&&(n.id==='pbx_ring'||n.id==='pbx_end')) try{ ntfLive(n) }catch(e){} }
-    render() }).subscribe();
-  setInterval(()=>{ if(document.visibilityState==='visible') reloadSoon(); if(pbxOn()) fetch('/api/pbx?a=sync',{method:'POST'}).catch(()=>{}) },60000);
-  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') reloadSoon() }) }
+      const imported=n.data&&(n.data.amoId||(n.data.call&&n.data.call.amo));
+      if(!imported&&(fresh||n.col==='deals'||n.col==='config'&&(n.id==='pbx_ring'||n.id==='pbx_end'))) try{ ntfLive(n) }catch(e){} }
+    renderSoon() }).subscribe();
+  // Данные держит живая подписка; полностью перечитываем только при возврате на вкладку после 5 минут отсутствия.
+  setInterval(()=>{ if(pbxOn()) fetch('/api/pbx?a=sync',{method:'POST'}).catch(()=>{}) },60000);
+  let hiddenAt=0; document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') hiddenAt=Date.now(); else if(hiddenAt&&Date.now()-hiddenAt>300000) reloadSoon() }) }
+let renderT=null;
+function renderSoon(){ if(renderT) return; renderT=setTimeout(()=>{ renderT=null; render() },250) }
 
 async function boot(){
   readHash(); render();
@@ -1247,6 +1252,23 @@ function vSetProfitbot(){ const m=(S.config&&S.config.messaging)||{}, last=(S.co
 async function apiAmo(a,payload){ const {data:{session}}=await sb.auth.getSession();
   let r; try{ r=await fetch('/api/amo?a='+a,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(payload||{})}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
   let j={}; try{ j=await r.json() }catch(e){ throw new Error('Сервер не ответил вовремя. Повторите.') } if(!r.ok) throw new Error(j.error||'Сервер не ответил. Повторите.'); return j }
+// Полный перенос идёт пачками из этой вкладки: сделки по 100, затем контакты и компании по 250. Позиция хранится в базе.
+function amoProgText(p){ const c=((S.config&&S.config.amo_scan)||{}).counts||{};
+  if(p.phase==='done') return '✓ Перенос завершён';
+  if(p.phase==='contacts') return 'Контакты: '+Math.min((p.contactsPage||0)*250,c.contacts||1e9)+' из '+(c.contacts||'?');
+  if(p.phase==='companies') return 'Компании: '+Math.min((p.companiesPage||0)*250,c.companies||1e9)+' из '+(c.companies||'?');
+  return 'Сделки: '+Math.min((p.page||0)*100,c.leads||1e9)+' из '+(c.leads||'?')+(c.leads?' ('+Math.floor(Math.min((p.page||0)*100,c.leads)/c.leads*100)+'%)':'') }
+async function amoRunAll(){ if(S.amoRun) return; S.amoRun=true; S.amoStop=false; S.amo=S.amo||{}; S.amo.imp=''; render(true);
+  const save=p=>saveConfig('amo_import',p);
+  let p=Object.assign({},(S.config&&S.config.amo_import)||{}); if(!p.phase||p.phase==='done'){ p={phase:'leads',page:0,contactsPage:0,companiesPage:0} } await save(p);
+  try{ await apiAmo('struct');
+    while(!S.amoStop&&p.phase!=='done'){
+      const kind=p.phase, key=kind==='leads'?'page':kind+'Page', next=(p[key]||0)+1;
+      let j=null; for(let t=0;t<3&&!j;t++){ try{ j=kind==='leads'?await apiAmo('import&mode=all&page='+next,{}):await apiAmo('plain&kind='+kind+'&page='+next,{}) }catch(e){ if(t===2) throw e; await new Promise(r=>setTimeout(r,5000*(t+1))) } }
+      p[key]=next; if(j.done) p.phase=kind==='leads'?'contacts':kind==='contacts'?'companies':'done';
+      await save(p); S.config.amo_import=Object.assign({},S.config.amo_import,p); if(S.view==='settings') render(true) } }
+  catch(e){ S.amo.imp='Ошибка: '+e.message+'. Нажмите «Продолжить перенос».' }
+  S.amoRun=false; if(p.phase==='done'){ S.amo.imp='Готово: всё перенесено'; reloadSoon() } render(true) }
 function vSetAmo(){ const A=S.amo||{}, sc=(S.config&&S.config.amo_scan)||null, map=((S.config&&S.config.amo_users)||{}).map||{};
   let h='<div class="vh"><h1>Перенос из amoCRM</h1></div>';
   h+='<p class="notice" style="margin:0">amoCRM при переносе только читается: все данные там остаются как есть, а в «Брокс» появляется их копия.</p>';
@@ -1265,7 +1287,9 @@ function vSetAmo(){ const A=S.amo||{}, sc=(S.config&&S.config.amo_scan)||null, m
   h+='</section>';
   const pr=(S.config&&S.config.amo_import)||{};
   h+='<section class="panel"><header><h2>Шаг 2. Сделки, контакты, компании</h2></header><div class="permx" style="border-top:0">'+
-    '<div class="crow"><button type="button" class="btn sm" data-a="amo-trial">Пробный перенос: 100 свежих сделок</button>'+(A.imp?'<span>'+esc(A.imp)+'</span>':'')+'</div>'+
+    '<div class="crow"><button type="button" class="btn sm" data-a="amo-trial"'+(S.amoRun?' disabled':'')+'>Пробный перенос: 100 свежих сделок</button>'+
+      (S.amoRun?'<button type="button" class="btn sm danger" data-a="amo-stop">Остановить</button>':'<button type="button" class="btn sm primary" data-a="amo-all">'+(pr.phase&&pr.phase!=='done'?'Продолжить перенос':'Перенести всё')+'</button>')+(A.imp?'<span>'+esc(A.imp)+'</span>':'')+'</div>'+
+    (S.amoRun||pr.phase?'<div class="amo-prog"><b>'+esc(amoProgText(pr))+'</b>'+(S.amoRun?'<span class="set-hint" style="margin:0">Не закрывайте эту вкладку, пока идёт перенос. Если закроете — нажмите «Продолжить перенос», он продолжится с того же места.</span>':'')+'</div>':'')+
     (pr.last?'<span class="set-hint" style="margin:0">Последняя пачка: сделок '+pr.last.leads+', контактов '+(pr.last.contacts||0)+', компаний '+(pr.last.companies||0)+', примечаний и звонков '+(pr.last.notes||0)+', задач '+(pr.last.tasks||0)+' · '+esc(fmtDate(pr.at,true))+'</span>':'')+
     '<span class="set-hint" style="margin:0">Переносятся воронки и этапы, поля, контакты, компании, примечания, звонки со ссылками на записи и задачи. Повторный перенос обновляет записи, а не дублирует.</span></div></section>';
   return h }
@@ -2015,6 +2039,8 @@ const A={
   'ph-tpl':()=>{ phMenu(false); const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const ch=$('#chatChannel'); if(ch) ch.value='whatsapp';
     const tp=document.querySelector('#cp-wa .tpls'); if(tp){ tp.classList.add('flash'); setTimeout(()=>tp.classList.remove('flash'),1600); const b=tp.querySelector('button'); if(b) b.focus() } },
   'call-bar-close':()=>endCall(),
+  'amo-all':()=>amoRunAll(),
+  'amo-stop':()=>{ S.amoStop=true; toast('Остановим после текущей пачки') },
   'amo-trial':async el=>{ el.disabled=true; el.textContent='Переносим…'; S.amo=S.amo||{};
     try{ await apiAmo('struct'); const j=await apiAmo('import',{}); S.amo.imp='Готово: сделок '+j.leads+', контактов '+j.contacts+', компаний '+j.companies+', примечаний и звонков '+j.notes+', задач '+j.tasks; await loadAll() }
     catch(e){ S.amo.imp='Ошибка: '+e.message } render(true) },

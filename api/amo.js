@@ -112,6 +112,26 @@ function cfValues(entity, fieldMap) {
 }
 const firstCode = (e, code) => { const v = (e.custom_fields_values || []).find(x => x.field_code === code); return v && v.values && v.values[0] ? String(v.values[0].value) : ''; };
 
+function companyRow(c, own, uname) {
+  const { extra } = cfValues(c);
+  const pick = re => { const k = Object.keys(extra).find(k => re.test(k)); return k ? String(extra[k]) : ''; };
+  return { col: 'companies', id: 'aco' + c.id, data: { name: c.name || 'Компания ' + c.id, owner: own(c.responsible_user_id), amoOwner: uname(c.responsible_user_id),
+    city: pick(/город/i), bin: pick(/бин|иин/i), form: pick(/форма|ип|тоо/i), phone: firstCode(c, 'PHONE'), extra, createdAt: iso(c.created_at), amoId: c.id } };
+}
+function contactRow(c, own, uname) {
+  const { extra } = cfValues(c); const phone = firstCode(c, 'PHONE'), co = (c._embedded && c._embedded.companies || [])[0];
+  return { col: 'contacts', id: 'ac' + c.id, data: { name: c.name || ((c.first_name || '') + ' ' + (c.last_name || '')).trim() || 'Контакт ' + c.id,
+    phone, phoneNorm: normPhone(phone), email: firstCode(c, 'EMAIL'), company: co ? 'aco' + co.id : '', owner: own(c.responsible_user_id), amoOwner: uname(c.responsible_user_id),
+    extra, createdAt: iso(c.created_at), amoId: c.id } };
+}
+// Контакты или компании без сделок: страница по 250 записей в порядке id.
+async function importPlain(kind, page, users) {
+  const own = id => users.map[String(id)] || '', uname = id => users.names[String(id)] || '';
+  const items = list(await amo(kind + '?limit=250&page=' + page + '&order[id]=asc' + (kind === 'contacts' ? '&with=companies' : '')), kind);
+  await bulk(items.map(c => kind === 'contacts' ? contactRow(c, own, uname) : companyRow(c, own, uname)));
+  return { [kind]: items.length, done: items.length < 250 };
+}
+
 // Пачка сделок: сделки, их контакты, компании, примечания, звонки и задачи — всё одной записью в базу.
 async function importLeads(query, st, users) {
   const leads = list(await amo('leads?with=contacts,loss_reason&' + query), 'leads');
@@ -124,13 +144,15 @@ async function importLeads(query, st, users) {
   leads.forEach(l => { (l._embedded.contacts || []).forEach(c => cIds.add(c.id)); (l._embedded.companies || []).forEach(c => coIds.add(c.id)); });
   const contacts = cIds.size ? await all('contacts?with=companies&' + [...cIds].map(id => 'filter[id][]=' + id).join('&'), 'contacts', 2) : [];
   const companies = coIds.size ? await all('companies?' + [...coIds].map(id => 'filter[id][]=' + id).join('&'), 'companies', 2) : [];
-  companies.forEach(c => {
+  companies.forEach(c => rows.push(companyRow(c, own, uname)));
+  contacts.forEach(c => rows.push(contactRow(c, own, uname)));
+  if (0) companies.forEach(c => {
     const { extra } = cfValues(c);
     const pick = re => { const k = Object.keys(extra).find(k => re.test(k)); return k ? String(extra[k]) : ''; };
     rows.push({ col: 'companies', id: 'aco' + c.id, data: { name: c.name || 'Компания ' + c.id, owner: own(c.responsible_user_id), amoOwner: uname(c.responsible_user_id),
       city: pick(/город/i), bin: pick(/бин|иин/i), form: pick(/форма|ип|тоо/i), phone: firstCode(c, 'PHONE'), extra, createdAt: iso(c.created_at), amoId: c.id } });
   });
-  contacts.forEach(c => {
+  if (0) contacts.forEach(c => {
     const { extra } = cfValues(c); const phone = firstCode(c, 'PHONE'), co = (c._embedded && c._embedded.companies || [])[0];
     rows.push({ col: 'contacts', id: 'ac' + c.id, data: { name: c.name || ((c.first_name || '') + ' ' + (c.last_name || '')).trim() || 'Контакт ' + c.id,
       phone, phoneNorm: normPhone(phone), email: firstCode(c, 'EMAIL'), company: co ? 'aco' + co.id : '', owner: own(c.responsible_user_id), amoOwner: uname(c.responsible_user_id),
@@ -302,6 +324,17 @@ module.exports = async (req, res) => {
     if (a === 'struct') {
       const st = await importStructure();
       return res.json({ ok: true, pipes: Object.keys(st.pipeMap).length, stages: Object.keys(st.stageMap).length, fields: Object.keys(st.fieldMap).length });
+    }
+
+    if (a === 'plain') {
+      const kind = req.query.kind === 'companies' ? 'companies' : 'contacts';
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const um = ((await getDoc('config', 'amo_users')) || {}).map || {};
+      const u = list(await amo('users?limit=250'), 'users'); const names = {}; u.forEach(x => { names[String(x.id)] = x.name; });
+      const r = await importPlain(kind, page, { map: um, names });
+      const prog = (await getDoc('config', 'amo_import')) || {};
+      await putDoc('config', 'amo_import', Object.assign(prog, { [kind + 'Page']: page, at: new Date().toISOString(), last: Object.assign({ leads: 0 }, r) }));
+      return res.json(Object.assign({ ok: true, page }, r));
     }
 
     if (a === 'import') {
