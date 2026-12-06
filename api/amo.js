@@ -547,6 +547,46 @@ module.exports = async (req, res) => {
       return res.json(Object.assign({ ok: true, page }, r));
     }
 
+    if (a === 'import-new') {
+      const st = (await getDoc('config', 'amo_struct')) || await importStructure();
+      const df = ((await getDoc('config', 'dealfields')) || {}).list || [];
+      st.lostField = (df.find(x => norm(x.name) === 'причина отказа') || {}).id || '';
+      const um = ((await getDoc('config', 'amo_users')) || {}).map || {};
+      const u = list(await amo('users?limit=250'), 'users'); const names = {}; u.forEach(x => { names[String(x.id)] = x.name; });
+      const from = Number(req.query.from) || 1796410800, page = Math.max(1, Number(req.query.page) || 1);
+      const got = list(await amo('leads?limit=40&page=' + page + '&order[id]=asc&with=contacts&filter[created_at][from]=' + from), 'leads');
+      if (!got.length) return res.json({ ok: true, page, got: 0, done: true });
+      // Уже есть в «Брокс»
+      const ex = await sb('/rest/v1/docs?col=eq.deals&select=id&id=in.(' + got.map(l => 'a' + l.id).join(',') + ')');
+      const have = new Set((Array.isArray(ex.body) ? ex.body : []).map(x => x.id));
+      let fresh = got.filter(l => !have.has('a' + l.id));
+      // Клиент уже написал в «Брокс» через Wazzup или ProfitBot и у него есть сделка — не дублируем
+      const mainC = l => { const cs = (l._embedded && l._embedded.contacts) || []; return (cs.find(c => c.is_main) || cs[0] || {}).id; };
+      const cids = [...new Set(fresh.map(mainC).filter(Boolean))], phoneOf = {};
+      if (cids.length) list(await amo('contacts?limit=250&' + cids.map(id => 'filter[id][]=' + id).join('&')), 'contacts').forEach(c => {
+        const f = (c.custom_fields_values || []).find(x => x.field_code === 'PHONE'); phoneOf[c.id] = normPhone(f && f.values && f.values[0] && f.values[0].value); });
+      const dup = [];
+      for (const l of fresh) {
+        const ph = phoneOf[mainC(l)]; if (!ph) continue;
+        const c = await sb('/rest/v1/docs?col=eq.contacts&select=id&data->>phoneNorm=eq.' + ph + '&limit=5');
+        const own = (Array.isArray(c.body) ? c.body : []).map(x => x.id).filter(id => !/^ac\d/.test(id));
+        if (own.length) { const d = await sb('/rest/v1/docs?col=eq.deals&select=id&data->>contact=in.(' + own.join(',') + ')&limit=1'); if (Array.isArray(d.body) && d.body.length) dup.push(l.id); }
+      }
+      fresh = fresh.filter(l => !dup.includes(l.id));
+      let r = { leads: 0 };
+      if (fresh.length) r = await importLeads('limit=50&' + fresh.map(l => 'filter[id][]=' + l.id).join('&'), st, { map: um, names });
+      let msgs = 0, pins = 0;
+      for (let i = 0; i < fresh.length; i += 8) {
+        const part = fresh.slice(i, i + 8);
+        const tl = await Promise.all(part.map(l => timelineAll(l.id).then(items => ['a' + l.id, items])));
+        for (const [id, items] of tl) {
+          const p = items.filter(x => x && x.pinned), ch = items.filter(x => x && (x.type === 89 || x.type === 90));
+          if (p.length) pins += await savePins(id, p);
+          if (ch.length) msgs += await saveChats(id, ch);
+        }
+      }
+      return res.json({ ok: true, page, got: got.length, existed: have.size, dup: dup.length, imported: r.leads || 0, msgs, pins, done: got.length < 40 });
+    }
     if (a === 'count') {
       // Подсчёт одного вида записей: укладывается в лимит времени функции, итог дописывается в разведку.
       const e = String(req.query.e || '');
