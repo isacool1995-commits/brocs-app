@@ -15,12 +15,19 @@ async function findContact(channel, phone, chatId) {
   if (phone) ors.push('data->>phoneNorm.eq.' + phone, 'data->>phone.eq.' + phone, 'data->>phone.eq.%2B' + phone);
   if (chatId) ors.push('data->>chat_' + channel + '.eq.' + encodeURIComponent('"' + chatId + '"'));
   if (!ors.length) return null;
-  const r = await sb('/rest/v1/docs?col=eq.contacts&select=id,data&limit=1&or=(' + ors.join(',') + ')');
-  return Array.isArray(r.body) && r.body[0] ? { id: r.body[0].id, data: r.body[0].data } : null;
+  const r = await sb('/rest/v1/docs?col=eq.contacts&select=id,data&limit=10&or=(' + ors.join(',') + ')');
+  // Ошибка базы — не «контакта нет»: иначе создался бы дубль. Вебхук ответит ошибкой, и сервис пришлёт событие ещё раз.
+  if (!r.ok || !Array.isArray(r.body)) throw new Error('Поиск контакта не удался: ' + r.status);
+  if (r.body.length < 2) return r.body[0] ? { id: r.body[0].id, data: r.body[0].data } : null;
+  // Несколько контактов с одним номером (дубли из amoCRM): берём тот, у кого есть открытая сделка, самая свежая
+  let best = null, bestAt = '';
+  for (const c of r.body) { const d = await openDealFor(c.id); const at = d ? String(d.data.updatedAt || '1') : ''; if (!best || at > bestAt) { best = c; bestAt = at; } }
+  return { id: best.id, data: best.data };
 }
 
 async function openDealFor(contactId) {
   const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&data->>contact=eq.' + encodeURIComponent(contactId));
+  if (!r.ok) throw new Error('Поиск сделки не удался: ' + r.status);
   const rows = (Array.isArray(r.body) ? r.body : []).filter(x => x.data && x.data.stage !== 'won' && x.data.stage !== 'lost');
   rows.sort((a, b) => String(b.data.updatedAt || '').localeCompare(String(a.data.updatedAt || '')));
   return rows[0] ? { id: rows[0].id, data: rows[0].data } : null;

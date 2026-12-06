@@ -532,3 +532,10 @@ begin
     order by d.updated_at limit 900;
   return query select null::text, null::jsonb, to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
 end $$;
+
+-- Поиск контакта и сделки по телефону / чату для вебхуков мессенджеров и телефонии; статусы сообщений по msgId
+create index if not exists docs_contacts_phonenorm on public.docs ((data->>'phoneNorm')) where col = 'contacts';
+create index if not exists docs_contacts_phone on public.docs ((data->>'phone')) where col = 'contacts';
+create index if not exists docs_contacts_chatwa on public.docs ((data->>'chat_whatsapp')) where col = 'contacts';
+create index if not exists docs_deals_contact on public.docs ((data->>'contact')) where col = 'deals';
+create index if not exists docs_chat_msgid on public.docs ((data->>'msgId')) where col = 'chat';
