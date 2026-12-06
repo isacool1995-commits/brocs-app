@@ -1,0 +1,160 @@
+// Wazzup (API v3, api.wazzup24.com): WhatsApp, Telegram, MAX и другие мессенджеры в сделках «Брокс».
+// hook — вебхук Wazzup (сообщения и статусы), send — отправка из сделки, setup — каналы и адрес вебхука (администратор).
+const crypto = require('crypto');
+const { URL_, ANON, caller, getDoc, putDoc, body, configured, isAdmin, sb } = require('./_sb');
+const { normPhone, findContact, openDealFor, firstStage, newId } = require('./_chat');
+
+const API = 'https://api.wazzup24.com/v3/';
+const KEY = process.env.WAZZUP_API_KEY || '';
+const RELAY = 'https://jlundeidupshqltjjrva.supabase.co/functions/v1/wa-relay?t=wz';
+const NAMES = { whatsapp: 'WhatsApp', whatsgroup: 'WhatsApp', telegram: 'Telegram', telegroup: 'Telegram', max: 'MAX', instagram: 'Instagram', vk: 'ВКонтакте', avito: 'Авито', viber: 'Viber' };
+// Канал в «Брокс»: WhatsApp, Telegram и MAX — как у Profit Bot, остальные под своим именем.
+const chan = t => (t === 'whatsgroup' ? 'whatsapp' : t === 'telegroup' ? 'telegram' : t) || 'whatsapp';
+// Секрет в адресе вебхука выводится из API-ключа: отдельную переменную заводить не нужно.
+const hookToken = () => crypto.createHmac('sha256', KEY).update('broks-wazzup-hook').digest('hex').slice(0, 32);
+
+async function wz(method, path, data) {
+  const r = await fetch(API + path, { method, headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, body: data ? JSON.stringify(data) : undefined });
+  const text = await r.text(); let j = null; try { j = text ? JSON.parse(text) : null; } catch (e) { j = text; }
+  return { ok: r.ok, status: r.status, body: j };
+}
+const wzError = r => (r.body && (r.body.description || r.body.error)) || ('Wazzup ответил ' + r.status);
+
+async function settings() {
+  const m = (await getDoc('config', 'messaging')) || {};
+  const ch = (await getDoc('config', 'messaging_wz')) || {};
+  return { paused: !!m.paused, use: Array.isArray(m.wzChannels) ? m.wzChannels : null, channels: ch.channels || [] };
+}
+
+async function onMessage(m, st) {
+  if (st.use && st.use.length && !st.use.includes(m.channelId)) return 'чужой канал';
+  if (m.chatType === 'whatsgroup' || m.chatType === 'telegroup') return 'групповой чат';
+  const id = 'wz_' + String(m.messageId).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
+  const prev = await getDoc('chat', id);
+  if (prev) { if (m.status && m.status !== prev.status && m.status !== 'inbound') await putDoc('chat', id, Object.assign({}, prev, { status: m.status })); return 'повтор'; }
+  const dir = m.status === 'inbound' ? 'in' : 'out';
+  if (st.paused) return 'пауза';
+  const channel = chan(m.chatType), now = m.dateTime ? new Date(m.dateTime).toISOString() : new Date().toISOString();
+  const ct = m.contact || {};
+  const phone = channel === 'whatsapp' ? normPhone(m.chatId) : normPhone(ct.phone);
+  const chatId = String(m.chatId || '');
+  let contact = await findContact(channel, phone, chatId);
+  if (!contact) {
+    const name = ct.name || (phone ? '+' + phone : 'Клиент ' + (NAMES[channel] || channel));
+    contact = { id: newId(), data: { name, phone: phone ? '+' + phone : '', phoneNorm: phone, email: '', company: '', owner: '', createdAt: now } };
+  }
+  const cdata = Object.assign({}, contact.data, { ['chat_' + channel]: chatId, ['wzch_' + channel]: m.channelId });
+  if (phone && !cdata.phoneNorm) cdata.phoneNorm = phone;
+  await putDoc('contacts', contact.id, cdata);
+  let deal = await openDealFor(contact.id);
+  if (!deal) {
+    deal = { id: newId(), data: {
+      title: (NAMES[channel] || channel) + ': ' + cdata.name, budget: 0, pipeline: 'main', stage: await firstStage(),
+      owner: '', contact: contact.id, company: cdata.company || '', tags: [NAMES[channel] || channel], f: {}, createdAt: now, updatedAt: now,
+      notes: [{ sys: true, by: '', at: now, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' сообщения ' + (NAMES[channel] || channel) }]
+    } };
+  }
+  const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: now });
+  if (dir === 'in') ddata.unread = (Number(ddata.unread) || 0) + 1;
+  await putDoc('deals', deal.id, ddata);
+  const chInfo = st.channels.find(c => c.id === m.channelId) || {};
+  const typeMap = { image: 'image', video: 'video', audio: 'voice', document: 'document' };
+  await putDoc('chat', id, {
+    deal: deal.id, contact: contact.id, owner: ddata.owner || '', channel, dir,
+    text: String(m.text || '').slice(0, 8000) || (m.type === 'missing_call' ? '📞 Пропущенный звонок в ' + (NAMES[channel] || channel) : ''),
+    type: typeMap[m.type] || (m.type === 'text' ? 'text' : m.type || 'text'), media_url: m.contentUri || '', file_name: '',
+    from: chInfo.phone || '', chatId, name: ct.name || '', source: dir === 'in' ? '' : (m.sentFromApp ? 'phone' : m.authorName ? 'amo' : 'phone'),
+    by: '', msgId: m.messageId, status: dir === 'in' ? '' : (m.status || 'sent'), provider: 'wazzup', at: now
+  });
+  return 'ok';
+}
+
+async function onStatus(s) {
+  const r = await sb('/rest/v1/docs?col=eq.chat&select=id,data&limit=1&data->>msgId=eq.' + encodeURIComponent(s.messageId));
+  const row = Array.isArray(r.body) && r.body[0];
+  if (!row) return;
+  const data = Object.assign({}, row.data, { status: s.status === 'error' ? 'failed' : s.status });
+  if (s.error) data.error = s.error.description || s.error.error || String(s.error);
+  await putDoc('chat', row.id, data);
+}
+
+async function dealAs(token, id) {
+  const r = await fetch(URL_ + '/rest/v1/docs?col=eq.deals&select=id,data&id=eq.' + encodeURIComponent(String(id || '')), { headers: { apikey: ANON, Authorization: 'Bearer ' + token } });
+  const rows = r.ok ? await r.json() : [];
+  return rows[0] || null;
+}
+
+module.exports = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!configured()) return res.status(500).json({ error: 'Сервер не настроен: нет ключей Supabase.' });
+  const a = String((req.query && req.query.a) || '');
+  try {
+    if (a === 'hook') {
+      if (!KEY || String((req.query && req.query.k) || '') !== hookToken()) return res.status(401).json({ error: 'Неверный адрес вебхука.' });
+      const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      if (b.test) return res.status(200).json({ ok: true });
+      const st = await settings();
+      const res1 = [];
+      for (const m of b.messages || []) res1.push(await onMessage(m, st));
+      for (const s of b.statuses || []) await onStatus(s);
+      await putDoc('config', 'messaging_last', { provider: 'wazzup', event: b.messages ? 'message' : b.statuses ? 'status' : Object.keys(b)[0] || 'event',
+        at: new Date().toISOString(), paused: st.paused, result: res1.slice(0, 5) }).catch(() => {});
+      return res.status(200).json({ ok: true });
+    }
+
+    const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    const user = await caller(req);
+    if (!user) return res.status(401).json({ error: 'Сессия истекла. Войдите заново.' });
+    const me = await getDoc('members', user.id);
+    if (!me || me.blocked) return res.status(403).json({ error: 'Нет доступа.' });
+    if (!KEY) return res.status(400).json({ error: 'Wazzup не подключён: добавьте WAZZUP_API_KEY в настройках Vercel.' });
+
+    if (a === 'send') {
+      if (req.method !== 'POST') return res.status(405).json({ error: 'Нужен POST-запрос.' });
+      const b = body(req);
+      const text = String(b.text || '').trim();
+      if (!text) return res.status(400).json({ error: 'Напишите сообщение.' });
+      if (text.length > 4000) return res.status(400).json({ error: 'Сообщение длиннее 4000 символов.' });
+      const channel = ['whatsapp', 'telegram', 'max', 'instagram'].includes(b.channel) ? b.channel : 'whatsapp';
+      const row = await dealAs(token, b.deal);
+      if (!row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
+      const contact = row.data.contact ? await getDoc('contacts', row.data.contact) : null;
+      if (!contact) return res.status(400).json({ error: 'У сделки нет контактного лица.' });
+      const st = await settings();
+      const usable = st.channels.filter(c => c.transport === channel && (!st.use || !st.use.length || st.use.includes(c.id)));
+      const want = normPhone(b.from);
+      const ch = (want && usable.find(c => normPhone(c.phone) === want)) || usable.find(c => c.id === contact['wzch_' + channel]) || usable.find(c => c.state === 'active') || usable[0];
+      if (!ch) return res.status(400).json({ error: 'Нет подключённого канала ' + (NAMES[channel] || channel) + ' в Wazzup. Откройте «Настройки → Мессенджеры» и нажмите «Обновить каналы».' });
+      const chatId = contact['chat_' + channel] || (channel === 'whatsapp' ? normPhone(contact.phoneNorm || contact.phone) : '');
+      if (!chatId) return res.status(400).json({ error: 'У контакта нет ' + (channel === 'whatsapp' ? 'телефона' : 'чата ' + NAMES[channel]) + '.' });
+      const crmMessageId = newId();
+      const r = await wz('POST', 'message', { channelId: ch.id, chatType: channel, chatId, text, crmMessageId, crmUserId: user.id });
+      if (!r.ok) return res.status(400).json({ error: 'Wazzup не отправил сообщение: ' + wzError(r) });
+      const now = new Date().toISOString(), msgId = (r.body && r.body.messageId) || crmMessageId;
+      const doc = { deal: row.id, contact: row.data.contact, owner: row.data.owner || '', channel, dir: 'out', text, type: 'text',
+        from: ch.phone || '', chatId, source: 'crm', by: user.id, msgId, status: 'sent', provider: 'wazzup', at: now };
+      const id = 'wz_' + String(msgId).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
+      await putDoc('chat', id, doc);
+      return res.json({ ok: true, id, data: doc });
+    }
+
+    if (a === 'setup') {
+      if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
+      const c = await wz('GET', 'channels');
+      if (!c.ok) return res.status(400).json({ error: c.status === 401 ? 'Wazzup не принял API-ключ. Проверьте WAZZUP_API_KEY в Vercel.' : wzError(c) });
+      const channels = (Array.isArray(c.body) ? c.body : []).map(x => ({ id: x.channelId, transport: x.transport, phone: x.plainId || '', state: x.state || '', name: x.name || '' }));
+      await putDoc('config', 'messaging_wz', { channels, at: new Date().toISOString() });
+      let hook = null;
+      if (body(req).hook) {
+        const w = await wz('PATCH', 'webhooks', { webhooksUri: RELAY + '&k=' + hookToken(), subscriptions: { messagesAndStatuses: true, contactsAndDealsCreation: false } });
+        hook = w.ok ? 'ok' : wzError(w);
+      }
+      return res.json({ ok: true, channels, hook });
+    }
+
+    return res.status(400).json({ error: 'Неизвестное действие.' });
+  } catch (e) {
+    console.error('wz', a, e);
+    return res.status(502).json({ error: e.message || 'Wazzup не отвечает. Повторите позже.' });
+  }
+};

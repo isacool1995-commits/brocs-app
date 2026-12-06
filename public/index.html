@@ -1193,7 +1193,17 @@ function drawMailBoxes(){ const boxes=S.boxes||[];
 // ---------- Настройки ----------
 const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония']];
 // Связь с ProfitBot считаем рабочей, если от него пришло хотя бы одно событие (тест или сообщение).
-function waStatus(){ const last=S.config&&S.config.messaging_last, snd=S.config&&S.config.messaging_send;
+const msgProvider=()=>(((S.config&&S.config.messaging)||{}).provider)||'profitbot';
+// Каналы Wazzup, с которыми работает «Брокс»: все подключённые или отмеченные в «Настройки → Мессенджеры».
+function wzChannels(t){ const m=(S.config&&S.config.messaging)||{}, all=(((S.config&&S.config.messaging_wz)||{}).channels)||[], use=Array.isArray(m.wzChannels)&&m.wzChannels.length?m.wzChannels:null;
+  return all.filter(c=>(!t||c.transport===t)&&(!use||use.includes(c.id))) }
+const WZ_STATE={active:'работает',init:'подключается',disabled:'выключен',phoneUnavailable:'телефон недоступен',qridle:'нужно отсканировать QR-код',openelsewhere:'открыт в другом месте',notEnoughMoney:'не оплачен',unauthorized:'не авторизован',waitForPassword:'ждёт пароль',blocked:'заблокирован'};
+function waStatus(){ if(msgProvider()==='wazzup'){ const chs=wzChannels('whatsapp'), last=S.config&&S.config.messaging_last, act=chs.filter(c=>c.state==='active');
+    if(((S.config&&S.config.messaging)||{}).paused) return {cls:'warn',icon:'⏸',text:'WhatsApp: приём на паузе',hint:'Сообщения клиентов сейчас не записываются в «Брокс». Включить приём можно в настройках → «Мессенджеры»'};
+    if(!chs.length) return {cls:'bad',icon:'✕',text:'WhatsApp не подключён',hint:'Подключите Wazzup в «Настройки → Мессенджеры»'};
+    if(!act.length) return {cls:'bad',icon:'✕',text:'WhatsApp отключён',hint:'Канал Wazzup '+chs.map(c=>'+'+c.phone+': '+(WZ_STATE[c.state]||c.state)).join(', ')+'. Проверьте его в личном кабинете Wazzup'};
+    return {cls:'ok',icon:'✓',text:'WhatsApp подключён',hint:'Wazzup: '+act.map(c=>'+'+c.phone).join(', ')+(last&&last.provider==='wazzup'?'. Последнее событие: '+fmtDate(last.at,true):'')} }
+  const last=S.config&&S.config.messaging_last, snd=S.config&&S.config.messaging_send;
   if(snd&&snd.ok===false&&snd.at&&(!last||!last.at||snd.at>last.at)) return {cls:'bad',icon:'✕',text:'WhatsApp отключён',hint:'Номер +'+snd.from+' отключён в ProfitBot ('+fmtDate(snd.at,true)+'). Нужно заново подключить его в кабинете ProfitBot'};
   if(((S.config&&S.config.messaging)||{}).paused) return {cls:'warn',icon:'⏸',text:'WhatsApp: приём на паузе',hint:'Сообщения клиентов сейчас приходят только в amoCRM. Включить приём можно в настройках → «Мессенджеры»'};
   if(!last||!last.at) return {cls:'bad',icon:'✕',text:'WhatsApp не подключён',hint:'От ProfitBot ещё не пришло ни одного события'};
@@ -1201,9 +1211,23 @@ function waStatus(){ const last=S.config&&S.config.messaging_last, snd=S.config&
   if(days>7) return {cls:'warn',icon:'!',text:'WhatsApp: тишина '+days+' дн.',hint:when};
   return {cls:'ok',icon:'✓',text:'WhatsApp подключён',hint:when} }
 function waBadge(){ const s=waStatus(); return '<a class="pill '+s.cls+' wa-st" href="#settings" data-a="wa-status" title="'+esc(s.hint)+'" aria-label="'+esc(s.text+'. '+s.hint)+'"><b aria-hidden="true">'+s.icon+'</b><em>'+esc(s.text)+'</em></a>' }
-function vSetMessaging(){ const m=(S.config&&S.config.messaging)||{}, last=(S.config&&S.config.messaging_last)||null, hook='https://jlundeidupshqltjjrva.supabase.co/functions/v1/wa-relay';
+function vSetMessaging(){ const pv=msgProvider();
+  let h='<div class="vh"><h1>Мессенджеры</h1><div class="seg" aria-label="Сервис"><button data-a="msg-provider" data-v="wazzup" aria-pressed="'+(pv==='wazzup')+'">Wazzup</button><button data-a="msg-provider" data-v="profitbot" aria-pressed="'+(pv==='profitbot')+'">ProfitBot</button></div></div>';
+  return h+(pv==='wazzup'?vSetWazzup():vSetProfitbot()) }
+function vSetWazzup(){ const m=(S.config&&S.config.messaging)||{}, all=(((S.config&&S.config.messaging_wz)||{}).channels)||[], use=Array.isArray(m.wzChannels)?m.wzChannels:[], last=S.config&&S.config.messaging_last, w=S.wzSetup;
+  const NM={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX',instagram:'Instagram',vk:'ВКонтакте',avito:'Авито',viber:'Viber'};
+  let h='<section class="panel"><header><h2>Wazzup</h2>'+waBadge()+'</header><div class="permx" style="border-top:0">'+
+    '<p style="margin:0">«Брокс» подключается к Wazzup по API: сообщения клиентов ложатся в сделки, ответы уходят из сделки с выбранного номера, статусы доставки обновляются сами.</p>'+
+    '<div class="crow"><button type="button" class="btn sm primary" data-a="wz-setup">'+(all.length?'Обновить каналы и вебхук':'Подключить Wazzup')+'</button>'+(w&&w.error?'<span style="color:var(--bad)">'+esc(w.error)+'</span>':w&&w.ok?'<span>Каналов: '+w.channels.length+(w.hook==='ok'?' · вебхук сохранён':w.hook?' · вебхук: '+esc(w.hook):'')+'</span>':'')+'</div>'+
+    '<span class="set-hint" style="margin:0">Перед этим добавьте API-ключ Wazzup в Vercel как переменную <b>WAZZUP_API_KEY</b> и сделайте Redeploy. Ключ создаётся в личном кабинете Wazzup в разделе интеграции по API. Сюда его не вписывайте.</span></div></section>';
+  if(all.length) h+='<section class="panel"><header><h2>Каналы</h2></header><div class="body">'+all.map(c=>'<label class="row" style="cursor:pointer"><input type="checkbox" data-a="wz-ch" value="'+esc(c.id)+'"'+(!use.length||use.includes(c.id)?' checked':'')+'><div class="grow"><div class="t">'+esc(NM[c.transport]||c.transport)+' <span class="num">'+esc(c.phone?(/^\d{10,}$/.test(c.phone)?fmtPhone(c.phone):c.phone):c.name)+'</span></div><div class="m">'+esc(WZ_STATE[c.state]||c.state||'')+'</div></div><span class="pill '+(c.state==='active'?'ok':'warn')+'">'+(c.state==='active'?'✓':'!')+'</span></label>').join('')+
+    '</div><p class="set-hint" style="padding:0 16px 12px;margin:0">Отмеченные каналы «Брокс» принимает и через них отвечает. Сообщения неотмеченных каналов пропускаются.</p></section>';
+  h+='<section class="panel"><header><h2>Приём</h2></header><div class="set-grid"><label class="set-row"><span>Приём сообщений</span><span class="chk-l"><input type="checkbox" data-a="msg-paused"'+(m.paused?' checked':'')+'> Пауза: сообщения клиентов не записываются в «Брокс»</span></label></div>'+
+    (last&&last.provider==='wazzup'?'<p class="set-hint" style="padding:0 16px 12px;margin:0">Последнее событие от Wazzup: '+esc(fmtDate(last.at,true))+'</p>':'')+'</section>';
+  return h }
+function vSetProfitbot(){ const m=(S.config&&S.config.messaging)||{}, last=(S.config&&S.config.messaging_last)||null, hook='https://jlundeidupshqltjjrva.supabase.co/functions/v1/wa-relay';
   const evName={test:'тест из кабинета','message.incoming':'входящее сообщение','message.outgoing':'исходящее сообщение','message.status':'статус сообщения'};
-  let h='<div class="vh"><h1>Мессенджеры</h1></div>';
+  let h='';
   h+='<section class="panel"><header><h2>WhatsApp, Telegram, MAX через ProfitBot</h2></header><div class="set-grid">'+
     '<label class="set-row"><span>Номер для «Брокс»</span><input class="inp num" id="msg-numbers" data-a="msg-numbers" value="'+esc(m.numbers||'')+'" placeholder="77476754306"></label>'+
     '<label class="set-row"><span>Приём сообщений</span><span class="chk-l"><input type="checkbox" id="msg-paused" data-a="msg-paused"'+(m.paused?' checked':'')+'> Пауза: сообщения клиентов приходят только в amoCRM</span></label>'+
@@ -1346,7 +1370,8 @@ function sipRing(on){ clearInterval(SIP.ringT); if(!on) return;
     const beep=()=>{ const o=ctx.createOscillator(), g=ctx.createGain(); o.frequency.value=480; g.gain.value=.09; o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime+1) };
     beep(); SIP.ringT=setInterval(beep,3000) }catch(e){} }
 // Номера WhatsApp, с которых пишет «Брокс» («Настройки → Мессенджеры»).
-function waNumbers(){ return String(((S.config&&S.config.messaging)||{}).numbers||'').split(/[,;\s]+/).map(normPhone).filter(Boolean) }
+function waNumbers(){ if(msgProvider()==='wazzup') return wzChannels('whatsapp').map(c=>normPhone(c.phone)).filter(Boolean);
+  return String(((S.config&&S.config.messaging)||{}).numbers||'').split(/[,;\s]+/).map(normPhone).filter(Boolean) }
 // Плашка «Идёт звонок»: появляется при звонке из сделки и при входящем, гаснет по событию завершения из onlinePBX.
 function callBar(x){ if(S.call&&S.call.sip) return; S.call=Object.assign({at:now()},x); clearInterval(S.callT); drawCallBar(); S.callT=setInterval(tickCallBar,1000) }
 function endCall(){ S.call=null; clearInterval(S.callT); const b=$('#callBar'); if(b) b.innerHTML='' }
@@ -1558,7 +1583,7 @@ function renderStageBar(cur){ const box=$('#stageBar'); if(!box) return;
 function normPhone(p){ let s=String(p||'').replace(/\D/g,''); if(s.length===11&&s[0]==='8') s='7'+s.slice(1); if(s.length===10) s='7'+s; return s.length>=10?s:'' }
 function lastChannel(dealId){ const cs=list('chat').filter(c=>c.deal===dealId&&c.channel!=='phone').sort((a,b)=>(b.at||'').localeCompare(a.at||'')); return (cs[0]&&cs[0].channel)||'whatsapp' }
 async function apiChat(payload){ const {data:{session}}=await sb.auth.getSession();
-  let r; try{ r=await fetch('/api/wa-send',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(payload)}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
+  let r; try{ r=await fetch(msgProvider()==='wazzup'?'/api/wz?a=send':'/api/wa-send',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(payload)}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
   let j={}; try{ j=await r.json() }catch(e){} if(!r.ok) throw new Error(j.error||'Сообщение не отправлено. Повторите.'); return j }
 function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
   if(d.unread>0&&can('deals','edit',d)&&!o.unreadCleared){ o.unreadCleared=true; put('deals',o.id,Object.assign({},d,{unread:0})) }
@@ -1958,6 +1983,10 @@ const A={
   'ph-tpl':()=>{ phMenu(false); const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const ch=$('#chatChannel'); if(ch) ch.value='whatsapp';
     const tp=document.querySelector('#cp-wa .tpls'); if(tp){ tp.classList.add('flash'); setTimeout(()=>tp.classList.remove('flash'),1600); const b=tp.querySelector('button'); if(b) b.focus() } },
   'call-bar-close':()=>endCall(),
+  'msg-provider':el=>{ saveConfig('messaging',{provider:el.dataset.v}).then(ok=>{ if(ok){ toast(el.dataset.v==='wazzup'?'Мессенджеры: Wazzup':'Мессенджеры: ProfitBot'); render() } }) },
+  'wz-setup':async el=>{ el.disabled=true; el.textContent='Подключаем…'; const {data:{session}}=await sb.auth.getSession();
+    try{ const r=await fetch('/api/wz?a=setup',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({hook:true})}); const j=await r.json().catch(()=>({}));
+      S.wzSetup=r.ok?j:{error:j.error||'Сервер не ответил'} }catch(e){ S.wzSetup={error:'Нет связи с сервером'} } render() },
   'sip-open':()=>openOverlay({kind:'sip'}),
   'sip-on':()=>{ sipSave({on:true}); SIP.tried=true;
     if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia) navigator.mediaDevices.getUserMedia({audio:true}).then(st=>st.getTracks().forEach(t=>t.stop())).catch(()=>toast('Разрешите доступ к микрофону, иначе собеседник вас не услышит'));
@@ -2000,6 +2029,8 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='pbx-missed'){ const v=el.checked; saveConfig('pbx',{missedTask:v}).then(ok=>{ if(ok) toast(v?'Задачи по пропущенным включены':'Задачи по пропущенным выключены') }) }
   else if(a==='pbx-domain'){ const v=el.value.trim().replace(/^https?:\/\//,'').replace(/\/.*$/,'').toLowerCase(); el.value=v;
     saveConfig('pbx',{domain:v}).then(ok=>{ if(ok) toast(v?'Домен сохранён':'Телефония выключена') }) }
+  else if(a==='wz-ch'){ const vals=[...document.querySelectorAll('[data-a="wz-ch"]')].filter(x=>x.checked).map(x=>x.value); if(!vals.length){ el.checked=true; toast('Оставьте хотя бы один канал'); return }
+    saveConfig('messaging',{wzChannels:vals}).then(ok=>{ if(ok) toast('Каналы сохранены') }) }
   else if(a==='msg-paused'){ const v=el.checked; saveConfig('messaging',{paused:v}).then(ok=>{ if(ok) toast(v?'Приём сообщений в «Брокс» на паузе':'Приём сообщений в «Брокс» включён') }) }
   else if(a==='lf'){ const lf=lfGet(), k=el.dataset.k; lf[k]=el.value; if(k==='field') lf.fval=''; lfSave(); el.blur(); render(true) }
   else if(a==='lf-col'){ const lf=lfGet(), v=el.value; lf.cols=lf.cols.filter(x=>x!==v); if(el.checked) lf.cols.push(v); lfSave(); S.lfColsOpen=true; render(true); const dd=$('.lf-cols'); if(dd) dd.open=true }
