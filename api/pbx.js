@@ -194,7 +194,9 @@ module.exports = async (req, res) => {
       const list = Array.isArray(j.data) ? j.data : (j.data ? [j.data] : []);
       const u = list.find(x => x && String(x.num) === ext) || list[0];
       const w = u && u.webrtc;
-      if (String(j.status) !== '1' || !w || !w.password) return res.status(404).json({ error: 'onlinePBX не выдал данные для звонков из браузера по номеру ' + ext + '.' });
+      if (String(j.status) !== '1' || !w || !w.password) return res.status(404).json({ error: 'onlinePBX не выдал данные для звонков из браузера по номеру ' + ext + '.',
+        diag: { status: j.status, comment: j.comment || '', errorCode: j.errorCode || '', type: Array.isArray(j.data) ? 'array' : typeof j.data, count: list.length,
+          keys: u && typeof u === 'object' ? Object.keys(u) : String(u), webrtcKeys: w && typeof w === 'object' ? Object.keys(w) : null } });
       return res.json({ ok: true, ext, host: w.host || '', user: w.user || '', password: w.password, domain: await pbxDomain() });
     }
 
