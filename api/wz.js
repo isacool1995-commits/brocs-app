@@ -159,6 +159,17 @@ module.exports = async (req, res) => {
       return res.json({ ok: true, url: r.body.url });
     }
 
+    if (a === 'dump' || a === 'dump-status') {
+      // Выгрузка старой переписки (Wazzup API v2, tech.wazzup24.com): задача за период -> статус -> ссылка на CSV.
+      if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
+      const b = body(req);
+      const url = a === 'dump' ? 'https://tech.wazzup24.com/v2/messages/messages_dump' : 'https://tech.wazzup24.com/v2/messages/messages_dump/' + encodeURIComponent(String(b.id || ''));
+      const r = await fetch(url, { method: a === 'dump' ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' },
+        body: a === 'dump' ? JSON.stringify(Object.assign({ start_at: b.start, end_at: b.end }, b.channel ? { channel_id: b.channel } : {})) : undefined });
+      const text = await r.text(); let j = null; try { j = JSON.parse(text); } catch (e) { j = text.slice(0, 300); }
+      return res.status(r.ok ? 200 : 400).json({ ok: r.ok, status: r.status, data: j });
+    }
+
     if (a === 'setup') {
       if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
       const c = await wz('GET', 'channels');
