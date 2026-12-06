@@ -1250,17 +1250,24 @@ const uuid=()=>(crypto.randomUUID?crypto.randomUUID():Date.now().toString(16)+Ma
 function vSend(method,params){ return new Promise((ok,bad)=>{ const ws=SIP.ws; if(!ws||ws.readyState!==1) return bad(new Error('Нет связи с АТС'));
   const id=++SIP.rid; SIP.pend[id]={ok,bad}; ws.send(JSON.stringify({jsonrpc:'2.0',method,params,id}));
   setTimeout(()=>{ if(SIP.pend[id]){ delete SIP.pend[id]; bad(new Error('АТС не ответила')) } },15000) }) }
-function sipStart(){ const c=sipCfg(), dom=pbxDom(), ext=myExt();
-  if(!dom||!ext||!c.pass){ sipStop(); return }
-  sipStop(true); SIP.want=true; SIP.state='connecting'; SIP.err=''; renderSip(); vConnect() }
-function vConnect(){ const c=sipCfg(), dom=pbxDom(), ext=myExt(); let ws;
-  try{ ws=new WebSocket('wss://'+dom+':8082') }catch(e){ SIP.state='error'; SIP.err='Не удалось открыть соединение с АТС.'; renderSip(); return }
+// Данные для входа (host, user, password) выдаёт сервер «Брокс» из onlinePBX — только для своего внутреннего номера.
+// Держим их в памяти вкладки, в браузер и базу не сохраняем.
+async function sipStart(){ const dom=pbxDom(), ext=myExt(); if(sipCfg().pass) sipSave({on:sipCfg().on}); // старый SIP-пароль больше не нужен
+  if(!dom||!ext||!sb){ sipStop(); return }
+  sipStop(true); SIP.want=true; SIP.state='connecting'; SIP.err=''; renderSip();
+  try{ const j=await apiPbx('webrtc',{}); SIP.cred={host:j.host||dom+':8082',users:String(j.user||ext).includes('@')?[j.user]:[(j.user||ext)+'@'+dom,String(j.user||ext)],pass:j.password}; SIP.li=0 }
+  catch(e){ SIP.want=false; SIP.state='error'; SIP.err=e.message; renderSip(); return }
+  if(SIP.want) vConnect() }
+function vConnect(){ const cr=SIP.cred, ext=myExt(); if(!cr){ sipStart(); return } let ws;
+  try{ ws=new WebSocket(/^wss?:\/\//.test(cr.host)?cr.host:'wss://'+cr.host) }catch(e){ SIP.state='error'; SIP.err='Не удалось открыть соединение с АТС.'; renderSip(); return }
   SIP.ws=ws; SIP.sessid=SIP.sessid||uuid();
-  ws.onopen=()=>vSend('login',{login:ext+'@'+dom,passwd:c.pass,sessid:SIP.sessid,loginParams:{},userVariables:{}})
+  ws.onopen=()=>vSend('login',{login:cr.users[SIP.li||0],passwd:cr.pass,sessid:SIP.sessid,loginParams:{},userVariables:{}})
     .then(()=>{ if(SIP.ws!==ws) return; SIP.state='on'; SIP.err=''; SIP.retry=0; renderSip();
       clearInterval(SIP.pingT); SIP.pingT=setInterval(()=>vSend('echo',{}).catch(()=>{}),25000) })
-    .catch(e=>{ if(SIP.ws!==ws) return; SIP.want=false; SIP.state='error';
-      SIP.err=/auth/i.test(e.message)||e.code===-32001?'onlinePBX не пустил номер '+ext+' в браузер: пароль не подошёл или для номера не открыт доступ WebRTC. Повторно не подключаем, чтобы АТС не заблокировала номер.':'Не удалось подключить номер '+ext+': '+e.message; renderSip(); try{ ws.close() }catch(x){} });
+    .catch(e=>{ if(SIP.ws!==ws) return;
+      if((/auth/i.test(e.message)||e.code===-32001)&&(SIP.li||0)<cr.users.length-1){ SIP.li=(SIP.li||0)+1; SIP.ws=null; try{ ws.close() }catch(x){} vConnect(); return }
+      SIP.want=false; SIP.state='error';
+      SIP.err=/auth/i.test(e.message)||e.code===-32001?'onlinePBX не пустил номер '+ext+' в браузер (WebRTC). Напишите мне или в поддержку onlinePBX.':'Не удалось подключить номер '+ext+': '+e.message; renderSip(); try{ ws.close() }catch(x){} });
   ws.onmessage=e=>{ let m; try{ m=JSON.parse(e.data) }catch(x){ return }
     if(m.id!=null&&!m.method){ const p=SIP.pend[m.id]; if(!p) return; delete SIP.pend[m.id];
       if(m.error) p.bad(Object.assign(new Error(m.error.message||'Ошибка АТС'),{code:m.error.code})); else p.ok(m.result||{}); return }
@@ -1303,7 +1310,7 @@ VCall.prototype.answer=async function(){ try{ await this.media(); const pc=this.
 VCall.prototype.terminate=function(){ if(this.ended) return; vSend('verto.bye',{cause:'NORMAL_CLEARING',causeCode:16,dialogParams:{callID:this.id},sessid:SIP.sessid}).catch(()=>{}); this.end() };
 VCall.prototype.fail=function(msg){ if(this.ended) return; this.failMsg=msg; if(SIP.ws) vSend('verto.bye',{cause:'NORMAL_CLEARING',causeCode:16,dialogParams:{callID:this.id},sessid:SIP.sessid}).catch(()=>{}); this.end() };
 VCall.prototype.end=function(){ if(this.ended) return; this.ended=true; if(this.stream) this.stream.getTracks().forEach(t=>t.stop()); if(this.pc) try{ this.pc.close() }catch(e){} this.emit('ended') };
-function renderSip(){ const b=$('#sipBtn'); if(!b) return; const show=!!S.me&&pbxOn()&&!!((S.config&&S.config.pbx)||{}).webrtc; b.hidden=!show; if(!show){ if(SIP.ws) sipStop(true); return }
+function renderSip(){ const b=$('#sipBtn'); if(!b) return; const show=!!S.me&&pbxOn()&&!!myExt(); b.hidden=!show; if(!show){ if(SIP.ws) sipStop(true); return }
   if(!SIP.tried&&sipCfg().on){ SIP.tried=true; sipStart() }
   const st={on:['ok','Телефон · '+myExt()],connecting:['warn','Подключаем…'],error:['bad','Телефон: ошибка'],off:['muted','Телефон выключен']}[SIP.state];
   b.innerHTML='<span class="sip-ic">'+icon('phone')+'<i class="sip-dot '+st[0]+'"></i></span><span class="lbl">'+esc(st[1])+'</span>';
@@ -1314,10 +1321,9 @@ function drawSip(){ const ext=myExt(), c=sipCfg(), dom=((S.config&&S.config.pbx)
   modal('Мой телефон',
     (ext?'<p style="margin:0">Внутренний номер onlinePBX: <b class="num">'+esc(ext)+'</b>'+(dom?' · '+esc(dom):'')+'</p>'
       :'<p class="notice warn" style="margin:0">Вам не назначен внутренний номер. Администратор вписывает его в «Настройки → Пользователи».</p>')+
-    '<div class="f"><label for="sip-pass">Пароль номера (SIP)</label><input class="inp" id="sip-pass" type="password" autocomplete="new-password" placeholder="'+(c.pass?'Сохранён в этом браузере':'Пароль из панели onlinePBX')+'"'+(ext?'':' disabled')+'></div>'+
-    '<p class="set-hint" style="margin:0">Пароль есть в панели onlinePBX: «Настройка АТС» → пользователь '+esc(ext||'…')+' → поле «Пароль» (значок глаза показывает его). Пароль хранится только в этом браузере. Говорить можно через наушники или микрофон компьютера, программу устанавливать не нужно.</p>'+
+    '<p class="set-hint" style="margin:0">Звонки идут прямо через браузер: говорите через наушники или микрофон компьютера, программу устанавливать не нужно. Данные для подключения «Брокс» получает из onlinePBX сам. Телефон работает, пока открыта вкладка «Брокс».</p>'+
     '<div class="permx" style="padding:10px 0 0;border-top:1px solid var(--line)"><div>'+stTxt+'</div>'+(SIP.state==='on'?'<span class="set-hint" style="margin:0">Проверка звука: «Эхо-тест» позвонит на 9196, и вы услышите свой голос.</span>':'')+'</div>',
-    (SIP.state==='on'||SIP.state==='connecting'?'<button class="btn" data-a="sip-off">Выключить</button>':'')+(SIP.state==='on'?'<button class="btn" data-a="sip-echo">Эхо-тест</button>':'')+'<button class="btn" data-a="close">Закрыть</button>'+(ext?'<button class="btn primary" data-a="sip-on">'+(c.pass?'Подключить':'Сохранить и подключить')+'</button>':'')) }
+    (SIP.state==='on'||SIP.state==='connecting'?'<button class="btn" data-a="sip-off">Выключить</button>':'')+(SIP.state==='on'?'<button class="btn" data-a="sip-echo">Эхо-тест</button>':'')+'<button class="btn" data-a="close">Закрыть</button>'+(ext?'<button class="btn primary" data-a="sip-on">'+(SIP.state==='error'?'Подключить снова':'Подключить')+'</button>':'')) }
 function dealByPhone(ph){ const c=list('contacts').find(x=>normPhone(x.phoneNorm||x.phone)===ph); if(!c) return null;
   return list('deals').filter(x=>x.contact===c.id&&isOpen(x)).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))[0]||null }
 const BYE_TEXT={USER_BUSY:'Номер занят.',CALL_REJECTED:'Звонок отклонён.',NO_ANSWER:'Абонент не ответил.',NO_USER_RESPONSE:'Абонент не ответил.',UNALLOCATED_NUMBER:'Такого номера нет.',INVALID_NUMBER_FORMAT:'Ошибка в номере.',SUBSCRIBER_ABSENT:'Абонент не в сети.',USER_NOT_REGISTERED:'Абонент не в сети.',NORMAL_TEMPORARY_FAILURE:'Временная ошибка связи.',OUTGOING_CALL_BARRED:'Исходящие звонки запрещены в настройках АТС.'};
@@ -1952,8 +1958,7 @@ const A={
     const tp=document.querySelector('#cp-wa .tpls'); if(tp){ tp.classList.add('flash'); setTimeout(()=>tp.classList.remove('flash'),1600); const b=tp.querySelector('button'); if(b) b.focus() } },
   'call-bar-close':()=>endCall(),
   'sip-open':()=>openOverlay({kind:'sip'}),
-  'sip-on':()=>{ const p=$('#sip-pass').value, c=sipCfg(); if(!p&&!c.pass){ toast('Вставьте пароль номера'); $('#sip-pass').focus(); return }
-    sipSave({pass:p||c.pass,on:true}); SIP.tried=true;
+  'sip-on':()=>{ sipSave({on:true}); SIP.tried=true;
     if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia) navigator.mediaDevices.getUserMedia({audio:true}).then(st=>st.getTracks().forEach(t=>t.stop())).catch(()=>toast('Разрешите доступ к микрофону, иначе собеседник вас не услышит'));
     sipStart() },
   'sip-off':()=>{ const c=sipCfg(); c.on=false; sipSave(c); sipStop() },
