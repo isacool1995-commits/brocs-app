@@ -83,12 +83,13 @@ module.exports = async (req, res) => {
   let ev;
   try { ev = JSON.parse(raw.toString('utf8')); } catch (e) { return res.status(400).json({ error: 'Неверный JSON.' }); }
   if (ev.event === 'test') {
-    await putDoc('config', 'messaging_last', { event: 'test', at: new Date().toISOString() }).catch(() => {});
+    await putDoc('config', 'messaging_last_pb', { event: 'test', at: new Date().toISOString() }).catch(() => {});
     return res.status(200).json({ ok: true });
   }
   const numbers = await ourNumbers();
-  const paused = !!((await getDoc('config', 'messaging')) || {}).paused;
-  await putDoc('config', 'messaging_last', { event: ev.event, at: new Date().toISOString(), instance: ev.instance ? ev.instance.phone : '', ours: !ev.instance || isOur(numbers, ev.instance.phone), paused }).catch(() => {});
+  const cfg = (await getDoc('config', 'messaging')) || {};
+  const paused = !cfg.pbOn || !!cfg.pbPaused; // ProfitBot выключен или на паузе — сообщения остаются только в amoCRM
+  await putDoc('config', 'messaging_last_pb', { event: ev.event, at: new Date().toISOString(), instance: ev.instance ? ev.instance.phone : '', ours: !ev.instance || isOur(numbers, ev.instance.phone), paused }).catch(() => {});
   if (ev.instance && !isOur(numbers, ev.instance.phone)) return res.status(200).json({ ok: true, skipped: 'чужой номер' });
   // Приём на паузе: сообщения остаются только в amoCRM, статусы отправленных из «Брокс» сообщений обновляются.
   if (paused && ev.event !== 'message.status') return res.status(200).json({ ok: true, skipped: 'приём на паузе' });

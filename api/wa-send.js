@@ -13,7 +13,9 @@ module.exports = async (req, res) => {
   const user = await caller(req);
   if (!user) return res.status(401).json({ error: 'Сессия истекла. Войдите заново.' });
   const b = body(req);
-  const text = String(b.text || '').trim();
+  // Файл шаблона: ProfitBot принимает только текст, поэтому файл уходит ссылкой в конце сообщения.
+  const fileUrl = b.file && /^https:\/\/jlundeidupshqltjjrva\.supabase\.co\/storage\/v1\/object\/public\/templates\//.test(String(b.file.url || '')) ? String(b.file.url) : '';
+  const text = (String(b.text || '').trim() + (fileUrl ? '\n' + fileUrl : '')).trim();
   if (!text) return res.status(400).json({ error: 'Напишите сообщение.' });
   if (text.length > 4000) return res.status(400).json({ error: 'Сообщение длиннее 4000 символов.' });
   const channel = CHANNELS[b.channel] ? b.channel : 'whatsapp';
