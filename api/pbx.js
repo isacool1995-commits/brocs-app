@@ -117,13 +117,14 @@ async function sync(force) {
   const exts = await membersByExt();
   const cfg = (await getDoc('config', 'pbx')) || {};
   const opt = { owner: cfg.owner || '', missedTask: cfg.missedTask !== false };
-  let added = 0, stamp = Number(st.stamp) || 0;
+  let added = 0, stamp = Number(st.stamp) || 0; const seen = [];
   for (const c of calls) {
-    if (await saveCall(c, exts, opt)) added++;
+    const ok = await saveCall(c, exts, opt); if (ok) added++;
+    seen.push({ type: c.accountcode || '', from: String(c.caller_id_number || ''), to: String(c.destination_number || ''), talk: c.user_talk_time || 0, saved: ok });
     stamp = Math.max(stamp, Number(c.start_stamp) || 0);
   }
   await putDoc('config', 'pbx_sync', { ranAt: nowS, stamp, ok: true, added, at: new Date().toISOString() });
-  return { added, seen: calls.length };
+  return { added, seen: calls.length, calls: seen.slice(-10) };
 }
 
 // Сделку читаем от имени сотрудника: если права не позволяют её видеть, звонить по ней нельзя.
@@ -172,7 +173,7 @@ module.exports = async (req, res) => {
 
     if (a === 'sync') {
       if (!KEY) return res.json({ ok: false, off: true });
-      return res.json(Object.assign({ ok: true }, await sync(false)));
+      const r = await sync(false); return res.json({ ok: true, added: r.added || 0, seen: r.seen || 0, skipped: !!r.skipped });
     }
 
     const user = await caller(req);
