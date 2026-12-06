@@ -908,8 +908,8 @@ function subscribe(){
   live=sb.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{
     dataChanged();
     if(p.eventType==='DELETE'){ const o=p.old||{}; if(S[o.col]) delete S[o.col][o.id] }
-    else { const n=p.new||{}; const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
-      const imported=n.data&&(n.data.amoId||(n.data.call&&n.data.call.amo));
+    else { const n=p.new||{}; if(n.col==='chat'&&n.data&&n.data.source==='amo'&&!(S.overlay&&S.overlay.id===n.data.deal)) return; const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
+      const imported=n.data&&(n.data.amoId||n.data.source==='amo'||(n.data.call&&n.data.call.amo));
       if(!imported&&(fresh||n.col==='deals'||n.col==='config'&&(n.id==='pbx_ring'||n.id==='pbx_end'))) try{ ntfLive(n) }catch(e){}
       if(imported) return }
     renderSoon(); saveCacheSoon() }).subscribe();
@@ -1569,10 +1569,10 @@ function vSetAmo(){ const A=S.amo||{}, sc=(S.config&&S.config.amo_scan)||null, m
     (pr.last?'<span class="set-hint" style="margin:0">Последняя пачка: сделок '+pr.last.leads+', контактов '+(pr.last.contacts||0)+', компаний '+(pr.last.companies||0)+', примечаний и звонков '+(pr.last.notes||0)+', задач '+(pr.last.tasks||0)+' · '+esc(fmtDate(pr.at,true))+'</span>':'')+
     '<span class="set-hint" style="margin:0">Переносятся воронки и этапы, поля, контакты, компании, примечания, звонки со ссылками на записи и задачи. Повторный перенос обновляет записи, а не дублирует.</span></div></section>';
   const pp=(S.config&&S.config.amo_pins)||{}, total=((S.config&&S.config.amo_scan)||{}).counts||{}, going=pp.run&&!pp.stop&&!pp.done&&pp.at&&Date.now()-new Date(pp.at)<180000;
-  h+='<section class="panel"><header><h2>Шаг 3. Закреплённые примечания</h2></header><div class="permx" style="border-top:0">'+
+  h+='<section class="panel"><header><h2>Шаг 3. Закреплённое и переписка WhatsApp</h2></header><div class="permx" style="border-top:0">'+
     '<div class="crow">'+(going?'<button type="button" class="btn sm danger" data-a="amo-pins-stop">Остановить</button>':'<button type="button" class="btn sm primary" data-a="amo-pins">'+(pp.scanned&&!pp.done?'Продолжить':pp.done?'Перенести заново':'Перенести закреплённое')+'</button>')+(S.pinErr?'<span style="color:var(--bad)">'+esc(S.pinErr)+'</span>':'')+'</div>'+
-    (pp.scanned?'<div class="amo-prog"><b>'+(pp.done?'Готово. ':going?'Идёт перенос. ':pp.stop?'Остановлено. ':'')+'Проверено сделок: '+pp.scanned+(total.leads?' из ~'+total.leads:'')+' · с закреплённым: '+pp.deals+' · закреплённых записей: '+pp.notes+'</b>'+(pp.err?'<span style="color:var(--bad)">Ошибка: '+esc(pp.err)+'</span>':'')+(going?'<span class="set-hint" style="margin:0">Перенос идёт на сервере, вкладку можно закрыть. Сначала новые сделки, потом старые.</span>':'')+'</div>':'')+
-    '<span class="set-hint" style="margin:0">Закреплённые в amoCRM примечания появятся вверху сделки в блоке «📌 Закреплено». amoCRM только читается.</span></div></section>';
+    (pp.scanned?'<div class="amo-prog"><b>'+(pp.done?'Готово. ':going?'Идёт перенос. ':pp.stop?'Остановлено. ':'')+'Проверено сделок: '+pp.scanned+(total.leads?' из ~'+total.leads:'')+' · с закреплённым: '+pp.deals+' · закреплённых записей: '+pp.notes+' · сообщений перенесено: '+(pp.msgs||0)+'</b>'+(pp.err?'<span style="color:var(--bad)">Ошибка: '+esc(pp.err)+'</span>':'')+(going?'<span class="set-hint" style="margin:0">Перенос идёт на сервере, вкладку можно закрыть. Сначала новые сделки, потом старые.</span>':'')+'</div>':'')+
+    '<span class="set-hint" style="margin:0">Закреплённые в amoCRM примечания появятся вверху сделки в блоке «📌 Закреплено», а вся старая переписка WhatsApp — в ленте сделки и в окне WhatsApp. Сообщения, которые уже есть в «Брокс», не дублируются. amoCRM только читается.</span></div></section>';
   return h }
 // Телефония onlinePBX: домен АТС задаёт администратор, API-ключ лежит в Vercel (ONLINEPBX_API_KEY).
 const PBX_HOOK='https://jlundeidupshqltjjrva.supabase.co/functions/v1/wa-relay?t=pbx';
@@ -2001,7 +2001,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
     else if(it.kind==='chat'){ const c=it.c, chl={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'}[c.channel]||c.channel;
       const st={queued:'⏳ в очереди',sent:'✓ отправлено',delivered:'✓✓ доставлено',read:'✓✓ прочитано',failed:'⚠ не доставлено'}[c.status]||'';
       const media=c.media_url?'<div><a href="'+esc(c.media_url)+'" target="_blank" rel="noopener">📎 '+esc(c.file_name||({image:'Фото',video:'Видео',voice:'Голосовое',document:'Файл'}[c.type]||'Файл'))+'</a></div>':'';
-      const who=c.dir==='in'?'':(c.source==='crm'?memberName(c.by):c.source==='phone'?'с телефона':c.source==='amo'?'из amoCRM':'менеджер');
+      const who=c.dir==='in'?'':(c.source==='amo'&&c.amoBy?c.amoBy:c.source==='crm'?memberName(c.by):c.source==='phone'?'с телефона':c.source==='amo'?'из amoCRM':'менеджер');
       const ini=String(c.dir==='in'?(c.name||clientName(d)):(who||'М')).trim().charAt(0).toUpperCase()||'•';
       h+='<div class="msgrow '+(c.dir==='in'?'in':'out')+'">'+(c.dir==='in'?'<span class="av sm" style="background:#128C7E">'+esc(ini)+'</span>':avatar(c.by,'sm'))+'<div class="msg '+(c.dir==='in'?'in':'out')+' chatmsg ch-'+esc(c.channel)+'">'+'<div class="mh">'+(c.channel==='whatsapp'?'<i class="wa-ic" aria-hidden="true"></i>':'')+esc(c.dir==='in'?(c.name||clientName(d)):(who||'Менеджер'))+'</div>'+(c.text?'<div class="x">'+esc(c.text)+'</div>':'')+media+'<div class="mt">'+esc([tm(c.at),chl,c.dir==='out'?st:''].filter(Boolean).join(' · '))+(c.status==='failed'&&c.error?' — '+esc(c.error):'')+'</div></div></div>' }
     else if(it.kind==='mail'){ const m=it.m; h+='<div class="msg '+(m.folder==='out'?'out':'in')+' mailmsg" data-a="mail-goto" data-id="'+esc(m.id)+'"><div class="mh">✉ '+esc(m.subject||'(без темы)')+'</div><div class="x">'+esc(String(m.text||'').slice(0,400))+(String(m.text||'').length>400?'…':'')+'</div><div class="mt">'+esc(fmtTime(m.date))+' · почта · '+esc(m.folder==='out'?'отправлено':'от '+(m.from.name||m.from.email))+'</div></div>' }

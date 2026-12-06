@@ -548,3 +548,16 @@ drop policy if exists templates_admin_delete on storage.objects;
 create policy templates_admin_insert on storage.objects for insert to authenticated with check (bucket_id = 'templates' and public.is_admin());
 create policy templates_admin_update on storage.objects for update to authenticated using (bucket_id = 'templates' and public.is_admin());
 create policy templates_admin_delete on storage.objects for delete to authenticated using (bucket_id = 'templates' and public.is_admin());
+
+-- Переписка, перенесённая из amoCRM (source = 'amo'), не рассылается браузерам как «изменения»:
+-- её тысячи, она нужна только в открытой сделке, а туда её приносит deal_bundle.
+create or replace function public.docs_changed(p_col text, p_since timestamptz)
+returns table(id text, data jsonb, last_id text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  return query select d.id, public.docs_lite(p_col, case when p_col in ('deals','contacts') then 'lite' else '' end, d.data), null::text
+    from public.docs d where d.col = p_col and d.updated_at > p_since and public.docs_can_view(p_col, d.data)
+      and not (p_col = 'chat' and d.data->>'source' = 'amo')
+    order by d.updated_at limit 900;
+  return query select null::text, null::jsonb, to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
+end $$;

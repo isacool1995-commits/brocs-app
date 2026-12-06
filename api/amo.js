@@ -246,21 +246,68 @@ async function savePins(id, pins) {
 }
 
 // Одна пачка: сделки amoCRM от новых к старым, начиная ниже номера after. Возвращает итоги пачки.
+// Вся лента сделки: закреплённое всегда в первой странице, сообщения — по страницам (ссылка next).
+async function timelineAll(amoId) {
+  let url = 'https://' + DOMAIN + '/ajax/v3/leads/' + amoId + '/events_timeline', out = [];
+  for (let page = 0; page < 8 && url; page++) {
+    let r = null;
+    for (let t = 0; t < 4 && !r; t++) {
+      try { const x = await fetch(url, { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Requested-With': 'XMLHttpRequest' }, signal: AbortSignal.timeout(20000) });
+        if (x.status === 429) { await new Promise(ok => setTimeout(ok, 1500 * (t + 1))); continue; }
+        if (x.status === 404 || x.status === 204) return out;
+        if (!x.ok) throw new Error('amoCRM ответил ' + x.status + ' на сделку ' + amoId);
+        r = await x.json().catch(() => ({})); }
+      catch (e) { if (/amoCRM ответил/.test(e.message)) throw e; await new Promise(ok => setTimeout(ok, 1500 * (t + 1))); }
+    }
+    if (!r) throw new Error('amoCRM не отдал ленту сделки ' + amoId);
+    out = out.concat((r._embedded && r._embedded.items) || []);
+    const next = r._links && r._links.next && r._links.next.href;
+    url = next ? (/^https?:/.test(next) ? next : 'https://' + DOMAIN + next) : '';
+  }
+  return out;
+}
+// Сообщения мессенджеров: 89 — от клиента, 90 — клиенту. Канал определяем по источнику (Wazzup, ProfitBot…).
+const chanOf = o => /telegram|tg/i.test(o || '') ? 'telegram' : /instagram|insta/i.test(o || '') ? 'instagram' : /max/i.test(o || '') && !/wazzup|whats/i.test(o || '') ? 'max' : 'whatsapp';
+async function saveChats(id, items) {
+  const deal = await getDoc('deals', id); if (!deal) return 0;
+  // Сообщения, что уже пришли в «Брокс» через Wazzup/ProfitBot, не дублируем (тот же текст ±3 минуты).
+  const ex = await sb('/rest/v1/docs?col=eq.chat&data->>deal=eq.' + encodeURIComponent(id) + '&select=id,data->>at,data->>dir,data->>text&limit=2000');
+  const have = (Array.isArray(ex.body) ? ex.body : []), haveIds = new Set(have.map(x => x.id));
+  const dup = (dir, text, at) => have.some(h => h.dir === dir && (h.text || '').trim() === (text || '').trim() && Math.abs(new Date(h.at) - new Date(at)) < 180000);
+  const rows = []; let last = deal.lastMsgAt || '';
+  for (const x of items) {
+    const d = x.data || {}, m = d.message || {}, dirn = x.type === 89 ? 'in' : 'out', at = iso(x.date_create), cid = 'c_amo_' + String(x.id).replace(/[^A-Za-z0-9_-]/g, '');
+    const origin = dirn === 'in' ? (d.author && d.author.origin) : (d.recipient && d.recipient.origin), text = String(m.text || d.text || '').slice(0, 8000);
+    if (haveIds.has(cid) || dup(dirn, text, at)) continue;
+    const kind = m.type && m.type !== 'text' ? ({ picture: 'image', image: 'image', video: 'video', voice: 'voice', audio: 'voice', file: 'document' }[m.type] || 'document') : 'text';
+    rows.push({ col: 'chat', id: cid, data: { deal: id, contact: deal.contact || '', owner: deal.owner || '', channel: chanOf(origin), dir: dirn, text, type: kind,
+      media_url: m.media || '', file_name: m.media_file_name || '', from: '', name: dirn === 'in' ? ((d.author && (d.author.full_name || d.author.name)) || '') : '',
+      amoBy: dirn === 'out' ? (x.author_name || (d.author && d.author.name) || '') : '', source: 'amo', status: dirn === 'out' ? (d.delivery_status ? String(d.delivery_status) : 'sent') : '', at } });
+    if (at > last) last = at;
+  }
+  if (!rows.length) return 0;
+  await bulk(rows);
+  if (last && last !== deal.lastMsgAt) await putDoc('deals', id, Object.assign({}, await getDoc('deals', id), { lastMsgAt: last }));
+  return rows.length;
+}
 async function pinsBatch(after, budgetMs) {
   const started = Date.now();
   const q = await sb('/rest/v1/docs?col=eq.deals&id=like.a*&select=id&order=data->amoId.desc&limit=400' + (after ? '&data->amoId=lt.' + after : ''));
   if (!q.ok || !Array.isArray(q.body)) throw new Error('База не отдала список сделок: ' + q.status);
   const ids = q.body.map(r => r.id).filter(id => /^a\d+$/.test(id));
-  let last = after, scanned = 0, found = 0, notes = 0;
-  for (let i = 0; i < ids.length; i += 10) {
+  let last = after, scanned = 0, found = 0, notes = 0, msgs = 0;
+  for (let i = 0; i < ids.length; i += 8) {
     if (Date.now() - started > budgetMs) break;
-    const part = ids.slice(i, i + 10); // при превышении лимита amoCRM (429) запрос повторяется с паузой
-    const got = await Promise.all(part.map(id => timelinePins(id.slice(1)).then(p => [id, p])));
-    const saved = await Promise.all(got.filter(([, p]) => p.length).map(([id, p]) => savePins(id, p)));
-    found += saved.length; notes += saved.reduce((a, b) => a + b, 0);
+    const part = ids.slice(i, i + 8); // при превышении лимита amoCRM (429) запрос повторяется с паузой
+    const got = await Promise.all(part.map(id => timelineAll(id.slice(1)).then(items => [id, items])));
+    const res = await Promise.all(got.map(async ([id, items]) => {
+      const pins = items.filter(x => x && x.pinned), chats = items.filter(x => x && (x.type === 89 || x.type === 90));
+      return [pins.length ? await savePins(id, pins) : -1, chats.length ? await saveChats(id, chats) : 0];
+    }));
+    res.forEach(([p, c]) => { if (p >= 0) { found++; notes += p; } msgs += c; });
     scanned += part.length; last = Number(part[part.length - 1].slice(1));
   }
-  return { after: last, scanned, found, notes, done: ids.length < 400 && scanned === ids.length };
+  return { after: last, scanned, found, notes, msgs, done: ids.length < 400 && scanned === ids.length };
 }
 // Подпись вызова цепочки: знает только сервер (выводится из секретного ключа Supabase).
 const chainSig = () => require('crypto').createHmac('sha256', SRV).update('amo-pins-chain').digest('hex');
@@ -281,7 +328,7 @@ async function pinsChain(req, res) {
     return res.json({ ok: false, error: e.message }); }
   const cur = (await getDoc('config', 'amo_pins')) || {};
   if (cur.run !== p.run) return res.json({ ok: true, replaced: true });
-  const n = Object.assign({}, cur, { lockAt: '', after: r.after, scanned: (cur.scanned || 0) + r.scanned, deals: (cur.deals || 0) + r.found, notes: (cur.notes || 0) + r.notes, at: new Date().toISOString(), fails: 0, err: '' });
+  const n = Object.assign({}, cur, { lockAt: '', after: r.after, scanned: (cur.scanned || 0) + r.scanned, deals: (cur.deals || 0) + r.found, notes: (cur.notes || 0) + r.notes, msgs: (cur.msgs || 0) + r.msgs, at: new Date().toISOString(), fails: 0, err: '' });
   if (r.done) n.done = true;
   await putDoc('config', 'amo_pins', n);
   if (!n.done && !n.stop) await nextLink(req, p.run);
@@ -361,21 +408,11 @@ module.exports = async (req, res) => {
       }
       return res.json({ ok: true, list, noFile, fileErr, drive: !!drive });
     }
-    if (a === 'chat-probe') {
-      // Разведка: как в ленте сделки amoCRM выглядят сообщения WhatsApp (типы записей и поля, без текста).
-      const id = Number(req.query.id), r = await fetch('https://' + DOMAIN + '/ajax/v3/leads/' + id + '/events_timeline' + (req.query.q || ''), { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Requested-With': 'XMLHttpRequest' } });
-      const j = await r.json().catch(() => ({})), items = (j._embedded && j._embedded.items) || [];
-      const types = {}; items.forEach(x => { const k = x.type + '/' + (x.object_type && x.object_type.code) + '/' + (x.note_type || ''); types[k] = (types[k] || 0) + 1; });
-      const shape = o => o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v && typeof v === 'object' ? (Array.isArray(v) ? 'arr' + v.length : shape(v)) : typeof v])) : typeof o;
-      const samples = {}; items.forEach(x => { const k = x.type + '/' + (x.object_type && x.object_type.code); if (!samples[k]) samples[k] = shape(x); });
-      const ex = items.filter(x => x.type === 89 || x.type === 90).slice(0, 6).map(x => { const d = x.data || {}; return { type: x.type, at: x.date_create, authorOrigin: d.author && d.author.origin, authorBot: d.author && d.author.bot, authorUserRef: !!(d.author && d.author.user_ref), recipOrigin: d.recipient && d.recipient.origin, msgType: d.message && d.message.type, textLen: d.message && (d.message.text || '').length, media: !!(d.message && d.message.media), ext: x.external_author_name ? 'yes' : '', dataKeys: Object.keys(d), attrs: d.message_attributes, created_by: x.created_by, origin: d.origin, source: d.source, talk: d.talk_id, cat: d.dialog && d.dialog.category }; });
-      return res.json({ status: r.status, n: items.length, types, samples, ex, links: Object.keys(j._links || {}), emb: Object.keys(j._embedded || {}), chats: shape((j._embedded || {}).chats) });
-    }
     if (a === 'pins-start') {
       // Запуск или продолжение переноса закреплённого (fresh=1 — заново с самых новых сделок).
       await ensureFilesBucket();
       const old = (await getDoc('config', 'amo_pins')) || {}, fresh = req.query.fresh === '1' || old.done;
-      const p = fresh ? { after: 0, scanned: 0, deals: 0, notes: 0 } : Object.assign({}, old, { after: Number(old.after) || 0 });
+      const p = fresh ? { after: 0, scanned: 0, deals: 0, notes: 0, msgs: 0 } : Object.assign({}, old, { after: Number(old.after) || 0 });
       Object.assign(p, { run: require('crypto').randomBytes(8).toString('hex'), stop: false, done: false, err: '', fails: 0, startedAt: new Date().toISOString() });
       await putDoc('config', 'amo_pins', p);
       await nextLink(req, p.run);
