@@ -160,14 +160,22 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .call-btn{white-space:nowrap}
 .cf-more{grid-column:1/-1}
 .more-note{color:var(--muted);font-size:12.5px;padding:8px 12px;margin:0}
-.tpl-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;max-height:220px;overflow:auto}
-.tpl-item{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:8px 10px;cursor:pointer;font:inherit;color:var(--fg)}
-.tpl-item:hover{border-color:var(--accent);background:var(--surface-2)}
-.tpl-item span{color:var(--muted);font-size:12.5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.tpl-item em{font-style:normal;font-size:12.5px;color:var(--accent);font-weight:700}
+.tpl-list{display:flex;flex-direction:column;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+.tpl-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:var(--surface);padding:8px 12px;cursor:pointer;font:inherit;color:var(--fg)}
+.tpl-item:last-child{border-bottom:0}
+.tpl-item:hover{background:var(--accent-soft)}
+.tpl-item b{flex:0 0 auto;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tpl-item span{flex:1;min-width:0;color:var(--muted);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tpl-item em{flex:0 0 auto;font-style:normal;font-size:12.5px;color:var(--accent);font-weight:700;max-width:30%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #waFile:empty{display:none}
-.wa-btn{background:#25D366;border-color:#25D366;color:#fff;font-weight:800;white-space:nowrap}
-.wa-btn:hover{background:#1ebe5a}
+.btn.wa-btn{background:#25D366;border-color:#25D366;color:#fff;font-weight:800;white-space:nowrap}
+.btn.wa-btn:hover{background:#1ebe5a;border-color:#1ebe5a}
+.wa-ic{display:inline-block;width:14px;height:14px;border-radius:50%;background:#25D366 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'%3E%3Cpath d='M12 4a8 8 0 0 0-6.9 12l-1 3.9 4-1A8 8 0 1 0 12 4Zm4.3 11.2c-.2.5-1 1-1.5 1-.4.1-.9.1-1.5-.1-3-1.1-4.6-4.1-4.8-4.3-.1-.2-.9-1.2-.9-2.3s.6-1.6.8-1.8c.2-.2.4-.3.6-.3h.4c.1 0 .3 0 .5.4l.7 1.6c.1.1.1.3 0 .4l-.3.5-.3.4c-.1.1-.2.3 0 .5.1.2.6 1 1.3 1.6.9.8 1.6 1 1.8 1.1.2.1.4.1.5-.1l.7-.9c.2-.2.3-.2.5-.1l1.6.8c.2.1.4.2.4.3.1.1.1.6-.1 1.1Z'/%3E%3C/svg%3E") center/100% no-repeat;vertical-align:-2px}
+.wabar{display:flex;align-items:center;gap:10px;padding:8px 16px;background:#075E54;color:#fff}
+.wabar b{font-size:14.5px}
+.wabar span{opacity:.85;font-size:13px}
+.wabar .btn{margin-left:auto}
+.feedwrap.wa-mode{background:#EFEAE2}
 .wz-frame{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.35);display:grid;place-items:center;padding:16px}
 .wz-box{width:min(960px,100%);height:min(760px,100%);background:var(--surface);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)}
 .wz-box header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line)}
@@ -308,11 +316,16 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .col-add{margin:0 10px 8px;height:30px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-weight:600;font-size:12.5px;text-align:left;padding:0 6px;cursor:pointer}
 .col-add:hover{background:var(--surface);color:var(--accent)}
 .col-b{overflow-y:auto;padding:0 10px 10px;display:flex;flex-direction:column;gap:8px}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:10px 11px;display:flex;flex-direction:column;gap:6px;cursor:grab;box-shadow:var(--shadow)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:3px;cursor:grab;box-shadow:var(--shadow);min-width:0}
 .card:hover{border-color:var(--muted)}
 .card.drag{opacity:.45}
-.card .ct{display:flex;align-items:baseline;gap:8px}
-.card .t{font-weight:700;overflow-wrap:anywhere;color:var(--accent)}
+.card .ct{display:flex;align-items:baseline;gap:8px;min-width:0}
+.card .t{font-weight:700;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.card .cl{font-size:12.5px;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.card .bt{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;white-space:nowrap}
+.card .bt .tag{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;max-width:110px}
+.card .dot{margin-left:auto;flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:var(--muted)}
+.card .dot.warn{background:#F0A020}.card .dot.bad{background:#E5484D}.card .dot.ok{background:#2EAD67}
 .card .ct time{margin-left:auto;font-size:11.5px;color:var(--muted);white-space:nowrap}
 .card .b{font-weight:800}
 .card .m{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -430,11 +443,18 @@ td.r,th.r{text-align:right}
 .feed{display:flex;flex-direction:column;gap:10px}
 .day{align-self:center;font-size:12px;font-weight:800;color:var(--muted);background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:2px 11px}
 .ev{align-self:center;font-size:12.5px;color:var(--muted);text-align:center;max-width:90%}
-.msg{max-width:min(540px,84%);padding:8px 11px;border-radius:12px;box-shadow:var(--shadow)}
-.msg.out{align-self:flex-end;background:var(--out);border-bottom-right-radius:4px}
-.msg.in{align-self:flex-start;background:var(--in);border-bottom-left-radius:4px}
-.msg .mh{font-size:12px;font-weight:800;color:var(--accent)}
-.msg .mt{font-size:11px;color:var(--muted);text-align:right;margin-top:3px}
+.msg{max-width:min(540px,80%);padding:7px 11px 6px;border-radius:12px;box-shadow:0 1px 1.5px rgba(0,0,0,.13);position:relative}
+.msg.out{align-self:flex-end;background:var(--out);border-top-right-radius:3px}
+.msg.in{align-self:flex-start;background:var(--in);border-top-left-radius:3px}
+.msg .mh{font-size:12.5px;font-weight:800;color:#128C7E;margin-bottom:2px;display:flex;align-items:center;gap:6px}
+.msg .mt{font-size:11px;color:var(--muted);text-align:right;margin-top:3px;display:flex;justify-content:flex-end;align-items:center;gap:5px}
+.msgrow{display:flex;align-items:flex-start;gap:8px;max-width:100%}
+.msgrow.in{align-self:flex-start}
+.msgrow.out{align-self:flex-end;flex-direction:row-reverse}
+.msgrow .msg{max-width:min(520px,calc(100vw - 120px))}
+.msgrow .av{flex:0 0 auto;margin-top:2px}
+.fi.note{border-left:3px solid #E0B63B}
+.fi.note .fh b{color:#9A7400}
 .x{white-space:pre-wrap;overflow-wrap:anywhere}
 .fi{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px;display:flex;align-items:center;gap:10px;max-width:640px;width:100%;align-self:center}
 .fi.note{background:var(--notebg);border-color:transparent;align-items:flex-start}
@@ -1295,14 +1315,20 @@ function pipeSwitch(pid){ const cur=pipeOf(pid);
     (isBoss()?'<hr><button type="button" data-a="pipe-add">+ Новая воронка</button><button type="button" data-a="nav" data-v="setup">⚙ Настроить воронки</button>':'')+'</div></details>' }
 function pipeTabs(pid,counts){ return '<div class="pipes" role="tablist" aria-label="Воронки">'+pipelines().filter(p=>pipeOk(p.id)).map(p=>'<button role="tab" class="btn sm'+(p.id===pid?' primary':'')+'" aria-selected="'+(p.id===pid)+'" data-a="pipe-pick" data-v="'+esc(p.id)+'">'+esc(p.name)+(counts?' <span class="num" style="opacity:.7">'+vis('deals').filter(d=>dealPipe(d)===p.id&&isOpen(d)).length+'</span>':'')+'</button>').join('')+(isBoss()?'<button class="btn sm ghost" data-a="pipe-add">+ Воронка</button>':'')+'</div>' }
 // Что показывать на карточке в воронке — настраивает руководитель для всей команды.
-const CARD_PARTS=[['date','Дата создания'],['budget','Бюджет'],['client','Клиент и контакт'],['phone','Телефон контакта'],['msg','Последнее сообщение'],['task','Ближайшая задача'],['pay','Кто платит'],['tags','Теги'],['owner','Ответственный']];
-const cardHide=()=>(((S.config&&S.config.cardview)||{}).hide)||[];
+const CARD_PARTS=[['date','Дата создания'],['budget','Бюджет'],['client','Клиент и контакт'],['phone','Телефон контакта'],['msg','Последнее сообщение'],['task','Ближайшая задача (точка)'],['pay','Кто платит'],['tags','Теги']];
+const cardHide=()=>(((S.config&&S.config.cardview)||{}).hide)||['phone','msg','owner'];
 function drawCardView(){ const h=cardHide();
   modal('Внешний вид карточки','<p class="set-hint" style="margin:0 0 8px">Отметьте, что видно на карточках сделок в воронке. Настройка общая для всей команды.</p><div class="df-chips" style="flex-direction:column;align-items:flex-start">'+CARD_PARTS.map(([k,l])=>'<label class="chk-l"><input type="checkbox" name="cv" value="'+k+'"'+(h.includes(k)?'':' checked')+'> '+l+'</label>').join('')+'</div>',
     '<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="cv-save">Сохранить</button>') }
 function card(d){ const c=S.contacts[d.contact], co=S.companies[d.company], nt=nextTask(d.id), hd=cardHide(), on=k=>!hd.includes(k);
-  let due=''; if(nt){ const b=bucket(nt); due='<span class="pill '+(b==='overdue'?'bad':b==='today'?'warn':'')+'">'+esc(nt.due?fmtDate(nt.due):'Задача')+'</span>' } else due='<span class="pill warn">Нет задач</span>';
-  return '<article class="card'+(S.bulk&&S.bulk.has(d.id)?' sel':'')+'" draggable="'+(!S.bulk&&can('deals','edit',d))+'" data-id="'+esc(d.id)+'" data-a="open-deal" tabindex="0"><div class="ct"><span class="t">'+esc(d.title)+'</span>'+(on('date')?'<time class="num">'+esc(fmtDate(d.createdAt))+'</time>':'')+'</div>'+(on('budget')?'<div class="b num">'+rub(d.budget)+'</div>':'')+(on('client')&&(c||co)?'<div class="m">'+esc([co&&co.name,co&&co.city,c&&c.name].filter(Boolean).join(' · '))+'</div>':'')+(on('phone')&&c&&c.phone?'<div class="m num">'+esc(c.phone)+'</div>':'')+(on('msg')&&d.lastMsgAt?'<div class="m">💬 '+esc(fmtDate(d.lastMsgAt,true))+'</div>':'')+'<div class="f">'+(d.unread>0?'<span class="pill ok">💬 '+d.unread+'</span>':'')+(on('task')?due:'')+(on('pay')&&co&&co.pay?'<span class="tag">'+esc(co.pay)+'</span>':'')+(on('tags')?(d.tags||[]).slice(0,3).map(t=>tagHtml(t)).join('')+((d.tags||[]).length>3?'<span class="tag-more">+'+(d.tags.length-3)+'</span>':''):'')+(on('owner')?avatar(d.owner,'sm'):'')+'</div></article>' }
+  // Как в amoCRM: имя клиента и дата, название сделки, бюджет и теги — каждое в одну строку; задача — точка справа.
+  const b=nt?bucket(nt):'', dot='<i class="dot '+(nt?(b==='overdue'?'bad':b==='today'?'warn':'ok'):'warn')+'" title="'+esc(nt?('Задача: '+(nt.due?fmtDate(nt.due,true):'без срока')+' — '+(nt.text||'')):'Нет задач')+'"></i>';
+  const who=[c&&c.name,co&&co.name].filter(Boolean).join(' · '), tags=d.tags||[];
+  return '<article class="card'+(S.bulk&&S.bulk.has(d.id)?' sel':'')+'" draggable="'+(!S.bulk&&can('deals','edit',d))+'" data-id="'+esc(d.id)+'" data-a="open-deal" tabindex="0" title="'+esc(d.title)+'">'+
+    '<div class="ct"><span class="cl">'+(on('client')&&who?esc(who):'')+(d.unread>0?' <span class="pill ok">💬 '+d.unread+'</span>':'')+'</span>'+(on('date')?'<time class="num">'+esc(fmtDate(d.createdAt))+'</time>':'')+'</div>'+
+    '<div class="t">'+esc(d.title)+'</div>'+
+    (on('phone')&&c&&c.phone?'<div class="m num">'+esc(c.phone)+'</div>':'')+(on('msg')&&d.lastMsgAt?'<div class="m">💬 '+esc(fmtDate(d.lastMsgAt,true))+'</div>':'')+
+    '<div class="bt">'+(on('budget')?'<span class="num" style="font-size:12.5px;color:var(--muted)">'+rub(d.budget)+'</span>':'')+(on('pay')&&co&&co.pay?'<span class="tag">'+esc(co.pay)+'</span>':'')+(on('tags')?tags.slice(0,2).map(t=>tagHtml(t)).join('')+(tags.length>2?'<span class="tag-more">+'+(tags.length-2)+'</span>':''):'')+(on('task')?dot:'')+(on('owner')?'':'')+'</div></article>' }
 
 function vTasks(){
   let ts=vis('tasks').filter(t=>match(t.text,t.type,S.deals[t.deal]&&S.deals[t.deal].title));
@@ -1828,7 +1854,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
      '<div class="crow"><span class="waTo" id="waTo"></span>'+(waNumbers().length>1?'<select class="inp" id="waFromSel" data-a="wa-from" style="width:auto;height:30px" aria-label="С какого номера WhatsApp">'+waNumbers().map(n=>'<option value="'+esc(n)+'"'+(n===o.waFrom?' selected':'')+'>С номера '+esc(fmtPhone(n))+' · '+waViaName(n)+'</option>').join('')+'</select>':'')+'<select class="inp" id="chatChannel" style="width:auto;height:30px" aria-label="Мессенджер">'+[['whatsapp','WhatsApp'],['telegram','Telegram'],['max','MAX']].map(([k,l])=>'<option value="'+k+'"'+(k===lastChannel(o.id)?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
      (wzOn()?'<button type="button" class="btn sm ghost" data-a="wz-history" title="Вся переписка с клиентом из Wazzup">💬 Вся переписка</button>':'')+
      '<button type="button" class="btn sm ghost" data-a="tpl-open" title="Все шаблоны сообщений">📋 Шаблоны</button><a class="btn sm ghost" id="waSend" data-a="wa-send" href="#" target="_blank" rel="noopener" title="Открыть чат в приложении WhatsApp">Открыть WhatsApp</a><button type="button" class="btn sm wa" data-a="chat-send">Отправить</button></div></div>'+
-    '<div id="cp-tpl" class="cpane" hidden><div class="tpl-list">'+msgTemplates().map(t=>'<button type="button" class="tpl-item" data-a="tpl" data-id="'+esc(t.id)+'"><b>'+esc(t.name)+'</b><span>'+esc(String(t.text||'').slice(0,120))+'</span>'+(t.file?'<em>'+fileIcon(t.file)+' '+esc(t.file.name)+'</em>':'')+'</button>').join('')+'</div>'+(isBoss()?'<span class="set-hint" style="margin:0">Свои шаблоны с файлами добавляются в «Настройки → Шаблоны».</span>':'')+'</div>'+
+    '<div id="cp-tpl" class="cpane" hidden><div class="tpl-list">'+msgTemplates().map(t=>'<button type="button" class="tpl-item" data-a="tpl" data-id="'+esc(t.id)+'" title="'+esc(String(t.text||'').slice(0,300))+'"><b>'+esc(t.name)+'</b><span>'+esc(String(t.text||'').replace(/\s+/g,' ').slice(0,160))+'</span>'+(t.file?'<em>'+fileIcon(t.file)+' '+esc(t.file.name)+'</em>':'')+'</button>').join('')+'</div>'+(isBoss()?'<span class="set-hint" style="margin:0">Свои шаблоны с файлами добавляются в «Настройки → Шаблоны».</span>':'')+'</div>'+
     '<div id="cp-note" class="cpane" hidden><textarea class="inp" id="noteText" rows="2" placeholder="Что обсудили с клиентом? Примечание видит вся команда."></textarea><div class="crow"><span class="waTo"></span><button type="button" class="btn sm primary" data-a="note-add">Добавить примечание</button></div></div>'+
     '<div id="cp-task" class="cpane" hidden><input class="inp" id="qt-text" placeholder="Что сделать: позвонить, отправить КП…"><div class="crow"><select class="inp" id="qt-type" style="width:auto">'+TASK_TYPES.map(x=>'<option>'+x+'</option>').join('')+'</select><input class="inp" id="qt-due" type="datetime-local" style="width:auto" value="'+toLocalInput((()=>{const x=new Date();x.setDate(x.getDate()+1);x.setHours(10,0,0,0);return x.toISOString()})())+'"><select class="inp" id="qt-owner" style="width:auto">'+memberOptions(d.owner||S.me,true)+'</select><button type="button" class="btn sm primary" data-a="qt-add">Поставить задачу</button></div></div>'+
    '</div>';
@@ -1846,14 +1872,14 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
      '<label class="f">Клиент (бренд)<select class="inp" id="d-company" data-a="sel-new" data-t="d-newco">'+coOpts+'</select></label>'+
      '<div id="d-newco" hidden><label class="f">Название бренда<input class="inp" id="d-nco-name"></label></div>'+
      '<label class="f">Контактное лицо<select class="inp" id="d-contact" data-a="sel-new" data-t="d-newc">'+cOpts+'</select></label>'+
-     '<div class="f ph-wrap" id="d-cph"><label for="d-cphone">Телефон контакта</label><div class="crow" style="flex-wrap:nowrap"><input class="inp num" id="d-cphone" type="tel" style="flex:1;min-width:0" value="'+esc((S.contacts[d.contact]||{}).phone||'')+'" placeholder="+7 7__ ___ __ __"'+(o.isNew?'':' data-ph="1" title="Нажмите, чтобы позвонить или написать"')+' autocomplete="off">'+(!o.isNew&&pbxOn()?'<button type="button" class="btn sm call-btn" data-a="pbx-call" title="Позвонить через onlinePBX" aria-label="Позвонить">📞</button>':'')+(!o.isNew&&wzOn()?'<button type="button" class="btn sm wa-btn" data-a="wa-open" title="Открыть чат WhatsApp с клиентом" aria-label="WhatsApp">WhatsApp</button>':'')+'</div><div class="ph-menu" id="phMenu" role="menu" hidden></div></div>'+
+     '<div class="f ph-wrap" id="d-cph"><label for="d-cphone">Телефон контакта</label><div class="crow" style="flex-wrap:nowrap"><input class="inp num" id="d-cphone" type="tel" style="flex:1;min-width:0" value="'+esc((S.contacts[d.contact]||{}).phone||'')+'" placeholder="+7 7__ ___ __ __"'+(o.isNew?'':' data-ph="1" title="Нажмите, чтобы позвонить или написать"')+' autocomplete="off">'+(!o.isNew&&pbxOn()?'<button type="button" class="btn sm call-btn" data-a="pbx-call" title="Позвонить через onlinePBX" aria-label="Позвонить">📞</button>':'')+(!o.isNew&&waNumbers().length?'<button type="button" class="btn sm wa-btn" data-a="wa-open" title="Вся переписка WhatsApp с клиентом" aria-label="WhatsApp"><i class="wa-ic" style="background-color:#fff0" aria-hidden="true"></i>WhatsApp</button>':'')+'</div><div class="ph-menu" id="phMenu" role="menu" hidden></div></div>'+
      '<div id="d-newc" class="grid2" hidden><label class="f">Имя<input class="inp" id="d-nc-name"></label><label class="f">Телефон<input class="inp" id="d-nc-phone" type="tel" placeholder="+7 7__ ___ __ __"></label></div>'+
      fieldsBlock(d)+
      '<button class="btn primary" type="submit">'+(o.isNew?'Создать сделку':'Сохранить')+'</button>'+
     '</form>'+
     '<div id="clientBox"></div>'+
    '</div>'+
-   '<div class="dright"><div id="pinBox"></div><div class="feedwrap" id="feedWrap"><div class="feed" id="feed">'+(o.isNew?emptyBox('Здесь будет переписка','Сначала заполните название и нажмите «Создать сделку».'):'')+'</div></div>'+composer+'</div>'+
+   '<div class="dright"><div id="pinBox"></div><div id="waBar"></div><div class="feedwrap" id="feedWrap"><div class="feed" id="feed">'+(o.isNew?emptyBox('Здесь будет переписка','Сначала заполните название и нажмите «Создать сделку».'):'')+'</div></div>'+composer+'</div>'+
   '</div></aside>';
   if(o.isNew) o.tags=(d.tags||[]).slice();
   renderStageBar(d.stage); renderDealTags(true);
@@ -1909,8 +1935,12 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
   vis('tasks').filter(t=>t.deal===o.id).forEach(t=>items.push({at:t.createdAt||t.due||'',kind:'task',t}));
   const cEmail=String((S.contacts[d.contact]||{}).email||'').toLowerCase();
   vis('mail').filter(m=>m.deal===o.id||(cEmail&&String(mailPeer(m).email||'').toLowerCase()===cEmail)).forEach(m=>items.push({at:m.date||'',kind:'mail',m}));
-  list('chat').filter(c=>c.deal===o.id).forEach(c=>items.push({at:c.at||'',kind:'chat',c}));
+  list('chat').filter(c=>c.deal===o.id||(o.waOnly&&d.contact&&c.contact===d.contact)).forEach(c=>items.push({at:c.at||'',kind:'chat',c}));
   items.sort((a,b)=>a.at.localeCompare(b.at));
+  // Окно WhatsApp: только переписка с клиентом, как в виджете amoCRM
+  if(o.waOnly){ const keep=items.filter(it=>it.kind==='chat'&&it.c.channel==='whatsapp'&&it.c.type!=='call'); items.length=0; keep.forEach(x=>items.push(x)) }
+  const wb=$('#waBar'); if(wb){ const ph=dealPhone(d); wb.innerHTML=o.waOnly?'<div class="wabar"><i class="wa-ic" aria-hidden="true"></i><b>WhatsApp</b><span>'+esc(clientName(d))+(ph?' · '+esc(fmtPhone(ph)):'')+'</span><button type="button" class="btn sm" data-a="wa-close">Вся лента</button></div>':'' }
+  const fw=$('#feedWrap'); if(fw) fw.classList.toggle('wa-mode',!!o.waOnly);
   const wrap=$('#feedWrap'), feed=$('#feed'); if(!feed) return;
   const atBottom=wrap.scrollHeight-wrap.scrollTop-wrap.clientHeight<60;
   let day='', h='';
@@ -1925,14 +1955,15 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
       const st={queued:'⏳ в очереди',sent:'✓ отправлено',delivered:'✓✓ доставлено',read:'✓✓ прочитано',failed:'⚠ не доставлено'}[c.status]||'';
       const media=c.media_url?'<div><a href="'+esc(c.media_url)+'" target="_blank" rel="noopener">📎 '+esc(c.file_name||({image:'Фото',video:'Видео',voice:'Голосовое',document:'Файл'}[c.type]||'Файл'))+'</a></div>':'';
       const who=c.dir==='in'?'':(c.source==='crm'?memberName(c.by):c.source==='phone'?'с телефона':c.source==='amo'?'из amoCRM':'менеджер');
-      h+='<div class="msg '+(c.dir==='in'?'in':'out')+' chatmsg ch-'+esc(c.channel)+'">'+(c.dir==='in'?'<div class="mh">'+esc(c.name||clientName(d))+'</div>':'')+(c.text?'<div class="x">'+esc(c.text)+'</div>':'')+media+'<div class="mt">'+esc([who,tm(c.at),chl,c.dir==='out'?st:''].filter(Boolean).join(' · '))+(c.status==='failed'&&c.error?' — '+esc(c.error):'')+'</div></div>' }
+      const ini=String(c.dir==='in'?(c.name||clientName(d)):(who||'М')).trim().charAt(0).toUpperCase()||'•';
+      h+='<div class="msgrow '+(c.dir==='in'?'in':'out')+'">'+(c.dir==='in'?'<span class="av sm" style="background:#128C7E">'+esc(ini)+'</span>':avatar(c.by,'sm'))+'<div class="msg '+(c.dir==='in'?'in':'out')+' chatmsg ch-'+esc(c.channel)+'">'+'<div class="mh">'+(c.channel==='whatsapp'?'<i class="wa-ic" aria-hidden="true"></i>':'')+esc(c.dir==='in'?(c.name||clientName(d)):(who||'Менеджер'))+'</div>'+(c.text?'<div class="x">'+esc(c.text)+'</div>':'')+media+'<div class="mt">'+esc([tm(c.at),chl,c.dir==='out'?st:''].filter(Boolean).join(' · '))+(c.status==='failed'&&c.error?' — '+esc(c.error):'')+'</div></div></div>' }
     else if(it.kind==='mail'){ const m=it.m; h+='<div class="msg '+(m.folder==='out'?'out':'in')+' mailmsg" data-a="mail-goto" data-id="'+esc(m.id)+'"><div class="mh">✉ '+esc(m.subject||'(без темы)')+'</div><div class="x">'+esc(String(m.text||'').slice(0,400))+(String(m.text||'').length>400?'…':'')+'</div><div class="mt">'+esc(fmtTime(m.date))+' · почта · '+esc(m.folder==='out'?'отправлено':'от '+(m.from.name||m.from.email))+'</div></div>' }
     else if(it.kind==='task'){ const t=it.t, b=bucket(t); h+='<div class="fi task'+(t.done?' done':'')+'" data-a="open-task" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button><div class="grow"><div class="fh">Задача · '+esc(t.type||'Дело')+' · '+esc(memberName(t.owner))+'</div><div class="t">'+esc(t.text)+'</div></div><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span></div>' }
-    else h+='<div class="fi note">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh">'+esc(n.by?memberName(n.by):(n.amoBy||'amoCRM'))+' · '+esc(tm(n.at))+' · примечание</div><div class="x">'+esc(n.text)+'</div></div></div>' });
+    else h+='<div class="fi note">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>📝 Примечание</b> · '+esc(n.by?memberName(n.by):(n.amoBy||'amoCRM'))+' · '+esc(tm(n.at))+'</div><div class="x">'+esc(n.text)+'</div></div></div>' });
   const pb=$('#pinBox'), pins=d.pinned||[];
   if(pb){ const ph=pins.length?'<details class="pins" open><summary>📌 Закреплено · '+pins.length+'</summary>'+pins.map(p=>'<div class="pin">'+(p.file?(p.file.missing?'<div>📎 '+esc(p.file.name)+' <span class="set-hint" style="margin:0">файл не удалось скачать из amoCRM</span></div>':'<button type="button" class="btn sm" data-a="pin-file" data-path="'+esc(p.file.path)+'">📎 '+esc(p.file.name)+'</button>'):'')+(p.text?'<div class="x">'+esc(p.text)+'</div>':'')+'<div class="mt">'+esc([p.by,p.at?fmtDate(p.at,true):''].filter(Boolean).join(' · '))+'</div></div>').join('')+'</details>':'';
     if(pb.innerHTML!==ph) pb.innerHTML=ph }
-  feed.innerHTML=h||emptyBox('Переписки пока нет','Напишите клиенту в WhatsApp или добавьте примечание. Всё сохранится здесь, и команда это увидит.');
+  feed.innerHTML=h||(o.waOnly?emptyBox('Переписки в WhatsApp пока нет','Напишите клиенту — сообщение уйдёт с выбранного номера.'):'')||emptyBox('Переписки пока нет','Напишите клиенту в WhatsApp или добавьте примечание. Всё сохранится здесь, и команда это увидит.');
   if(forceBottom||atBottom) wrap.scrollTop=wrap.scrollHeight }
 
 function updateWa(){ const o=S.overlay; const a=$('#waSend'), to=$('#waTo'); if(!a||!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
@@ -2370,7 +2401,13 @@ const A={
   'amo-pins-stop':async()=>{ try{ await apiAmo('pins-stop',{}); toast('Перенос остановлен') }catch(e){ toast(e.message) } },
   'pin-file':async el=>{ const o=S.overlay; el.disabled=true; try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/file?deal='+encodeURIComponent(o.id)+'&path='+encodeURIComponent(el.dataset.path),{headers:{Authorization:'Bearer '+(session?session.access_token:'')}}); const j=await r.json(); if(!r.ok) throw new Error(j.error||'Файл не открылся'); window.open(j.url,'_blank','noopener') }catch(e){ toast(e.message) } el.disabled=false },
   // Кнопка WhatsApp: окно чата Wazzup со всей историей; если Wazzup его не даёт — переписка и ответ в самой сделке
-  'wa-open':async el=>{ const ok=await A['wz-history'](el,null,true); if(ok===false){ const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const ch=$('#chatChannel'); if(ch) ch.value='whatsapp'; updateWa(); const w=$('#waText'); if(w) w.focus(); const f=$('#feedWrap'); if(f) f.scrollTop=f.scrollHeight } },
+  'wa-open':async()=>{ const o=S.overlay; if(!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return; phMenu(false);
+    o.waOnly=!o.waOnly; const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const ch=$('#chatChannel'); if(ch) ch.value='whatsapp'; updateWa(); renderDealLive(true);
+    // Переписка клиента из других его сделок
+    if(o.waOnly&&sb&&d.contact){ const ids=list('deals').filter(x=>x.contact===d.contact).map(x=>x.id).slice(0,50);
+      const {data}=await sb.from('docs').select('id,data').eq('col','chat').in('data->>deal',ids).limit(900); (data||[]).forEach(r=>{ S.chat[r.id]=r.data }); if(S.overlay===o) renderDealLive(true) }
+    const w=$('#waText'); if(w) w.focus() },
+  'wa-close':()=>{ const o=S.overlay; if(o){ o.waOnly=false; renderDealLive(true) } },
   'wz-history':async (el,e,quiet)=>{ const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
     try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a=iframe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({deal:o.id})}); const j=await r.json().catch(()=>({}));
       if(!r.ok) throw new Error(j.error||'Сервер не ответил');
