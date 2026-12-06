@@ -240,20 +240,24 @@ module.exports = async (req, res) => {
       // Шаблоны чатов amoCRM → шаблоны «Брокс». Файл скачиваем с диска amoCRM и кладём в хранилище templates.
       const all = []; for (let p = 1; p < 20; p++) { const j = await amo('chats/templates?limit=50&page=' + p); const l = (j && j._embedded && j._embedded.chat_templates) || []; all.push(...l); if (l.length < 50) break; }
       const acc = await amo('account?with=drive_url').catch(() => null), drive = acc && acc.drive_url;
-      const ph = t => String(t || '').replace(/\{\{\s*contact\.(first_)?name\s*\}\}/g, '{имя}').replace(/\{\{\s*lead\.price\s*\}\}/g, '{сумма}');
-      let noFile = 0; const list = [];
+      const ph = t => String(t || '').replace(/\{\{\s*contact\.(first_)?name\s*\}\}/g, '{имя}').replace(/\{\{\s*lead\.price\s*\}\}/g, '{сумма}').replace(/\{\{\s*profile\.name\s*\}\}/g, '{менеджер}').replace(/\{\{\s*contact\.responsible\.name\s*\}\}/g, '{ответственный}');
+      let noFile = 0; const list = [], fileErr = [];
       for (const t of all) {
         const att = t.attachment || null; let file = null;
+        if (att && !(att.id && drive)) fileErr.push({ t: t.id, step: 'attachment', drive: !!drive, att: Object.keys(att) });
         if (att && att.id && drive) {
           try {
-            const meta = await fetch(drive + '/v1.0/files/' + att.id, { headers: { Authorization: 'Bearer ' + TOKEN } }).then(r => r.ok ? r.json() : null);
+            const mr = await fetch(drive + '/v1.0/files/' + att.id, { headers: { Authorization: 'Bearer ' + TOKEN } }); const meta = mr.ok ? await mr.json() : null;
+            if (!meta) fileErr.push({ t: t.id, step: 'meta', status: mr.status, att: Object.keys(att) });
             const href = meta && meta._links && meta._links.download && meta._links.download.href;
             const fr = href && await fetch(href, { headers: { Authorization: 'Bearer ' + TOKEN } });
+            if (meta && !(fr && fr.ok)) fileErr.push({ t: t.id, step: 'download', status: fr ? fr.status : 0, links: Object.keys(meta._links || {}) });
             if (fr && fr.ok) {
               const buf = Buffer.from(await fr.arrayBuffer()), name = att.file_name || att.name || (meta && meta.name) || 'Файл', type = fr.headers.get('content-type') || 'application/octet-stream';
               const path = 'amo-' + t.id + '-' + String(name).replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
               const up = await fetch(process.env.SUPABASE_URL.replace(/\/$/, '') + '/storage/v1/object/templates/' + path, { method: 'POST',
                 headers: { apikey: process.env.SUPABASE_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + process.env.SUPABASE_SERVICE_ROLE_KEY, 'Content-Type': type, 'x-upsert': 'true' }, body: buf });
+              if (!up.ok) fileErr.push({ t: t.id, step: 'upload', status: up.status });
               if (up.ok) file = { url: process.env.SUPABASE_URL.replace(/\/$/, '') + '/storage/v1/object/public/templates/' + path, name, type, size: buf.length, path };
             }
           } catch (e) { console.warn('amo tpl file', t.id, e); }
@@ -262,7 +266,7 @@ module.exports = async (req, res) => {
         const buttons = (t.buttons || []).map(b => b.text).filter(Boolean);
         list.push({ id: 'amo' + t.id, name: String(t.name || 'Шаблон').slice(0, 60), text: ph(t.content) + (buttons.length ? '\n\n' + buttons.join(' · ') : ''), file, amoId: t.id });
       }
-      return res.json({ ok: true, list, noFile, raw: all.slice(0, 3) });
+      return res.json({ ok: true, list, noFile, fileErr, drive: !!drive });
     }
     if (a === 'users') {
       // Сотрудники amoCRM с группами и предложение, с кем из «Брокс» их связать (по прежней связи или почте).

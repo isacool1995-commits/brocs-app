@@ -1709,7 +1709,7 @@ function msgTemplates(){ const l=((S.config&&S.config.templates)||{}).list; retu
 const fileIcon=f=>/^image\//.test((f&&f.type)||'')?'🖼':'📎';
 function vSetTpl(){ const l=((S.config&&S.config.templates)||{}).list||[];
   let h='<div class="vh"><h1>Шаблоны сообщений</h1><div class="crow"><button class="btn" data-a="tpl-amo">Перенести из amoCRM</button><button class="btn primary" data-a="tpl-new">+ Шаблон</button></div></div>';
-  h+='<p class="notice" style="margin:0">Шаблоны видны всем сотрудникам во вкладке «Шаблоны» в сделке. В тексте можно писать {имя} — подставится имя клиента, {сумма} — бюджет сделки. К шаблону можно прикрепить файл: КП, прайс, договор, фото (до 50 МБ).'+(l.length?'':' Пока своих шаблонов нет — в сделке показываются стандартные: Приветствие, Счёт и другие.')+'</p>';
+  h+='<p class="notice" style="margin:0">Шаблоны видны всем сотрудникам во вкладке «Шаблоны» в сделке. В тексте можно писать {имя} — подставится имя клиента, {сумма} — бюджет сделки, {менеджер} — ваше имя, {ответственный} — ответственный по сделке. К шаблону можно прикрепить файл: КП, прайс, договор, фото (до 50 МБ).'+(l.length?'':' Пока своих шаблонов нет — в сделке показываются стандартные: Приветствие, Счёт и другие.')+'</p>';
   if(l.length) h+='<section class="panel"><div class="body">'+l.map(t=>'<div class="row" data-a="tpl-edit" data-id="'+esc(t.id)+'"><div class="grow"><div class="t">'+esc(t.name)+'</div><div class="m">'+esc(String(t.text||'').slice(0,140))+(t.file?' · '+fileIcon(t.file)+' '+esc(t.file.name):'')+'</div></div><span class="btn sm ghost">Изменить</span></div>').join('')+'</div></section>';
   return h }
 function drawTplEdit(){ const o=S.overlay, l=((S.config&&S.config.templates)||{}).list||[], t=o.isNew?{name:'',text:'',file:null}:(l.find(x=>x.id===o.id)||{name:'',text:''}); o.file=o.file===undefined?(t.file||null):o.file;
@@ -1727,7 +1727,7 @@ function dealPhone(d){ const c=S.contacts[d.contact], co=S.companies[d.company];
 function fmtPhone(p){ return p.length===11?'+'+p[0]+' '+p.slice(1,4)+' '+p.slice(4,7)+' '+p.slice(7,9)+' '+p.slice(9):'+'+p }
 function clientName(d){ const c=S.contacts[d.contact], co=S.companies[d.company]; return (c&&c.name)||(co&&co.name)||'Клиент' }
 function fillTpl(t,d){ const c=S.contacts[d.contact]; const nm=c&&c.name?c.name.split(/\s+/)[0]:'';
-  let s=t.replace('{сумма}',rub(d.budget)); s=nm?s.replace('{имя}',nm):s.replace(/\{имя\},?\s*/,''); return s.charAt(0).toUpperCase()+s.slice(1) }
+  let s=t.split('{сумма}').join(rub(d.budget)).split('{менеджер}').join(memberName(S.me)).split('{ответственный}').join(memberName(d.owner)); s=nm?s.split('{имя}').join(nm):s.replace(/\{имя\},?\s*/g,''); return s.charAt(0).toUpperCase()+s.slice(1) }
 
 function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.full[o.id])) loadDealFull(o.id); if(o.isNew&&!o.pipe) o.pipe=pipeOf(S.pipe).id; const d=o.isNew?{title:'',budget:'',pipeline:o.pipe,stage:o.stage||stagesOf(o.pipe)[0].id,owner:S.me,contact:o.contact||'',company:'',tags:[]}:S.deals[o.id];
   if(!d){ closeOverlay(); return }
