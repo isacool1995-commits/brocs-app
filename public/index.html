@@ -1500,13 +1500,7 @@ async function amoRunAll(){ if(S.amoRun) return; S.amoRun=true; S.amoStop=false;
   catch(e){ S.amo.imp='Ошибка: '+e.message+'. Нажмите «Продолжить перенос».' }
   S.amoRun=false; if(p.phase==='done'){ S.amo.imp='Готово: всё перенесено'; reloadSoon() } render(true) }
 // Шаг 3: закреплённые примечания. Идём по всем сделкам из amoCRM пачками, позиция хранится в config.amo_pins.
-async function amoPinsRun(){ if(S.pinRun) return; S.pinRun=true; S.pinStop=false; S.pinErr=''; render(true);
-  let p=Object.assign({after:'',scanned:0,deals:0,notes:0},(S.config&&S.config.amo_pins)||{}); if(p.done) p={after:'',scanned:0,deals:0,notes:0};
-  try{ while(!S.pinStop){ let j=null; for(let t=0;t<3&&!j;t++){ try{ j=await apiAmo('pins&after='+encodeURIComponent(p.after||''),{}) }catch(e){ if(t===2) throw e; await new Promise(r=>setTimeout(r,5000*(t+1))) } }
-      p.after=j.after; p.scanned+=j.scanned; p.deals+=j.found; p.notes+=j.notes; p.at=now(); if(j.done) p.done=true;
-      await saveConfig('amo_pins',p); if(S.view==='settings') render(true); if(p.done) break } }
-  catch(e){ S.pinErr='Ошибка: '+e.message+'. Нажмите «Продолжить».' }
-  S.pinRun=false; render(true) }
+async function amoPinsRun(fresh){ S.pinErr=''; try{ await apiAmo('pins-start'+(fresh?'&fresh=1':''),{}); toast('Перенос закреплённого запущен на сервере') }catch(e){ S.pinErr=e.message } render(true) }
 function vSetAmo(){ const A=S.amo||{}, sc=(S.config&&S.config.amo_scan)||null, map=((S.config&&S.config.amo_users)||{}).map||{};
   let h='<div class="vh"><h1>Перенос из amoCRM</h1></div>';
   h+='<p class="notice" style="margin:0">amoCRM при переносе только читается: все данные там остаются как есть, а в «Брокс» появляется их копия.</p>';
@@ -1530,11 +1524,11 @@ function vSetAmo(){ const A=S.amo||{}, sc=(S.config&&S.config.amo_scan)||null, m
     (S.amoRun||pr.phase?'<div class="amo-prog"><b>'+esc(amoProgText(pr))+'</b>'+(S.amoRun?'<span class="set-hint" style="margin:0">Не закрывайте эту вкладку, пока идёт перенос. Если закроете — нажмите «Продолжить перенос», он продолжится с того же места.</span>':'')+'</div>':'')+
     (pr.last?'<span class="set-hint" style="margin:0">Последняя пачка: сделок '+pr.last.leads+', контактов '+(pr.last.contacts||0)+', компаний '+(pr.last.companies||0)+', примечаний и звонков '+(pr.last.notes||0)+', задач '+(pr.last.tasks||0)+' · '+esc(fmtDate(pr.at,true))+'</span>':'')+
     '<span class="set-hint" style="margin:0">Переносятся воронки и этапы, поля, контакты, компании, примечания, звонки со ссылками на записи и задачи. Повторный перенос обновляет записи, а не дублирует.</span></div></section>';
-  const pp=(S.config&&S.config.amo_pins)||{}, total=((S.config&&S.config.amo_scan)||{}).counts||{};
+  const pp=(S.config&&S.config.amo_pins)||{}, total=((S.config&&S.config.amo_scan)||{}).counts||{}, going=pp.run&&!pp.stop&&!pp.done&&pp.at&&Date.now()-new Date(pp.at)<180000;
   h+='<section class="panel"><header><h2>Шаг 3. Закреплённые примечания</h2></header><div class="permx" style="border-top:0">'+
-    '<div class="crow">'+(S.pinRun?'<button type="button" class="btn sm danger" data-a="amo-pins-stop">Остановить</button>':'<button type="button" class="btn sm primary" data-a="amo-pins">'+(pp.after&&!pp.done?'Продолжить':pp.done?'Перенести заново':'Перенести закреплённое')+'</button>')+(S.pinErr?'<span style="color:var(--bad)">'+esc(S.pinErr)+'</span>':'')+'</div>'+
-    (pp.scanned?'<div class="amo-prog"><b>'+(pp.done?'Готово. ':'')+'Проверено сделок: '+pp.scanned+(total.leads?' из ~'+total.leads:'')+' · с закреплённым: '+pp.deals+' · закреплённых записей: '+pp.notes+'</b>'+(S.pinRun?'<span class="set-hint" style="margin:0">Не закрывайте вкладку. Если закроете — нажмите «Продолжить», перенос пойдёт с того же места.</span>':'')+'</div>':'')+
-    '<span class="set-hint" style="margin:0">Закреплённые в amoCRM примечания и файлы появятся вверху сделки в блоке «📌 Закреплено». amoCRM только читается.</span></div></section>';
+    '<div class="crow">'+(going?'<button type="button" class="btn sm danger" data-a="amo-pins-stop">Остановить</button>':'<button type="button" class="btn sm primary" data-a="amo-pins">'+(pp.scanned&&!pp.done?'Продолжить':pp.done?'Перенести заново':'Перенести закреплённое')+'</button>')+(S.pinErr?'<span style="color:var(--bad)">'+esc(S.pinErr)+'</span>':'')+'</div>'+
+    (pp.scanned?'<div class="amo-prog"><b>'+(pp.done?'Готово. ':going?'Идёт перенос. ':pp.stop?'Остановлено. ':'')+'Проверено сделок: '+pp.scanned+(total.leads?' из ~'+total.leads:'')+' · с закреплённым: '+pp.deals+' · закреплённых записей: '+pp.notes+'</b>'+(pp.err?'<span style="color:var(--bad)">Ошибка: '+esc(pp.err)+'</span>':'')+(going?'<span class="set-hint" style="margin:0">Перенос идёт на сервере, вкладку можно закрыть. Сначала новые сделки, потом старые.</span>':'')+'</div>':'')+
+    '<span class="set-hint" style="margin:0">Закреплённые в amoCRM примечания появятся вверху сделки в блоке «📌 Закреплено». amoCRM только читается.</span></div></section>';
   return h }
 // Телефония onlinePBX: домен АТС задаёт администратор, API-ключ лежит в Vercel (ONLINEPBX_API_KEY).
 const PBX_HOOK='https://jlundeidupshqltjjrva.supabase.co/functions/v1/wa-relay?t=pbx';
@@ -2372,8 +2366,8 @@ const A={
     const tp=document.querySelector('#cp-wa .tpls'); if(tp){ tp.classList.add('flash'); setTimeout(()=>tp.classList.remove('flash'),1600); const b=tp.querySelector('button'); if(b) b.focus() } },
   'call-bar-close':()=>endCall(),
   'amo-all':()=>amoRunAll(),
-  'amo-pins':()=>amoPinsRun(),
-  'amo-pins-stop':()=>{ S.pinStop=true },
+  'amo-pins':()=>amoPinsRun(!!((S.config&&S.config.amo_pins)||{}).done),
+  'amo-pins-stop':async()=>{ try{ await apiAmo('pins-stop',{}); toast('Перенос остановлен') }catch(e){ toast(e.message) } },
   'pin-file':async el=>{ const o=S.overlay; el.disabled=true; try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/file?deal='+encodeURIComponent(o.id)+'&path='+encodeURIComponent(el.dataset.path),{headers:{Authorization:'Bearer '+(session?session.access_token:'')}}); const j=await r.json(); if(!r.ok) throw new Error(j.error||'Файл не открылся'); window.open(j.url,'_blank','noopener') }catch(e){ toast(e.message) } el.disabled=false },
   // Кнопка WhatsApp: окно чата Wazzup со всей историей; если Wazzup его не даёт — переписка и ответ в самой сделке
   'wa-open':async el=>{ const ok=await A['wz-history'](el,null,true); if(ok===false){ const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const ch=$('#chatChannel'); if(ch) ch.value='whatsapp'; updateWa(); const w=$('#waText'); if(w) w.focus(); const f=$('#feedWrap'); if(f) f.scrollTop=f.scrollHeight } },
