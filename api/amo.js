@@ -264,11 +264,14 @@ async function pinsBatch(after, budgetMs) {
 const chainSig = () => require('crypto').createHmac('sha256', SRV).update('amo-pins-chain').digest('hex');
 function nextLink(req, run) {
   // Запускаем следующую пачку и не ждём её ответа.
-  return fetch('https://' + req.headers.host + '/api/amo?a=pins-chain&run=' + encodeURIComponent(run), { method: 'POST', headers: { 'x-chain': chainSig() }, signal: AbortSignal.timeout(2500) }).catch(() => {});
+  return fetch('https://' + req.headers.host + '/api/amo?a=pins-chain&run=' + encodeURIComponent(run), { method: 'POST', headers: { 'x-chain': chainSig() }, signal: AbortSignal.timeout(8000) }).catch(() => {});
 }
 async function pinsChain(req, res) {
   const p = (await getDoc('config', 'amo_pins')) || {};
   if (req.query.run !== p.run || p.stop || p.done) return res.json({ ok: true, idle: true });
+  // Замок: пока идёт пачка (до 55 с), вторую не запускаем.
+  if (p.lockAt && Date.now() - new Date(p.lockAt) < 55000) return res.json({ ok: true, busy: true });
+  await putDoc('config', 'amo_pins', Object.assign({}, p, { lockAt: new Date().toISOString() }));
   let r;
   try { r = await pinsBatch(Number(p.after) || 0, 38000); }
   catch (e) { await putDoc('config', 'amo_pins', Object.assign({}, p, { err: e.message, errAt: new Date().toISOString(), fails: (p.fails || 0) + 1 }));
@@ -276,7 +279,7 @@ async function pinsChain(req, res) {
     return res.json({ ok: false, error: e.message }); }
   const cur = (await getDoc('config', 'amo_pins')) || {};
   if (cur.run !== p.run) return res.json({ ok: true, replaced: true });
-  const n = Object.assign({}, cur, { after: r.after, scanned: (cur.scanned || 0) + r.scanned, deals: (cur.deals || 0) + r.found, notes: (cur.notes || 0) + r.notes, at: new Date().toISOString(), fails: 0, err: '' });
+  const n = Object.assign({}, cur, { lockAt: '', after: r.after, scanned: (cur.scanned || 0) + r.scanned, deals: (cur.deals || 0) + r.found, notes: (cur.notes || 0) + r.notes, at: new Date().toISOString(), fails: 0, err: '' });
   if (r.done) n.done = true;
   await putDoc('config', 'amo_pins', n);
   if (!n.done && !n.stop) await nextLink(req, p.run);
@@ -365,6 +368,14 @@ module.exports = async (req, res) => {
       await putDoc('config', 'amo_pins', p);
       await nextLink(req, p.run);
       return res.json({ ok: true, run: p.run });
+    }
+    if (a === 'pins-tick') {
+      // Если цепочка оборвалась (пачки нет дольше 75 с), запускаем следующую пачку отсюда.
+      const p = (await getDoc('config', 'amo_pins')) || {};
+      if (!p.run || p.stop || p.done) return res.json({ ok: true, idle: true });
+      const last = Math.max(new Date(p.at || 0).getTime(), new Date(p.lockAt || 0).getTime(), new Date(p.startedAt || 0).getTime());
+      if (Date.now() - last < 75000) return res.json({ ok: true, fresh: true });
+      req.query.run = p.run; return pinsChain(req, res);
     }
     if (a === 'pins-stop') {
       const p = (await getDoc('config', 'amo_pins')) || {};

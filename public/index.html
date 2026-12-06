@@ -886,6 +886,10 @@ function searchServer(q){ clearTimeout(srvT); q=String(q||'').trim(); if(!sb||q.
 function pickFull(c){ const out={}; if(c==='deals') Object.keys(S.full||{}).forEach(id=>{ if(S.deals[id]) out[id]=S.deals[id] }); return out }
 let reloadT=null;
 function reloadSoon(){ clearTimeout(reloadT); reloadT=setTimeout(()=>{ loadAll().then(ok=>{ if(ok) render() }) },400) }
+// Перенос закреплённого из amoCRM идёт на сервере; если он застрял, открытая CRM руководителя раз в минуту его подталкивает.
+setInterval(()=>{ const p=S.config&&S.config.amo_pins; if(!S.me||!isBoss()||!p||!p.run||p.stop||p.done) return;
+  const last=Math.max(+new Date(p.at||0),+new Date(p.lockAt||0),+new Date(p.startedAt||0)); if(Date.now()-last<80000) return;
+  apiAmo('pins-tick',{}).catch(e=>console.warn('pins-tick',e)) },60000);
 function subscribe(){
   live=sb.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{
     dataChanged();
