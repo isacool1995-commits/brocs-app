@@ -788,7 +788,8 @@ async function idbSet(k,v){ try{ const db=await idb(); await new Promise(ok=>{ c
 const cacheKey=()=>'cache:'+S.me;
 let cacheT=null;
 function saveCacheSoon(){ clearTimeout(cacheT); cacheT=setTimeout(saveCache,30000) }
-async function saveCache(){ if(!S.me||!S.cacheAt||(S.loading&&S.loading.length)) return; const cols={}; HEAVY.forEach(c=>{ cols[c]=S[c] }); await idbSet(cacheKey(),{at:S.cacheAt,saved:Date.now(),cols}) }
+// В кэш пишем все коллекции; done — крупные, загруженные целиком и актуальные на момент at.
+async function saveCache(){ if(!S.me||!S.cacheAt) return; const cols={}; COLS.forEach(c=>{ cols[c]=S[c] }); await idbSet(cacheKey(),{at:S.cacheAt,saved:Date.now(),done:(S.cacheDone||[]).slice(),cols}) }
 async function serverNow(){ const r=await sb.rpc('docs_changed',{p_col:'__none',p_since:new Date().toISOString()}); const row=(r.data||[]).find(x=>x.id==null); return row?row.last_id:new Date().toISOString() }
 // Изменения одной коллекции с момента since. Если изменений больше 900 — грузим коллекцию заново.
 async function applyChanges(c,since){ const r=await sb.rpc('docs_changed',{p_col:c,p_since:since}); if(r.error) throw r.error;
@@ -796,23 +797,24 @@ async function applyChanges(c,since){ const r=await sb.rpc('docs_changed',{p_col
   rows.forEach(x=>{ if(c==='tasks'&&x.data&&x.data.done&&!(S.full&&S.full[x.data.deal])) delete S.tasks[x.id]; else if(!(c==='deals'&&S.full&&S.full[x.id])) S[c][x.id]=x.data });
   return true }
 async function loadHeavy(){ const seq=(S.heavySeq=(S.heavySeq||0)+1);
-  const cache=await idbGet(cacheKey());
-  if(cache&&cache.cols&&cache.at&&Date.now()-(cache.saved||0)<CACHE_DAYS*864e5){
-    HEAVY.forEach(c=>{ S[c]=Object.assign(cache.cols[c]||{},pickFull(c)) }); dataChanged(); S.loading=[]; S.syncing=true; render();
-    try{ const at=await serverNow(); let ok=true;
-      for(const c of HEAVY){ if(seq!==S.heavySeq) return; if(!await applyChanges(c,cache.at)){ ok=false; break } }
-      if(ok){ S.cacheAt=at; S.syncing=false; dataChanged(); render(); saveCache(); return } }
-    catch(e){ console.warn('sync',e) }
-    S.syncing=false }
-  return loadHeavyFull(seq) }
-async function loadHeavyFull(seq){ let at=null, failed=false; try{ at=await serverNow() }catch(e){}
-  S.loading=Object.keys(LITE); render();
-  // По одной крупной коллекции за раз: так база не упирается в лимит времени запроса.
-  for(const c of ['deals','tasks','chat','contacts']){
-    try{ const v=c==='contacts'?await loadByIds('contacts',list('deals').map(d=>d.contact)):await loadLite(c); if(seq!==S.heavySeq) return; S[c]=Object.assign(v,pickFull(c)) }catch(e){ failed=true; console.warn('Не загрузилось: '+c,e) }
-    S.loading=S.loading.filter(x=>x!==c); dataChanged(); render() }
-  // Кэш сохраняем только целиком загруженный, иначе неполные данные держались бы до недели
-  if(seq===S.heavySeq&&at&&!failed){ S.cacheAt=at; saveCache() } }
+  let at=null; try{ at=await serverNow() }catch(e){ console.warn('serverNow',e) }
+  const cache=S.bootCache||await idbGet(cacheKey()); S.bootCache=null;
+  const fresh=cache&&cache.cols&&cache.at&&Date.now()-(cache.saved||0)<CACHE_DAYS*864e5;
+  // Крупные коллекции, уже лежащие в кэше целиком: показываем и дозапрашиваем изменения
+  const done=fresh?(cache.done||(cache.cols.deals?HEAVY:[])).filter(c=>HEAVY.includes(c)):[];
+  S.cacheDone=[]; S.cacheAt=at;
+  if(done.length){ done.forEach(c=>{ S[c]=Object.assign(cache.cols[c]||{},pickFull(c)) }); dataChanged(); S.syncing=true; render();
+    for(const c of done){ if(seq!==S.heavySeq) return;
+      let ok=false; try{ ok=await applyChanges(c,cache.at) }catch(e){ console.warn('sync '+c,e) }
+      if(ok) S.cacheDone.push(c) }
+    S.syncing=false; dataChanged(); render(); if(at) saveCache() }
+  // Остальные грузим целиком, по одной; каждую сразу сохраняем, чтобы обновление страницы не начинало всё заново
+  const rest=HEAVY.filter(c=>!S.cacheDone.includes(c));
+  S.loading=rest.slice(); if(rest.length) render();
+  for(const c of rest){
+    try{ const v=c==='contacts'?await loadByIds('contacts',list('deals').map(d=>d.contact)):await loadLite(c); if(seq!==S.heavySeq) return;
+      S[c]=Object.assign(v,pickFull(c)); S.cacheDone.push(c); if(at) saveCache() }catch(e){ console.warn('Не загрузилось: '+c,e) }
+    S.loading=S.loading.filter(x=>x!==c); dataChanged(); render() } }
 // Записи, которые уже подгружены полностью (открытые сделки), не заменяем облегчёнными
 // Облегчённые записи по списку id, пачками по 500 (контакты рабочих сделок, найденного поиском)
 async function loadByIds(col,ids){ const out={}, uniq=[...new Set(ids.filter(Boolean))];
@@ -862,11 +864,16 @@ async function boot(){
   let mode='login'; try{ const j=await apiPublic('setup-status'); if(j.needsAdmin) mode='setup' }catch(e){}
   showLogin(mode) }
 async function start(user){
-  hideLogin(); S.me=user.id; S.email=user.email; S.mode='starting'; render();
+  hideLogin(); S.me=user.id; S.email=user.email; S.mode='starting';
+  // Если в браузере есть сохранённые данные этого сотрудника — показываем их сразу, база догонит в фоне.
+  const cache=await idbGet('cache:'+user.id);
+  if(cache&&cache.cols&&cache.cols.members&&cache.cols.members[user.id]&&Date.now()-(cache.saved||0)<CACHE_DAYS*864e5){
+    COLS.forEach(c=>{ if(cache.cols[c]) S[c]=cache.cols[c] }); S.stages=((S.config||{}).pipeline||{}).stages||null; S.bootCache=cache; S.mode='live'; S.syncing=true; dataChanged() }
+  render();
   const timer=setTimeout(()=>{ if(S.mode==='starting'){ S.mode='slow'; render() } },10000);
   let ok=await loadAll();
   if(ok&&!S.members[S.me]){ try{ await api('claim',{}); ok=await loadAll() }catch(e){} }
-  clearTimeout(timer); S.mode=ok?'live':'slow'; render(); if(ok) subscribe() }
+  clearTimeout(timer); S.mode=ok?'live':(S.bootCache||S.mode==='live'?'live':'slow'); render(); if(ok) subscribe() }
 async function apiPublic(action,payload){
   let r; try{ r=await fetch('/api/admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({action},payload||{}))}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
   let j={}; try{ j=await r.json() }catch(e){}
