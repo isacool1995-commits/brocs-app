@@ -146,6 +146,11 @@ module.exports = async (req, res) => {
       if (phone && dirIn && event === 'call_user_start') {
         await putDoc('config', 'pbx_ring', { at: new Date().toISOString(), phone, ext: /^\d{1,6}$/.test(ext) ? ext : '', uuid: pick(q, ['uuid', 'call_uuid', 'call_id']) });
       }
+      if (/end|hangup|finish|complete|missed/.test(event)) {
+        // Плашка «Идёт звонок» в «Брокс» гаснет по этому событию; у исходящего caller — внутренний номер, клиент в callee.
+        await putDoc('config', 'pbx_end', { at: new Date().toISOString(), uuid: pick(q, ['uuid', 'call_uuid', 'call_id']),
+          phone: phone || normPhone(pick(q, ['callee', 'destination_number', 'to'])) }).catch(() => {});
+      }
       if (/end|hangup|finish|complete|missed/.test(event) || !event) await sync(true).catch(() => {});
       return res.status(200).json({ ok: true });
     }

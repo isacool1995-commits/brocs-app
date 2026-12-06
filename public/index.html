@@ -162,9 +162,24 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .ph-wrap #d-cphone[data-ph]{cursor:pointer;color:var(--accent);font-weight:700}
 .ph-menu{position:absolute;left:0;top:100%;margin-top:4px;z-index:20;min-width:240px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 14px 34px rgba(0,0,0,.22);padding:6px;display:flex;flex-direction:column}
 .ph-menu[hidden]{display:none}
+.ph-menu.up{top:auto;bottom:100%;margin:0 0 4px}
 .ph-menu .ph-h{padding:6px 10px 8px;font-weight:800;border-bottom:1px solid var(--line);margin-bottom:4px}
 .ph-menu button,.ph-menu a{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 10px;border-radius:7px;font:inherit;font-weight:600;color:var(--fg);cursor:pointer;text-decoration:none}
 .ph-menu button:hover,.ph-menu a:hover{background:var(--surface-2)}
+.ph-menu button,.ph-menu a{display:flex;align-items:center;gap:9px}
+.ph-menu [aria-current="true"]{background:var(--accent-soft);color:var(--accent)}
+.ph-menu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+.ph-menu .ph-ic{width:16px;text-align:center;flex:none;color:var(--muted)}
+.ph-menu .ph-wa{width:10px;height:10px;border-radius:50%;background:#25D366;flex:none;margin:0 3px}
+.tpls.flash button{box-shadow:0 0 0 2px var(--accent)}
+#callBar{position:fixed;right:18px;bottom:18px;z-index:60}
+.callbar{display:flex;align-items:center;gap:12px;min-width:340px;max-width:calc(100vw - 36px);padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.25);border-left:5px solid var(--ok)}
+.callbar .cb-ic{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);animation:cbpulse 1.4s ease-in-out infinite;flex:none}
+@keyframes cbpulse{0%,100%{box-shadow:0 0 0 0 rgba(37,211,102,.45)}50%{box-shadow:0 0 0 8px rgba(37,211,102,0)}}
+@media (prefers-reduced-motion:reduce){.callbar .cb-ic{animation:none}}
+.callbar .mt{color:var(--muted);font-size:12.5px}
+.callbar .cb-t{font-weight:800;font-size:16px;min-width:44px;text-align:right}
+.callbar .cb-x{border:0;background:none;font-size:20px;line-height:1;color:var(--muted);cursor:pointer;padding:2px 4px}
 .pipe-dd>summary{list-style:none;display:flex;align-items:center;gap:6px;cursor:pointer;padding:4px 8px;margin-left:-8px;border-radius:8px;user-select:none}
 .pipe-dd>summary::-webkit-details-marker{display:none}
 .pipe-dd>summary:hover{background:var(--surface-2)}
@@ -539,6 +554,7 @@ table.perm select{font-weight:700;height:32px}
 <div id="ntfLayer"></div>
 <div id="dfLayer"></div>
 <div id="ntfPop" class="ntf-pop" aria-live="polite"></div>
+<div id="callBar" aria-live="polite"></div>
 
 <script>
 (function(){
@@ -705,7 +721,7 @@ function subscribe(){
   live=sb.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{
     if(p.eventType==='DELETE'){ const o=p.old||{}; if(S[o.col]) delete S[o.col][o.id] }
     else { const n=p.new||{}; const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
-      if(fresh||n.col==='deals'||n.col==='config'&&n.id==='pbx_ring') try{ ntfLive(n) }catch(e){} }
+      if(fresh||n.col==='deals'||n.col==='config'&&(n.id==='pbx_ring'||n.id==='pbx_end')) try{ ntfLive(n) }catch(e){} }
     render() }).subscribe();
   setInterval(()=>{ if(document.visibilityState==='visible') reloadSoon(); if(pbxOn()) fetch('/api/pbx?a=sync',{method:'POST'}).catch(()=>{}) },60000);
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') reloadSoon() }) }
@@ -1204,14 +1220,32 @@ function vSetPbx(){ const p=(S.config&&S.config.pbx)||{}, sy=(S.config&&S.config
     (noExt.length?'<p class="notice warn" style="margin:0">Без внутреннего номера: '+noExt.map(m=>esc(memberName(m.id))).join(', ')+'. Они не смогут звонить из сделки, а их звонки попадут в CRM без имени менеджера. Номер задаётся в карточке пользователя в разделе «Пользователи».</p>':'')+
     '<span class="set-hint" style="margin:0">Звонок из сделки сначала звонит на внутренний номер менеджера (софтфон или приложение onlinePBX), а когда он ответит — клиенту. Все звонки с записью разговора появляются в ленте сделки в течение минуты.</span></div></section>';
   return h }
+// Номера WhatsApp, с которых пишет «Брокс» («Настройки → Мессенджеры»).
+function waNumbers(){ return String(((S.config&&S.config.messaging)||{}).numbers||'').split(/[,;\s]+/).map(normPhone).filter(Boolean) }
+// Плашка «Идёт звонок»: появляется при звонке из сделки и при входящем, гаснет по событию завершения из onlinePBX.
+function callBar(x){ S.call=Object.assign({at:now()},x); clearInterval(S.callT); drawCallBar(); S.callT=setInterval(tickCallBar,1000) }
+function endCall(){ S.call=null; clearInterval(S.callT); const b=$('#callBar'); if(b) b.innerHTML='' }
+function callEnded(v){ const c=S.call; if(!c||!v) return; if((v.uuid&&v.uuid===c.uuid)||(v.phone&&normPhone(v.phone)===c.phone)) endCall() }
+function drawCallBar(){ const c=S.call, b=$('#callBar'); if(!b) return; if(!c){ b.innerHTML=''; return }
+  const ct=list('contacts').find(x=>normPhone(x.phoneNorm||x.phone)===c.phone), name=c.name||(ct&&ct.name)||'Клиент';
+  b.innerHTML='<div class="callbar '+(c.dir==='in'?'in':'out')+'" role="status"><span class="cb-ic" aria-hidden="true">📞</span><div class="grow"><b>'+(c.dir==='in'?'Входящий звонок':'Идёт звонок')+'</b><div class="mt">'+esc(name)+' · <span class="num">'+esc(fmtPhone(c.phone))+'</span>'+(c.ext?' · внутр. '+esc(c.ext):'')+'</div></div><span class="cb-t num"></span>'+
+    (c.deal&&S.deals[c.deal]?'<button type="button" class="btn sm" data-a="open-deal" data-id="'+esc(c.deal)+'">Открыть сделку</button>':'')+'<button type="button" class="cb-x" data-a="call-bar-close" aria-label="Скрыть" title="Скрыть">×</button></div>';
+  tickCallBar() }
+function tickCallBar(){ const c=S.call; if(!c) return; const sec=(Date.now()-new Date(c.at))/1000; if(sec>3600){ endCall(); return } const t=document.querySelector('#callBar .cb-t'); if(t) t.textContent=fmtDur(sec) }
 function phMenu(show){ const m=$('#phMenu'), inp=$('#d-cphone'); if(!m||!inp) return;
   const ph=normPhone(inp.value); if(!show||!ph||S.phEdit){ m.hidden=true; return }
+  const wa=waNumbers(), cur=(S.overlay||{}).waFrom||'';
   m.innerHTML='<div class="ph-h num">'+esc(fmtPhone(ph))+'</div>'+
-    (pbxOn()?'<button type="button" role="menuitem" data-a="pbx-call">📞 Позвонить</button>':'<a role="menuitem" href="tel:+'+esc(ph)+'">📞 Позвонить с телефона</a>')+
-    '<button type="button" role="menuitem" data-a="ph-wa">💬 Написать в WhatsApp</button>'+
-    '<button type="button" role="menuitem" data-a="copy" data-v="+'+esc(ph)+'">📋 Скопировать номер</button>'+
-    '<button type="button" role="menuitem" data-a="ph-edit">✏ Изменить номер</button>';
-  m.hidden=false }
+    (pbxOn()?'<button type="button" role="menuitem" data-a="pbx-call"><span class="ph-ic">📞</span>onlinePBX</button>':'<a role="menuitem" href="tel:+'+esc(ph)+'"><span class="ph-ic">📞</span>Позвонить с телефона</a>')+
+    wa.map(n=>'<button type="button" role="menuitem" data-a="ph-wa" data-from="'+esc(n)+'"'+(n===cur?' aria-current="true"':'')+'><i class="ph-wa" aria-hidden="true"></i>WhatsApp <span class="num">'+esc(fmtPhone(n))+'</span></button>').join('')+
+    '<hr>'+
+    '<button type="button" role="menuitem" data-a="copy" data-v="+'+esc(ph)+'"><span class="ph-ic">⧉</span>Копировать</button>'+
+    '<button type="button" role="menuitem" data-a="ph-edit"><span class="ph-ic">✎</span>Редактировать</button>'+
+    '<button type="button" role="menuitem" data-a="ph-wa"><i class="ph-wa" aria-hidden="true"></i>Написать в WhatsApp</button>'+
+    '<button type="button" role="menuitem" data-a="ph-tpl"><i class="ph-wa" aria-hidden="true"></i>Отправить шаблон</button>';
+  m.classList.remove('up'); m.hidden=false;
+  // Внизу экрана меню открывается вверх, чтобы пункты не уходили за край
+  const r=m.getBoundingClientRect(); if(r.bottom>window.innerHeight-8&&inp.getBoundingClientRect().top>r.height+8) m.classList.add('up') }
 async function apiPbx(a,payload,method){ const {data:{session}}=await sb.auth.getSession();
   let r; try{ r=await fetch('/api/pbx?a='+a+(method==='GET'&&payload&&payload.uuid?'&uuid='+encodeURIComponent(payload.uuid):''),{method:method||'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:method==='GET'?undefined:JSON.stringify(payload||{})}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
   let j={}; try{ j=await r.json() }catch(e){} if(!r.ok) throw new Error(j.error||'Сервер не ответил. Повторите.'); return j }
@@ -1435,7 +1469,7 @@ function updateWa(){ const o=S.overlay; const a=$('#waSend'), to=$('#waTo'); if(
   const ws=waStatus(), dot=$('#waDot'); if(dot){ dot.style.background='var(--'+ws.cls+')'; dot.title=ws.text+'. '+ws.hint }
   const ph=dealPhone(d), txt=($('#waText')||{}).value||'';
   a.href=ph?'https://wa.me/'+ph+(txt.trim()?'?text='+encodeURIComponent(txt.trim()):''):'#';
-  to.innerHTML=ph?'Кому: <b class="num">'+esc(fmtPhone(ph))+'</b> · '+esc(clientName(d)):'<span style="color:var(--warn)">Нет телефона. Впишите его в поле «Телефон контакта» слева и сохраните.</span>' }
+  to.innerHTML=ph?'Кому: <b class="num">'+esc(fmtPhone(ph))+'</b> · '+esc(clientName(d))+(o.waFrom&&(($('#chatChannel')||{}).value||'whatsapp')==='whatsapp'?' · с номера <b class="num">'+esc(fmtPhone(o.waFrom))+'</b>':''):'<span style="color:var(--warn)">Нет телефона. Впишите его в поле «Телефон контакта» слева и сохраните.</span>' }
 async function logNote(kind,text,extra){ const id=S.overlay.id; const d=JSON.parse(JSON.stringify(S.deals[id]));
   d.notes=(d.notes||[]).concat([Object.assign({kind,by:S.me,at:now(),text:text.slice(0,4000)},extra||{})]).slice(-300); d.updatedAt=now();
   const ok=await put('deals',id,d); if(ok) renderDealLive(true); return ok }
@@ -1607,9 +1641,11 @@ function ntfPopup(x){ const id='p'+(++popSeq); S.ntfPops[id]=x; const box=$('#nt
 function ringNtf(v){ if(!v.phone||Date.now()-new Date(v.at)>60000) return; const mine=(S.members[S.me]||{}).ext;
   if(v.ext&&mine&&v.ext!==mine) return; const k='ring'+v.at, shown=S.ntfShown=S.ntfShown||{}; if(shown[k]) return; shown[k]=1;
   const c=list('contacts').find(x=>normPhone(x.phoneNorm||x.phone)===v.phone), d=c&&list('deals').filter(x=>x.contact===c.id&&isOpen(x)).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))[0];
-  ntfPopup({at:v.at,icon:'📞',title:'Входящий звонок'+(c?' · '+c.name:''),text:fmtPhone(v.phone)+(d?' · '+d.title:' · новый клиент'),deal:d&&d.id}) }
-function ntfLive(n){ const v=n.data||{};
+  ntfPopup({at:v.at,icon:'📞',title:'Входящий звонок'+(c?' · '+c.name:''),text:fmtPhone(v.phone)+(d?' · '+d.title:' · новый клиент'),deal:d&&d.id});
+  callBar({dir:'in',phone:v.phone,uuid:v.uuid||'',ext:v.ext,deal:d&&d.id,at:v.at}) }
+function ntfLive(n){ const v=n.data||{}; if(n.col==='chat'&&v.type==='call') callEnded({uuid:(v.call||{}).uuid,phone:(v.call||{}).phone});
   if(n.col==='config'&&n.id==='pbx_ring') ringNtf(v);
+  else if(n.col==='config'&&n.id==='pbx_end') callEnded(v);
   else if(n.col==='chat'&&v.dir==='in'&&(v.type!=='call'||(v.call||{}).missed)&&myDeal(S.deals[v.deal])) ntfPopup(chatNtf(v));
   else if(n.col==='tasks'&&v.owner===S.me&&v.by&&v.by!==S.me) ntfPopup({at:v.createdAt||now(),icon:'📋',title:'Новая задача от '+memberName(v.by),text:v.text,task:n.id});
   else if(n.col==='deals'){ const last=(v.notes||[]).slice(-1)[0], k=n.id+'|'+(last&&last.at); S.ntfShown=S.ntfShown||{};
@@ -1635,7 +1671,7 @@ const A={
   'chat-send':async el=>{ const t=$('#waText'), v=t.value.trim(); if(!v){ toast('Напишите сообщение или выберите шаблон'); t.focus(); return }
     if(!sb){ toast('Отправка работает только на сайте'); return }
     el.disabled=true; el.textContent='Отправляем…';
-    try{ const j=await apiChat({deal:S.overlay.id,channel:($('#chatChannel')||{}).value||'whatsapp',text:v}); S.chat[j.id]=j.data; t.value=''; updateWa(); renderDealLive(true) }
+    try{ const j=await apiChat({deal:S.overlay.id,channel:($('#chatChannel')||{}).value||'whatsapp',text:v,from:S.overlay.waFrom||''}); S.chat[j.id]=j.data; t.value=''; updateWa(); renderDealLive(true) }
     catch(e){ toast(e.message) }
     el.disabled=false; el.textContent='Отправить' },
   'wa-in':async()=>{ const t=$('#waText'), v=t.value.trim(); if(!v){ toast('Вставьте в поле текст ответа клиента'); t.focus(); return }
@@ -1785,9 +1821,14 @@ const A={
   'ntf-perm':()=>{ Notification.requestPermission().then(()=>drawNtf()) },
   'tag-del':el=>{ const v=el.dataset.v; setDealTags(dealTags().filter(t=>t!==v)) },
   'ph-edit':()=>{ phMenu(false); S.phEdit=true; const i=$('#d-cphone'); i.focus(); i.select() },
-  'ph-wa':()=>{ phMenu(false); const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const w=$('#waText'); if(w) w.focus() },
+  'ph-wa':el=>{ phMenu(false); const o=S.overlay; if(o&&el.dataset.from) o.waFrom=el.dataset.from; const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click();
+    const ch=$('#chatChannel'); if(ch) ch.value='whatsapp'; updateWa(); const w=$('#waText'); if(w) w.focus() },
+  'ph-tpl':()=>{ phMenu(false); const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const ch=$('#chatChannel'); if(ch) ch.value='whatsapp';
+    const tp=document.querySelector('#cp-wa .tpls'); if(tp){ tp.classList.add('flash'); setTimeout(()=>tp.classList.remove('flash'),1600); const b=tp.querySelector('button'); if(b) b.focus() } },
+  'call-bar-close':()=>endCall(),
   'pbx-call':async el=>{ phMenu(false); const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
-    try{ const j=await apiPbx('call',{deal:o.id,phone:$('#d-cphone').value}); toast('Звоним: сначала зазвонит ваш номер '+j.ext+', затем клиент') }catch(e){ toast(e.message) } finally{ setTimeout(()=>{ el.disabled=false },4000) } },
+    try{ const j=await apiPbx('call',{deal:o.id,phone:$('#d-cphone').value}); toast('Звоним: сначала зазвонит ваш номер '+j.ext+', затем клиент');
+      callBar({dir:'out',phone:j.to,uuid:j.uuid||'',ext:j.ext,deal:o.id}) }catch(e){ toast(e.message) } finally{ setTimeout(()=>{ el.disabled=false },4000) } },
   'call-rec':async el=>{ const uuid=el.dataset.v, box=document.getElementById('rec-'+uuid); if(!box) return; el.disabled=true;
     try{ const j=await apiPbx('rec',{uuid},'GET'); box.innerHTML='<audio controls autoplay preload="none" src="'+esc(j.url)+'"></audio>'; el.hidden=true }catch(e){ toast(e.message); el.disabled=false } },
   'pbx-check':async el=>{ el.disabled=true; el.textContent='Проверяем…';

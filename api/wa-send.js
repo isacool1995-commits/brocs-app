@@ -32,7 +32,9 @@ module.exports = async (req, res) => {
   if (!to) return res.status(400).json({ error: 'У контакта нет телефона для ' + CHANNELS[channel] + '.' });
   const numbers = await ourNumbers();
   const known = normPhone(contact['instance_' + channel]);
-  const from = (known && isOur(numbers, known) ? known : '') || numbers[0] || '';
+  // Номер отправителя можно выбрать в меню телефона сделки; берём его, только если он из «Настройки → Мессенджеры».
+  const want = normPhone(b.from);
+  const from = (want && numbers.includes(want) ? want : '') || (known && isOur(numbers, known) ? known : '') || numbers[0] || '';
   if (!from) return res.status(400).json({ error: 'Не задан номер для отправки: укажите его в «Настройки → Мессенджеры».' });
 
   let pr, pj = {};
