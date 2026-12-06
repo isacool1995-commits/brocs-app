@@ -392,8 +392,8 @@ td.r,th.r{text-align:right}
 .drawer{position:fixed;top:0;right:0;bottom:0;width:min(1240px,100%);background:var(--bg);z-index:21;display:flex;flex-direction:column;box-shadow:-10px 0 30px rgba(0,0,0,.2);padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);padding-right:env(safe-area-inset-right,0px)}
 .dbody{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,390px) minmax(0,1fr);overflow:hidden}
 /* Сделка страницей: занимает всё место справа от меню, без затемнения */
-.drawer.page{left:220px;width:auto;box-shadow:none;animation:none;z-index:19}
-body.rail-min .drawer.page{left:64px}
+.drawer.page{left:0;width:auto;box-shadow:none;animation:none;z-index:25}
+body.rail-min .drawer.page{left:0}
 .drawer.page .dbody{grid-template-columns:minmax(0,390px) minmax(0,1fr) 250px}
 .dwid{overflow-y:auto;background:var(--surface-2);border-left:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:10px}
 .dwid h3{margin:0 2px 2px;font-size:15px}
@@ -435,7 +435,15 @@ body.rail-min .drawer.page{left:64px}
 .lf-pop .chk-l{font-size:12.5px;padding:4px 8px}
 .lf-th{cursor:pointer;user-select:none;white-space:nowrap}
 .lf-th:hover{color:var(--fg)}
-.lf-table{min-width:900px}
+.lf-table{min-width:1000px;table-layout:fixed}
+.lf-table th,.lf-table td{padding:0 10px;height:40px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lf-table th{height:42px}
+.lf-table .lt{display:flex;align-items:center;gap:8px;min-width:0}
+.lf-table .lt .ttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--accent);font-weight:600}
+.lf-table .lt .tag{flex:0 1 auto;max-width:120px;overflow:hidden;text-overflow:ellipsis}
+.lf-table .lt .pill{flex:0 0 auto}
+.lf-table td .pill{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.lf-table td.muted{color:var(--muted)}
 .sr-stage summary{cursor:pointer;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .sr-stage .sr-sum{color:var(--muted);font-size:12.5px}
 .sr-stage[open] summary{margin-bottom:8px}
@@ -1194,10 +1202,11 @@ function dealsList(all,pid){ const lf=lfGet(), sts=stagesOf(pid), fs=dealFields(
   if(!deals.length) return h+'<div class="panel">'+emptyBox('Сделок не найдено',S.q||dfGet().preset!=='open'?'Измените фильтры или поиск.':'Добавьте сделку кнопкой «+ Сделка».')+'</div>';
   const cols=[['title','Сделка'],['stage','Этап'],['budget','Бюджет','r'],['contact','Контакт'],['owner','Ответственный'],['createdAt','Создана'],['updatedAt','Обновлена']].concat(lf.cols.map(id=>{ const f=fs.find(x=>x.id===id); return f?[f.id,f.name]:null }).filter(Boolean));
   const th=c=>'<th class="'+(c[2]||'')+' lf-th" data-a="lf-sort" data-k="'+esc(c[0])+'">'+esc(c[1])+(lf.sort===c[0]?(lf.dir==='asc'?' ↑':' ↓'):'')+'</th>';
-  h+='<div class="tablewrap"><table class="lf-table"><thead><tr>'+cols.map(th).join('')+'</tr></thead><tbody>'+deals.slice(0,LIM).map(d=>{ const st=stageOf(d.stage), c=S.contacts[d.contact], co=S.companies[d.company];
-    return '<tr data-a="open-deal" data-id="'+esc(d.id)+'"'+(S.bulk&&S.bulk.has(d.id)?' class="sel"':'')+'><td><b>'+esc(d.title)+'</b>'+(d.unread>0?' <span class="pill ok">💬 '+d.unread+'</span>':'')+(co?'<div style="color:var(--muted);font-size:12.5px">'+esc(co.name)+'</div>':'')+((d.tags||[]).length?'<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:4px">'+d.tags.map(t=>tagHtml(t)).join('')+'</div>':'')+'</td>'+
-      '<td><span class="pill '+(d.stage===WON?'ok':d.stage===LOST?'bad':'')+'"><i style="background:'+st.color+'"></i>'+esc(st.name)+'</span></td><td class="r num"><b>'+rub(d.budget)+'</b></td><td>'+esc(c?c.name:'—')+(c&&c.phone?'<div class="num" style="color:var(--muted);font-size:12.5px">'+esc(c.phone)+'</div>':'')+'</td><td>'+esc(memberName(d.owner))+'</td>'+
-      '<td class="num">'+esc(fmtDate(d.createdAt))+'</td><td class="num">'+esc(fmtDate(d.updatedAt))+'</td>'+
+  const W={title:'34%',stage:'150px',budget:'110px',contact:'170px',owner:'150px',createdAt:'100px',updatedAt:'100px'};
+  h+='<div class="tablewrap"><table class="lf-table"><colgroup>'+cols.map(c=>'<col style="width:'+(W[c[0]]||'150px')+'">').join('')+'</colgroup><thead><tr>'+cols.map(th).join('')+'</tr></thead><tbody>'+deals.slice(0,LIM).map(d=>{ const st=stageOf(d.stage), c=S.contacts[d.contact], co=S.companies[d.company];
+    return '<tr data-a="open-deal" data-id="'+esc(d.id)+'"'+(S.bulk&&S.bulk.has(d.id)?' class="sel"':'')+'><td title="'+esc(d.title+(co?' · '+co.name:''))+'"><div class="lt"><span class="ttl">'+esc(d.title)+'</span>'+(d.unread>0?'<span class="pill ok">💬 '+d.unread+'</span>':'')+(d.tags||[]).slice(0,2).map(t=>tagHtml(t)).join('')+((d.tags||[]).length>2?'<span class="tag-more">+'+(d.tags.length-2)+'</span>':'')+'</div></td>'+
+      '<td><span class="pill '+(d.stage===WON?'ok':d.stage===LOST?'bad':'')+'"><i style="background:'+st.color+'"></i>'+esc(st.name)+'</span></td><td class="r num"><b>'+rub(d.budget)+'</b></td><td title="'+esc(c?(c.name+(c.phone?' · '+c.phone:'')):'')+'">'+esc(c?c.name:'—')+'</td><td>'+esc(memberName(d.owner))+'</td>'+
+      '<td class="num muted">'+esc(fmtDate(d.createdAt))+'</td><td class="num muted">'+esc(fmtDate(d.updatedAt))+'</td>'+
       lf.cols.map(id=>fs.some(f=>f.id===id)?'<td>'+esc(fieldText((d.f||{})[id])||'—')+'</td>':'').join('')+'</tr>' }).join('')+'</tbody></table></div>';
   return h }
 // ---------- Фильтр сделок (кнопка в строке поиска, как в amoCRM) ----------
