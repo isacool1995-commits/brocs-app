@@ -344,8 +344,9 @@ module.exports = async (req, res) => {
       if (p.file_uuid && drive) { const H = { headers: { Authorization: 'Bearer ' + TOKEN } };
         const m1 = await fetch(drive + '/v1.0/files/' + p.file_uuid, H); steps.meta1 = m1.status;
         const m2 = await fetch(drive + '/v1.0/files?filter[uuid][]=' + encodeURIComponent(p.file_uuid), H); const j2 = m2.ok ? await m2.json().catch(() => null) : null; steps.meta2 = m2.status + ' files=' + (j2 && j2._embedded && j2._embedded.files ? j2._embedded.files.length : 0);
-        const meta = j2 && j2._embedded && j2._embedded.files && j2._embedded.files[0]; steps.links = meta ? Object.keys(meta._links || {}) : null;
+        const meta = j2 && j2._embedded && j2._embedded.files && j2._embedded.files[0]; steps.links = meta ? Object.keys(meta._links || {}) : null; const fl = (j2 && j2._embedded && j2._embedded.files) || []; steps.keys = fl[0] ? Object.keys(fl[0]) : []; steps.match = fl.filter(x => JSON.stringify(x).includes(p.file_uuid)).length; steps.matchVer = fl.filter(x => JSON.stringify(x).includes(p.version_uuid)).length; steps.next = !!(j2 && j2._links && j2._links.next); steps.pageLinks = Object.keys((j2 && j2._links) || {});
         const href = meta && meta._links && meta._links.download && meta._links.download.href; if (href) { const fr = await fetch(href, H); steps.dl = fr.status + ' ' + fr.headers.get('content-type'); }
+        for (const u of ['/v1.0/files/' + p.file_uuid + '?with=versions', '/v1.0/files?filter[uuids][]=' + p.file_uuid, '/v1.0/files?uuid=' + p.file_uuid, '/v1.0/files/' + p.file_uuid + '/versions/' + p.version_uuid + '/download']) { const rr = await fetch(drive + u, H); steps[u.slice(0, 40)] = rr.status; }
         const v = p.version_uuid; if (v) { const m3 = await fetch(drive + '/v1.0/files/' + p.file_uuid + '/versions/' + v, H); steps.ver = m3.status; } }
       return res.json(steps);
     }
