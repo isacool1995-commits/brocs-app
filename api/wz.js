@@ -113,7 +113,9 @@ module.exports = async (req, res) => {
       if (req.method !== 'POST') return res.status(405).json({ error: 'Нужен POST-запрос.' });
       const b = body(req);
       const text = String(b.text || '').trim();
-      if (!text) return res.status(400).json({ error: 'Напишите сообщение.' });
+      // Файл из шаблона: только из хранилища шаблонов «Брокс» (открытая ссылка Supabase Storage)
+      const file = b.file && /^https:\/\/jlundeidupshqltjjrva\.supabase\.co\/storage\/v1\/object\/public\/templates\//.test(String(b.file.url || '')) ? b.file : null;
+      if (!text && !file) return res.status(400).json({ error: 'Напишите сообщение.' });
       if (text.length > 4000) return res.status(400).json({ error: 'Сообщение длиннее 4000 символов.' });
       const channel = ['whatsapp', 'telegram', 'max', 'instagram'].includes(b.channel) ? b.channel : 'whatsapp';
       const row = await dealAs(token, b.deal);
@@ -131,21 +133,28 @@ module.exports = async (req, res) => {
       if (!chatId) return res.status(400).json({ error: 'У контакта нет ' + (channel === 'whatsapp' ? 'телефона' : 'чата ' + NAMES[channel]) + '.' });
       const crmMessageId = newId();
       // Сотрудники в Wazzup — это пользователи amoCRM, поэтому автора указываем по amoId. Не принял — отправляем без автора.
-      const msg = { channelId: ch.id, chatType: channel, chatId, text, crmMessageId };
-      let r = await wz('POST', 'message', me.amoId ? Object.assign({ crmUserId: String(me.amoId) }, msg) : msg);
-      if (!r.ok && me.amoId) r = await wz('POST', 'message', Object.assign({}, msg, { crmMessageId: newId() }));
+      // Текст и файл в Wazzup — разные сообщения: сначала текст, затем файл
+      const sendOne = async extra => { const msg = Object.assign({ channelId: ch.id, chatType: channel, chatId, crmMessageId: newId() }, extra);
+        let rr = await wz('POST', 'message', me.amoId ? Object.assign({ crmUserId: String(me.amoId) }, msg) : msg);
+        if (!rr.ok && me.amoId) rr = await wz('POST', 'message', Object.assign({}, msg, { crmMessageId: newId() }));
+        return rr; };
+      let r = text ? await sendOne({ text }) : null, fr = null;
+      if ((!r || r.ok) && file) { fr = await sendOne({ contentUri: file.url }); if (!r) r = fr; }
       // Полный ответ Wazzup на последнюю отправку — для разбора, если снова откажет
       await putDoc('config', 'messaging_send', { provider: 'wazzup', ok: r.ok, status: r.status, body: r.ok ? null : r.body, channel: ch.id, at: new Date().toISOString() }).catch(() => {});
       if (!r.ok) {
         const d = r.body && Array.isArray(r.body.data) && r.body.data[0];
         return res.status(400).json({ error: 'Wazzup не отправил сообщение: ' + ((d && (d.description || d.code)) || wzError(r)) });
       }
-      const now = new Date().toISOString(), msgId = (r.body && r.body.messageId) || crmMessageId;
-      const doc = { deal: row.id, contact: row.data.contact, owner: row.data.owner || '', channel, dir: 'out', text, type: 'text',
-        from: ch.phone || '', chatId, source: 'crm', by: user.id, msgId, status: 'sent', provider: 'wazzup', at: now };
-      const id = 'wz_' + String(msgId).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
-      await putDoc('chat', id, doc);
-      return res.json({ ok: true, id, data: doc });
+      const now = new Date().toISOString(), out = [];
+      const save = async (resp, extra) => { const msgId = (resp.body && resp.body.messageId) || newId();
+        const doc = Object.assign({ deal: row.id, contact: row.data.contact, owner: row.data.owner || '', channel, dir: 'out', text: '', type: 'text',
+          from: ch.phone || '', chatId, source: 'crm', by: user.id, msgId, status: 'sent', provider: 'wazzup', at: now }, extra);
+        const id = 'wz_' + String(msgId).replace(/[^A-Za-z0-9_.~:@+-]/g, ''); await putDoc('chat', id, doc); out.push({ id, data: doc }); };
+      if (text) await save(r, { text });
+      if (fr && fr.ok) await save(fr, { type: /^image\//.test(file.type || '') ? 'image' : 'document', media_url: file.url, file_name: String(file.name || 'Файл').slice(0, 200) });
+      if (file && fr && !fr.ok) return res.status(400).json({ error: 'Текст отправлен, файл — нет: ' + wzError(fr), sent: out });
+      return res.json(Object.assign({ ok: true, sent: out }, out[0] || {}));
     }
 
     if (a === 'iframe') {

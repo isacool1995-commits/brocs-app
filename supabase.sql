@@ -539,3 +539,12 @@ create index if not exists docs_contacts_phone on public.docs ((data->>'phone'))
 create index if not exists docs_contacts_chatwa on public.docs ((data->>'chat_whatsapp')) where col = 'contacts';
 create index if not exists docs_deals_contact on public.docs ((data->>'contact')) where col = 'deals';
 create index if not exists docs_chat_msgid on public.docs ((data->>'msgId')) where col = 'chat';
+
+-- Файлы шаблонов сообщений: открытое чтение по ссылке (Wazzup забирает файл по ней), загрузка и удаление — только администратор.
+insert into storage.buckets (id, name, public, file_size_limit) values ('templates', 'templates', true, 52428800) on conflict (id) do update set public = true, file_size_limit = 52428800;
+drop policy if exists templates_admin_insert on storage.objects;
+drop policy if exists templates_admin_update on storage.objects;
+drop policy if exists templates_admin_delete on storage.objects;
+create policy templates_admin_insert on storage.objects for insert to authenticated with check (bucket_id = 'templates' and public.is_admin());
+create policy templates_admin_update on storage.objects for update to authenticated using (bucket_id = 'templates' and public.is_admin());
+create policy templates_admin_delete on storage.objects for delete to authenticated using (bucket_id = 'templates' and public.is_admin());

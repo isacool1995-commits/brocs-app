@@ -160,6 +160,12 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .call-btn{white-space:nowrap}
 .cf-more{grid-column:1/-1}
 .more-note{color:var(--muted);font-size:12.5px;padding:8px 12px;margin:0}
+.tpl-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px;max-height:220px;overflow:auto}
+.tpl-item{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:8px 10px;cursor:pointer;font:inherit;color:var(--fg)}
+.tpl-item:hover{border-color:var(--accent);background:var(--surface-2)}
+.tpl-item span{color:var(--muted);font-size:12.5px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.tpl-item em{font-style:normal;font-size:12.5px;color:var(--accent);font-weight:700}
+#waFile:empty{display:none}
 .wa-btn{background:#25D366;border-color:#25D366;color:#fff;font-weight:800;white-space:nowrap}
 .wa-btn:hover{background:#1ebe5a}
 .wz-frame{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.35);display:grid;place-items:center;padding:16px}
@@ -1339,7 +1345,7 @@ function drawMailBoxes(){ const boxes=S.boxes||[];
     '<div class="grid2"><label class="f">Сервер SMTP<input class="inp" id="mb-smtp" placeholder="smtp.mail.ru"></label><label class="f">Порт SMTP<input class="inp num" id="mb-smtp-port" type="number" value="465"></label></div></div>',
     '<button class="btn" data-a="close">Закрыть</button><button class="btn primary" data-a="mail-box-add">Проверить и подключить</button>') }
 // ---------- Настройки ----------
-const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония'],['amo','Перенос из amoCRM']];
+const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония'],['amo','Перенос из amoCRM'],['tpl','Шаблоны']];
 // Связь с ProfitBot считаем рабочей, если от него пришло хотя бы одно событие (тест или сообщение).
 const msgProvider=()=>(((S.config&&S.config.messaging)||{}).provider)||'profitbot';
 // Каналы Wazzup, с которыми работает «Брокс»: все подключённые или отмеченные в «Настройки → Мессенджеры».
@@ -1607,7 +1613,7 @@ const TIMEZONES=[['Asia/Almaty','(GMT +05:00) Алматы, Астана'],['Asi
 function vSettings(){
   if(!isBoss()) return '<div class="vh"><h1>Настройки</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Настройки меняет администратор.')+'</div>';
   const t=SET_TABS.some(x=>x[0]===S.setTab)?S.setTab:'general';
-  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging,pbx:vSetPbx,amo:vSetAmo}[t])()+'</div></div>' }
+  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging,pbx:vSetPbx,amo:vSetAmo,tpl:vSetTpl}[t])()+'</div></div>' }
 function vSetGeneral(){ const g=gen();
   const sel=(k,opts,v)=>'<select class="inp" id="g-'+k+'" data-a="gen-set" data-k="'+k+'">'+opts.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v)===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select>';
   const row=(l,c)=>'<label class="set-row"><span>'+l+'</span>'+c+'</label>';
@@ -1673,7 +1679,7 @@ function vSetup(){
 
 // ---------- окна ----------
 function closeOverlay(){ S.overlay=null; $('#overlay').innerHTML=''; syncHash() }
-function openOverlay(o){ S.overlay=o; setTimeout(syncHash,0); ({sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
+function openOverlay(o){ S.overlay=o; setTimeout(syncHash,0); ({tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
 function applyLock(o){ const root=$('#overlay'); applyPerms(root); const ent={deal:'deals',task:'tasks',contact:'contacts',company:'companies'}[o.kind];
   if(!ent||o.isNew||S.overlay!==o) return; const rec=S[ent][o.id]; if(!rec) return; const ed=can(ent,'edit',rec), dl=can(ent,'del',rec);
   root.querySelectorAll('[data-a="deal-del"],[data-a="task-del"],[data-a="contact-del"],[data-a="company-del"]').forEach(b=>{ b.hidden=!dl });
@@ -1692,6 +1698,24 @@ const TEMPLATES=[
   ['Рассрочка','{имя}, по вашему заказу на {сумма} доступна оплата в рассрочку. Оформляем?'],
   ['Напоминание','{имя}, напоминаем об оплате {сумма}. Если уже оплатили, пришлите, пожалуйста, чек.']
 ];
+// Шаблоны сообщений: свои из «Настройки → Шаблоны» (текст и файл), иначе встроенные. {имя} и {сумма} подставляются.
+function msgTemplates(){ const l=((S.config&&S.config.templates)||{}).list; return Array.isArray(l)&&l.length?l:TEMPLATES.map((t,i)=>({id:'b'+i,name:t[0],text:t[1]})) }
+const fileIcon=f=>/^image\//.test((f&&f.type)||'')?'🖼':'📎';
+function vSetTpl(){ const l=((S.config&&S.config.templates)||{}).list||[];
+  let h='<div class="vh"><h1>Шаблоны сообщений</h1><button class="btn primary" data-a="tpl-new">+ Шаблон</button></div>';
+  h+='<p class="notice" style="margin:0">Шаблоны видны всем сотрудникам во вкладке «Шаблоны» в сделке. В тексте можно писать {имя} — подставится имя клиента, {сумма} — бюджет сделки. К шаблону можно прикрепить файл: КП, прайс, договор, фото (до 50 МБ).'+(l.length?'':' Пока своих шаблонов нет — в сделке показываются стандартные: Приветствие, Счёт и другие.')+'</p>';
+  if(l.length) h+='<section class="panel"><div class="body">'+l.map(t=>'<div class="row" data-a="tpl-edit" data-id="'+esc(t.id)+'"><div class="grow"><div class="t">'+esc(t.name)+'</div><div class="m">'+esc(String(t.text||'').slice(0,140))+(t.file?' · '+fileIcon(t.file)+' '+esc(t.file.name):'')+'</div></div><span class="btn sm ghost">Изменить</span></div>').join('')+'</div></section>';
+  return h }
+function drawTplEdit(){ const o=S.overlay, l=((S.config&&S.config.templates)||{}).list||[], t=o.isNew?{name:'',text:'',file:null}:(l.find(x=>x.id===o.id)||{name:'',text:''}); o.file=o.file===undefined?(t.file||null):o.file;
+  modal(o.isNew?'Новый шаблон':'Шаблон',
+    '<label class="f">Название<input class="inp" id="tp-name" maxlength="60" value="'+esc(t.name)+'" placeholder="Например: КП по регистрации"></label>'+
+    '<label class="f">Текст сообщения<textarea class="inp" id="tp-text" rows="5" placeholder="{имя}, здравствуйте! Направляем коммерческое предложение…">'+esc(t.text||'')+'</textarea></label>'+
+    '<div class="f">Файл<div class="crow">'+(o.file?'<span class="pill">'+fileIcon(o.file)+' '+esc(o.file.name)+'</span><button type="button" class="btn sm ghost danger" data-a="tp-file-del">Убрать</button>':'<input type="file" id="tp-file" class="inp" style="height:auto;padding:6px">')+'</div><span class="set-hint" style="margin:0">Необязательно. Клиент получит файл отдельным сообщением после текста.</span></div>',
+    (o.isNew?'':'<button class="btn danger" data-a="tpl-del">Удалить</button>')+'<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="tpl-save">'+(o.isNew?'Создать':'Сохранить')+'</button>') }
+// Шаблон в сделке: текст в поле WhatsApp, файл — во вложение к сообщению
+function applyTpl(t){ const o=S.overlay; if(!o||o.isNew) return; const tab=document.querySelector('.ctabs [data-v="wa"]'); if(tab) tab.click();
+  const w=$('#waText'); w.value=fillTpl(t.text||'',S.deals[o.id]); o.waFile=t.file||null; drawWaFile(); updateWa(); w.focus() }
+function drawWaFile(){ const b=$('#waFile'); if(!b) return; const f=(S.overlay||{}).waFile; b.innerHTML=f?'<span class="pill">'+fileIcon(f)+' '+esc(f.name)+'</span><button type="button" class="btn sm ghost" data-a="wa-file-del" aria-label="Убрать файл">×</button>':'' }
 function dealPhone(d){ const c=S.contacts[d.contact], co=S.companies[d.company]; let p=String((c&&c.phone)||(co&&co.phone)||'').replace(/\D/g,'');
   if(p.length===11&&p[0]==='8') p='7'+p.slice(1); if(p.length===10) p='7'+p; return p.length>=11?p:'' }
 function fmtPhone(p){ return p.length===11?'+'+p[0]+' '+p.slice(1,4)+' '+p.slice(4,7)+' '+p.slice(7,9)+' '+p.slice(9):'+'+p }
@@ -1706,12 +1730,13 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   const coOpts='<option value="">Клиент не выбран</option>'+vis('companies').sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')).map(c=>'<option value="'+esc(c.id)+'"'+(d.company===c.id?' selected':'')+'>'+esc(c.name)+(c.city?' · '+esc(c.city):'')+'</option>').join('')+'<option value="__new">+ Новый клиент…</option>';
   const composer=o.isNew?'<div class="composer"><p style="margin:0;color:var(--muted)">Переписка, примечания и задачи появятся после создания сделки.</p></div>':
    '<div class="composer">'+
-    '<div class="ctabs" role="tablist"><button role="tab" data-a="ctab" data-v="wa" aria-selected="true"><i class="dot" id="waDot"></i>WhatsApp</button><button role="tab" data-a="ctab" data-v="note" aria-selected="false">Примечание</button><button role="tab" data-a="ctab" data-v="task" aria-selected="false">Задача</button>'+(allowedViews().includes('mail')?'<button type="button" data-a="deal-mail" title="Написать письмо клиенту">✉ Письмо</button>':'')+'</div>'+
-    '<div id="cp-wa" class="cpane"><div class="tpls">'+TEMPLATES.map((t,i)=>'<button type="button" data-a="tpl" data-i="'+i+'">'+esc(t[0])+'</button>').join('')+'</div>'+
+    '<div class="ctabs" role="tablist"><button role="tab" data-a="ctab" data-v="wa" aria-selected="true"><i class="dot" id="waDot"></i>WhatsApp</button><button role="tab" data-a="ctab" data-v="note" aria-selected="false">Примечание</button><button role="tab" data-a="ctab" data-v="task" aria-selected="false">Задача</button><button role="tab" data-a="ctab" data-v="tpl" aria-selected="false">Шаблоны</button>'+(allowedViews().includes('mail')?'<button type="button" data-a="deal-mail" title="Написать письмо клиенту">✉ Письмо</button>':'')+'</div>'+
+    '<div id="cp-wa" class="cpane"><div class="tpls">'+msgTemplates().slice(0,6).map(t=>'<button type="button" data-a="tpl" data-id="'+esc(t.id)+'">'+esc(t.name)+(t.file?' '+fileIcon(t.file):'')+'</button>').join('')+'</div><div class="crow" id="waFile"></div>'+
      '<textarea class="inp" id="waText" rows="2" placeholder="Сообщение клиенту…"></textarea>'+
      '<div class="crow"><span class="waTo" id="waTo"></span><select class="inp" id="chatChannel" style="width:auto;height:30px" aria-label="Мессенджер">'+[['whatsapp','WhatsApp'],['telegram','Telegram'],['max','MAX']].map(([k,l])=>'<option value="'+k+'"'+(k===lastChannel(o.id)?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
      (msgProvider()==='wazzup'?'<button type="button" class="btn sm ghost" data-a="wz-history" title="Вся переписка с клиентом из Wazzup">💬 Вся переписка</button>':'')+
      '<a class="btn sm ghost" id="waSend" data-a="wa-send" href="#" target="_blank" rel="noopener" title="Открыть чат в приложении WhatsApp">Открыть WhatsApp</a><button type="button" class="btn sm wa" data-a="chat-send">Отправить</button></div></div>'+
+    '<div id="cp-tpl" class="cpane" hidden><div class="tpl-list">'+msgTemplates().map(t=>'<button type="button" class="tpl-item" data-a="tpl" data-id="'+esc(t.id)+'"><b>'+esc(t.name)+'</b><span>'+esc(String(t.text||'').slice(0,120))+'</span>'+(t.file?'<em>'+fileIcon(t.file)+' '+esc(t.file.name)+'</em>':'')+'</button>').join('')+'</div>'+(isBoss()?'<span class="set-hint" style="margin:0">Свои шаблоны с файлами добавляются в «Настройки → Шаблоны».</span>':'')+'</div>'+
     '<div id="cp-note" class="cpane" hidden><textarea class="inp" id="noteText" rows="2" placeholder="Что обсудили с клиентом? Примечание видит вся команда."></textarea><div class="crow"><span class="waTo"></span><button type="button" class="btn sm primary" data-a="note-add">Добавить примечание</button></div></div>'+
     '<div id="cp-task" class="cpane" hidden><input class="inp" id="qt-text" placeholder="Что сделать: позвонить, отправить КП…"><div class="crow"><select class="inp" id="qt-type" style="width:auto">'+TASK_TYPES.map(x=>'<option>'+x+'</option>').join('')+'</select><input class="inp" id="qt-due" type="datetime-local" style="width:auto" value="'+toLocalInput((()=>{const x=new Date();x.setDate(x.getDate()+1);x.setHours(10,0,0,0);return x.toISOString()})())+'"><select class="inp" id="qt-owner" style="width:auto">'+memberOptions(d.owner||S.me,true)+'</select><button type="button" class="btn sm primary" data-a="qt-add">Поставить задачу</button></div></div>'+
    '</div>';
@@ -2012,17 +2037,36 @@ const A={
   'open-deal':el=>openOverlay({kind:'deal',id:el.dataset.id}),
   'deal-del':()=>{ const id=S.overlay.id; confirmBox('Удалить сделку «'+(S.deals[id]||{}).title+'»?','Удалить',async()=>{ if(await del('deals',id)){ closeOverlay(); toast('Сделка удалена') } }) },
   'note-add':async()=>{ const t=$('#noteText'); const v=t.value.trim(); if(!v){ t.focus(); return } t.value=''; if(!await logNote('note',v)) t.value=v },
-  ctab:el=>{ document.querySelectorAll('.ctabs button').forEach(b=>b.setAttribute('aria-selected',String(b===el))); ['wa','note','task'].forEach(k=>{ $('#cp-'+k).hidden=k!==el.dataset.v });
+  ctab:el=>{ document.querySelectorAll('.ctabs button').forEach(b=>b.setAttribute('aria-selected',String(b===el))); ['wa','note','task','tpl'].forEach(k=>{ const p=$('#cp-'+k); if(p) p.hidden=k!==el.dataset.v });
     const f=$('#cp-'+el.dataset.v+' textarea, #cp-'+el.dataset.v+' input'); if(f) f.focus() },
-  tpl:el=>{ const t=$('#waText'); t.value=fillTpl(TEMPLATES[+el.dataset.i][1],S.deals[S.overlay.id]); updateWa(); t.focus() },
+  tpl:el=>{ const t=msgTemplates().find(x=>x.id===el.dataset.id); if(t) applyTpl(t) },
+  'wa-file-del':()=>{ if(S.overlay) S.overlay.waFile=null; drawWaFile() },
+  'tpl-new':()=>{ if(isBoss()) openOverlay({kind:'tpledit',isNew:true}) },
+  'tpl-edit':el=>{ if(isBoss()) openOverlay({kind:'tpledit',id:el.dataset.id}) },
+  'tp-file-del':()=>{ S.overlay.file=null; drawTplEdit() },
+  'tpl-del':async()=>{ const o=S.overlay, l=(((S.config&&S.config.templates)||{}).list||[]).filter(x=>x.id!==o.id);
+    if(await saveConfig('templates',{list:l})){ toast('Шаблон удалён'); closeOverlay(); render(true) } },
+  'tpl-save':async el=>{ const o=S.overlay, name=$('#tp-name').value.trim(), text=$('#tp-text').value.trim(), inp=$('#tp-file');
+    if(!name){ toast('Введите название шаблона'); $('#tp-name').focus(); return }
+    let file=o.file||null; const f=inp&&inp.files&&inp.files[0];
+    if(!text&&!file&&!f){ toast('Добавьте текст или файл'); return }
+    el.disabled=true; el.textContent='Сохраняем…';
+    try{ if(f){ if(f.size>50*1024*1024) throw new Error('Файл больше 50 МБ');
+        const path=Date.now().toString(36)+'-'+f.name.replace(/[^A-Za-z0-9._-]+/g,'_').slice(-80);
+        const up=await sb.storage.from('templates').upload(path,f,{contentType:f.type||'application/octet-stream',upsert:false}); if(up.error) throw new Error('Файл не загрузился: '+up.error.message);
+        file={url:sb.storage.from('templates').getPublicUrl(path).data.publicUrl,name:f.name,type:f.type||'',size:f.size,path} }
+      const l=(((S.config&&S.config.templates)||{}).list||[]).slice(), t={id:o.isNew?'t'+Date.now().toString(36):o.id,name:name.slice(0,60),text,file};
+      const i=l.findIndex(x=>x.id===t.id); if(i<0) l.push(t); else l[i]=t;
+      if(await saveConfig('templates',{list:l})){ toast(o.isNew?'Шаблон создан':'Сохранено'); closeOverlay(); render(true) } }
+    catch(e){ toast(e.message); el.disabled=false; el.textContent=o.isNew?'Создать':'Сохранить' } },
   'wa-send':async(el,e)=>{ const t=$('#waText'), v=t.value.trim(), d=S.deals[S.overlay.id];
     if(!dealPhone(d)){ e.preventDefault(); toast('Добавьте телефон контактному лицу или клиенту'); return }
     if(!v){ e.preventDefault(); toast('Напишите сообщение или выберите шаблон'); t.focus(); return }
     updateWa(); t.value=''; if(!await logNote('wa_out',v)) t.value=v; updateWa() },
-  'chat-send':async el=>{ const t=$('#waText'), v=t.value.trim(); if(!v){ toast('Напишите сообщение или выберите шаблон'); t.focus(); return }
+  'chat-send':async el=>{ const t=$('#waText'), v=t.value.trim(), wf=S.overlay.waFile||null; if(!v&&!wf){ toast('Напишите сообщение или выберите шаблон'); t.focus(); return }
     if(!sb){ toast('Отправка работает только на сайте'); return }
     el.disabled=true; el.textContent='Отправляем…';
-    try{ const j=await apiChat({deal:S.overlay.id,channel:($('#chatChannel')||{}).value||'whatsapp',text:v,from:S.overlay.waFrom||''}); S.chat[j.id]=j.data; t.value=''; updateWa(); renderDealLive(true) }
+    try{ const j=await apiChat({deal:S.overlay.id,channel:($('#chatChannel')||{}).value||'whatsapp',text:v,from:S.overlay.waFrom||'',file:wf}); (j.sent||[{id:j.id,data:j.data}]).forEach(x=>{ if(x.id) S.chat[x.id]=x.data }); t.value=''; S.overlay.waFile=null; drawWaFile(); updateWa(); renderDealLive(true) }
     catch(e){ toast(e.message) }
     el.disabled=false; el.textContent='Отправить' },
   'wa-in':async()=>{ const t=$('#waText'), v=t.value.trim(); if(!v){ toast('Вставьте в поле текст ответа клиента'); t.focus(); return }
