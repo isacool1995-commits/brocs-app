@@ -185,6 +185,19 @@ module.exports = async (req, res) => {
       return res.json({ ok: true, ext, to, uuid: j.data && j.data.uuid });
     }
 
+    if (a === 'webrtc') {
+      // Данные для телефона в браузере (Verto/WebRTC): onlinePBX отдаёт их в user/get.json, поле webrtc.
+      // Сотрудник получает их только для своего внутреннего номера, который назначил администратор.
+      const ext = String(me.ext || '').trim();
+      if (!ext) return res.status(400).json({ error: 'Вам не назначен внутренний номер. Администратор задаёт его в «Настройки → Пользователи».' });
+      const j = await pbx('user/get.json', { num: ext });
+      const list = Array.isArray(j.data) ? j.data : (j.data ? [j.data] : []);
+      const u = list.find(x => x && String(x.num) === ext) || list[0];
+      const w = u && u.webrtc;
+      if (String(j.status) !== '1' || !w || !w.password) return res.status(404).json({ error: 'onlinePBX не выдал данные для звонков из браузера по номеру ' + ext + '.' });
+      return res.json({ ok: true, ext, host: w.host || '', user: w.user || '', password: w.password, domain: await pbxDomain() });
+    }
+
     if (a === 'rec') {
       const uuid = String((req.query && req.query.uuid) || '').replace(/[^A-Za-z0-9-]/g, '');
       // Запись доступна тому, кто видит сам звонок в ленте: проверяем правами сотрудника.
