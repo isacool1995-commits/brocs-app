@@ -1256,7 +1256,7 @@ function vConnect(){ const c=sipCfg(), dom=pbxDom(), ext=myExt(); let ws;
     .then(()=>{ if(SIP.ws!==ws) return; SIP.state='on'; SIP.err=''; SIP.retry=0; renderSip();
       clearInterval(SIP.pingT); SIP.pingT=setInterval(()=>vSend('echo',{}).catch(()=>{}),25000) })
     .catch(e=>{ if(SIP.ws!==ws) return; SIP.want=false; SIP.state='error';
-      SIP.err=/auth/i.test(e.message)||e.code===-32001?'Неверный пароль номера '+ext+'. Скопируйте его заново из панели onlinePBX.':'Не удалось подключить номер '+ext+': '+e.message; renderSip(); try{ ws.close() }catch(x){} });
+      SIP.err=/auth/i.test(e.message)||e.code===-32001?'onlinePBX не пустил номер '+ext+' в браузер: пароль не подошёл или для номера не открыт доступ WebRTC. Повторно не подключаем, чтобы АТС не заблокировала номер.':'Не удалось подключить номер '+ext+': '+e.message; renderSip(); try{ ws.close() }catch(x){} });
   ws.onmessage=e=>{ let m; try{ m=JSON.parse(e.data) }catch(x){ return }
     if(m.id!=null&&!m.method){ const p=SIP.pend[m.id]; if(!p) return; delete SIP.pend[m.id];
       if(m.error) p.bad(Object.assign(new Error(m.error.message||'Ошибка АТС'),{code:m.error.code})); else p.ok(m.result||{}); return }
