@@ -561,3 +561,16 @@ begin
     order by d.updated_at limit 900;
   return query select null::text, null::jsonb, to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
 end $$;
+
+-- Перенесённая из amoCRM переписка помечена imp = true (а не source = 'amo': так помечены и живые сообщения Wazzup, отправленные из amoCRM).
+create or replace function public.docs_changed(p_col text, p_since timestamptz)
+returns table(id text, data jsonb, last_id text)
+language plpgsql stable security definer set search_path = public as $$
+begin
+  return query select d.id, public.docs_lite(p_col, case when p_col in ('deals','contacts') then 'lite' else '' end, d.data), null::text
+    from public.docs d where d.col = p_col and d.updated_at > p_since and public.docs_can_view(p_col, d.data)
+      and not (p_col = 'chat' and d.data->>'imp' = 'true')
+    order by d.updated_at limit 900;
+  return query select null::text, null::jsonb, to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
+end $$;
+update public.docs set data = data || '{"imp":true}'::jsonb where col = 'chat' and id like 'c\_amo\_%' and not (data ? 'imp');

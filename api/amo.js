@@ -248,7 +248,7 @@ async function savePins(id, pins) {
 // Одна пачка: сделки amoCRM от новых к старым, начиная ниже номера after. Возвращает итоги пачки.
 // Вся лента сделки: закреплённое всегда в первой странице, сообщения — по страницам (ссылка next).
 async function timelineAll(amoId) {
-  let url = 'https://' + DOMAIN + '/ajax/v3/leads/' + amoId + '/events_timeline', out = [];
+  let url = 'https://' + DOMAIN + '/ajax/v3/leads/' + amoId + '/events_timeline', out = [], chats = {};
   for (let page = 0; page < 8 && url; page++) {
     let r = null;
     for (let t = 0; t < 4 && !r; t++) {
@@ -261,27 +261,45 @@ async function timelineAll(amoId) {
     }
     if (!r) throw new Error('amoCRM не отдал ленту сделки ' + amoId);
     out = out.concat((r._embedded && r._embedded.items) || []);
+    const ch = r._embedded && r._embedded.chats; if (ch && typeof ch === 'object' && !Array.isArray(ch)) Object.assign(chats, ch);
     const next = r._links && r._links.next && r._links.next.href;
     url = next ? (/^https?:/.test(next) ? next : 'https://' + DOMAIN + next) : '';
   }
+  out.chats = chats;
   return out;
 }
 // Сообщения мессенджеров: 89 — от клиента, 90 — клиенту. Канал определяем по источнику (Wazzup, ProfitBot…).
 const chanOf = o => /telegram|tg/i.test(o || '') ? 'telegram' : /instagram|insta/i.test(o || '') ? 'instagram' : /max/i.test(o || '') && !/wazzup|whats/i.test(o || '') ? 'max' : 'whatsapp';
+// Наш номер по названию канала: «[WA] 77059525587» — номер целиком, «WA/5134» — по последним цифрам среди наших номеров.
+let ourNums = null;
+async function ourLines() {
+  if (ourNums) return ourNums;
+  const m = (await getDoc('config', 'messaging')) || {}, wz = ((await getDoc('config', 'messaging_wz')) || {}).channels || [];
+  ourNums = [...new Set(String(m.numbers || '').split(/[,;\s]+/).map(normPhone).concat(wz.map(c => normPhone(c.phone))).filter(Boolean))];
+  return ourNums;
+}
+function lineOf(chats, chatId, nums) {
+  const c = chats && chats[chatId]; if (!c) return { from: '', line: '' };
+  const names = Object.values(c.contacts || {}).map(x => x && x.source_name).filter(Boolean);
+  const line = names[0] || ''; const dg = line.replace(/\D/g, '');
+  const from = dg.length >= 10 ? normPhone(dg) : dg.length >= 3 ? (nums.find(n => n.endsWith(dg)) || '') : '';
+  return { from, line };
+}
 async function saveChats(id, items) {
   const deal = await getDoc('deals', id); if (!deal) return 0;
   // Сообщения, что уже пришли в «Брокс» через Wazzup/ProfitBot, не дублируем (тот же текст ±3 минуты).
   const ex = await sb('/rest/v1/docs?col=eq.chat&data->>deal=eq.' + encodeURIComponent(id) + '&select=id,data->>at,data->>dir,data->>text&limit=2000');
   const have = (Array.isArray(ex.body) ? ex.body : []), haveIds = new Set(have.map(x => x.id));
   const dup = (dir, text, at) => have.some(h => h.dir === dir && (h.text || '').trim() === (text || '').trim() && Math.abs(new Date(h.at) - new Date(at)) < 180000);
-  const rows = []; let last = deal.lastMsgAt || '';
+  const rows = []; let last = deal.lastMsgAt || ''; const nums = await ourLines();
   for (const x of items) {
     const d = x.data || {}, m = d.message || {}, dirn = x.type === 89 ? 'in' : 'out', at = iso(x.date_create), cid = 'c_amo_' + String(x.id).replace(/[^A-Za-z0-9_-]/g, '');
     const origin = dirn === 'in' ? (d.author && d.author.origin) : (d.recipient && d.recipient.origin), text = String(m.text || d.text || '').slice(0, 8000);
-    if (haveIds.has(cid) || dup(dirn, text, at)) continue;
+    if (!haveIds.has(cid) && dup(dirn, text, at)) continue;
+    const ln = lineOf(items.chats, d.chat_id, nums);
     const kind = m.type && m.type !== 'text' ? ({ picture: 'image', image: 'image', video: 'video', voice: 'voice', audio: 'voice', file: 'document' }[m.type] || 'document') : 'text';
     rows.push({ col: 'chat', id: cid, data: { deal: id, contact: deal.contact || '', owner: deal.owner || '', channel: chanOf(origin), dir: dirn, text, type: kind,
-      media_url: m.media || '', file_name: m.media_file_name || '', from: '', name: dirn === 'in' ? ((d.author && (d.author.full_name || d.author.name)) || '') : '',
+      media_url: m.media || '', file_name: m.media_file_name || '', from: ln.from, line: ln.line, imp: true, name: dirn === 'in' ? ((d.author && (d.author.full_name || d.author.name)) || '') : '',
       amoBy: dirn === 'out' ? (x.author_name || (d.author && d.author.name) || '') : '', source: 'amo', status: dirn === 'out' ? (d.delivery_status ? String(d.delivery_status) : 'sent') : '', at } });
     if (at > last) last = at;
   }
@@ -301,7 +319,7 @@ async function pinsBatch(after, budgetMs) {
     const part = ids.slice(i, i + 8); // при превышении лимита amoCRM (429) запрос повторяется с паузой
     const got = await Promise.all(part.map(id => timelineAll(id.slice(1)).then(items => [id, items])));
     const res = await Promise.all(got.map(async ([id, items]) => {
-      const pins = items.filter(x => x && x.pinned), chats = items.filter(x => x && (x.type === 89 || x.type === 90));
+      const pins = items.filter(x => x && x.pinned), chats = items.filter(x => x && (x.type === 89 || x.type === 90)); chats.chats = items.chats;
       return [pins.length ? await savePins(id, pins) : -1, chats.length ? await saveChats(id, chats) : 0];
     }));
     res.forEach(([p, c]) => { if (p >= 0) { found++; notes += p; } msgs += c; });
@@ -547,12 +565,6 @@ module.exports = async (req, res) => {
       return res.json(Object.assign({ ok: true, page }, r));
     }
 
-    if (a === 'chat-src') {
-      const r = await fetch('https://' + DOMAIN + '/ajax/v3/leads/' + Number(req.query.id) + '/events_timeline', { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Requested-With': 'XMLHttpRequest' } });
-      const j = await r.json(), e = j._embedded || {}, it = (e.items || []).filter(x => x.type === 89 || x.type === 90).slice(0, 3);
-      const flat = (o, p = '', out = {}) => { if (o && typeof o === 'object') for (const [k, v] of Object.entries(o)) { if (v && typeof v === 'object' && !Array.isArray(v)) flat(v, p + k + '.', out); else out[p + k] = typeof v === 'string' ? v.replace(/[A-Za-z0-9_-]{30,}/g, '<l>').slice(0, 60) : Array.isArray(v) ? 'arr' + v.length : v; } return out; };
-      return res.json({ chats: Array.isArray(e.chats) ? e.chats.slice(0, 3).map(c => flat(c)) : flat(e.chats), origins: e.chat_origins ? flat(e.chat_origins) : null, items: it.map(x => ({ chat_id: x.data && x.data.chat_id, dialog: x.data && x.data.dialog, recip: x.data && x.data.recipient && x.data.recipient.origin_profile, author: x.data && x.data.author && x.data.author.origin_profile, meta: flat(x.data && x.data.metadata), params: flat(x.data && x.data.params) })) });
-    }
     if (a === 'import-new') {
       const st = (await getDoc('config', 'amo_struct')) || await importStructure();
       const df = ((await getDoc('config', 'dealfields')) || {}).list || [];
@@ -586,7 +598,7 @@ module.exports = async (req, res) => {
         const part = fresh.slice(i, i + 8);
         const tl = await Promise.all(part.map(l => timelineAll(l.id).then(items => ['a' + l.id, items])));
         for (const [id, items] of tl) {
-          const p = items.filter(x => x && x.pinned), ch = items.filter(x => x && (x.type === 89 || x.type === 90));
+          const p = items.filter(x => x && x.pinned), ch = items.filter(x => x && (x.type === 89 || x.type === 90)); ch.chats = items.chats;
           if (p.length) pins += await savePins(id, p);
           if (ch.length) msgs += await saveChats(id, ch);
         }

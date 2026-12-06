@@ -929,8 +929,8 @@ function subscribe(){
   live=sb.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{
     dataChanged();
     if(p.eventType==='DELETE'){ const o=p.old||{}; if(S[o.col]) delete S[o.col][o.id] }
-    else { const n=p.new||{}; if(n.col==='chat'&&n.data&&n.data.source==='amo'&&!(S.overlay&&S.overlay.id===n.data.deal)) return; const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
-      const imported=n.data&&(n.data.amoId||n.data.source==='amo'||(n.data.call&&n.data.call.amo));
+    else { const n=p.new||{}; if(n.col==='chat'&&n.data&&n.data.imp&&!(S.overlay&&S.overlay.id===n.data.deal)) return; const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
+      const imported=n.data&&(n.data.amoId||n.data.imp||(n.data.call&&n.data.call.amo));
       if(!imported&&(fresh||n.col==='deals'||n.col==='config'&&(n.id==='pbx_ring'||n.id==='pbx_end'))) try{ ntfLive(n) }catch(e){}
       if(imported) return }
     renderSoon(); saveCacheSoon() }).subscribe();
@@ -2039,7 +2039,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
   const fw=$('#feedWrap'); if(fw) fw.classList.toggle('wa-mode',!!o.waOnly);
   const wrap=$('#feedWrap'), feed=$('#feed'); if(!feed) return;
   const atBottom=wrap.scrollHeight-wrap.scrollTop-wrap.clientHeight<60;
-  let day='', h='';
+  let day='', h=''; S.feedLine='';
   const tm=iso=>fmtTime(iso);
   items.forEach(it=>{ const dd=it.at?fmtDate(it.at):''; if(dd&&dd!==day){ day=dd; h+='<div class="day">'+esc(dd)+'</div>' }
     const n=it.n;
@@ -2052,7 +2052,11 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
       const media=c.media_url?'<div><a href="'+esc(c.media_url)+'" target="_blank" rel="noopener">📎 '+esc(c.file_name||({image:'Фото',video:'Видео',voice:'Голосовое',document:'Файл'}[c.type]||'Файл'))+'</a></div>':'';
       const who=c.dir==='in'?'':(c.source==='amo'&&c.amoBy?c.amoBy:c.source==='crm'?memberName(c.by):c.source==='phone'?'с телефона':c.source==='amo'?'из amoCRM':'менеджер');
       const ini=String(c.dir==='in'?(c.name||clientName(d)):(who||'М')).trim().charAt(0).toUpperCase()||'•';
-      h+='<div class="msgrow '+(c.dir==='in'?'in':'out')+'">'+(c.dir==='in'?'<span class="av sm" style="background:#128C7E">'+esc(ini)+'</span>':avatar(c.by,'sm'))+'<div class="msg '+(c.dir==='in'?'in':'out')+' chatmsg ch-'+esc(c.channel)+'">'+'<div class="mh">'+(c.channel==='whatsapp'?'<i class="wa-ic" aria-hidden="true"></i>':'')+esc(c.dir==='in'?(c.name||clientName(d)):(who||'Менеджер'))+'</div>'+(c.text?'<div class="x">'+esc(c.text)+'</div>':'')+media+'<div class="mt">'+esc([tm(c.at),chl,c.dir==='out'?st:''].filter(Boolean).join(' · '))+(c.status==='failed'&&c.error?' — '+esc(c.error):'')+'</div></div></div>' }
+      // Сменился наш номер — заголовок, как «[WA] 77059525587» в amoCRM
+      const lineKey=c.channel+'|'+(c.from||'');
+      if(c.from&&lineKey!==S.feedLine) h+='<div class="day line-sep"><i class="wa-ic" aria-hidden="true"></i> '+esc((({whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'})[c.channel]||c.channel)+' '+fmtPhone(normPhone(c.from)))+'</div>';
+      if(c.from) S.feedLine=lineKey;
+      h+='<div class="msgrow '+(c.dir==='in'?'in':'out')+'">'+(c.dir==='in'?'<span class="av sm" style="background:#128C7E">'+esc(ini)+'</span>':avatar(c.by,'sm'))+'<div class="msg '+(c.dir==='in'?'in':'out')+' chatmsg ch-'+esc(c.channel)+'">'+'<div class="mh">'+(c.channel==='whatsapp'?'<i class="wa-ic" aria-hidden="true"></i>':'')+esc(c.dir==='in'?(c.name||clientName(d)):(who||'Менеджер'))+'</div>'+(c.text?'<div class="x">'+esc(c.text)+'</div>':'')+media+'<div class="mt">'+esc([tm(c.at),chl+(c.from?(c.dir==='in'?' на ':' с ')+fmtPhone(normPhone(c.from)):''),c.dir==='out'?st:''].filter(Boolean).join(' · '))+(c.status==='failed'&&c.error?' — '+esc(c.error):'')+'</div></div></div>' }
     else if(it.kind==='mail'){ const m=it.m; h+='<div class="msg '+(m.folder==='out'?'out':'in')+' mailmsg" data-a="mail-goto" data-id="'+esc(m.id)+'"><div class="mh">✉ '+esc(m.subject||'(без темы)')+'</div><div class="x">'+esc(String(m.text||'').slice(0,400))+(String(m.text||'').length>400?'…':'')+'</div><div class="mt">'+esc(fmtTime(m.date))+' · почта · '+esc(m.folder==='out'?'отправлено':'от '+(m.from.name||m.from.email))+'</div></div>' }
     else if(it.kind==='task'){ const t=it.t, b=bucket(t); h+='<div class="fi task'+(t.done?' done':'')+'" data-a="open-task" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button><div class="grow"><div class="fh">Задача · '+esc(t.type||'Дело')+' · '+esc(memberName(t.owner))+'</div><div class="t">'+esc(t.text)+'</div></div><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span></div>' }
     else h+='<div class="fi note">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>📝 Примечание</b> · '+esc(n.by?memberName(n.by):(n.amoBy||'amoCRM'))+' · '+esc(tm(n.at))+'</div><div class="x">'+esc(n.text)+'</div></div></div>' });
