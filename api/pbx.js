@@ -1,0 +1,201 @@
+// Телефония onlinePBX: звонок по клику из сделки, история звонков в ленте сделки, записи разговоров и вебхук.
+// Документация API: https://api.onlinepbx.ru (сервер запросов api2.onlinepbx.ru, тело x-www-form-urlencoded).
+const { URL_, ANON, sb, caller, getDoc, putDoc, body, configured, isAdmin } = require('./_sb');
+const { normPhone, findContact, openDealFor, firstStage, newId } = require('./_chat');
+
+const API = 'https://api2.onlinepbx.ru/';
+const KEY = process.env.ONLINEPBX_API_KEY || '';
+let session = null; // { key_id, key } живёт три дня с последнего обращения, поэтому держим его между запросами
+
+async function pbxDomain() {
+  const cfg = await getDoc('config', 'pbx');
+  return String((cfg && cfg.domain) || process.env.ONLINEPBX_DOMAIN || '').trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+}
+
+async function pbxAuth(domain) {
+  const r = await fetch(API + domain + '/auth.json', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ auth_key: KEY }).toString()
+  });
+  const j = await r.json().catch(() => ({}));
+  if (String(j.status) !== '1' || !j.data || !j.data.key) throw new Error('onlinePBX не принял API-ключ. Проверьте ONLINEPBX_API_KEY в Vercel и домен в «Настройки → Телефония».');
+  session = { domain, key_id: j.data.key_id, key: j.data.key };
+  return session;
+}
+
+async function pbx(path, params) {
+  const domain = await pbxDomain();
+  if (!domain) throw new Error('Не указан домен onlinePBX: впишите его в «Настройки → Телефония».');
+  if (!KEY) throw new Error('Телефония не подключена: добавьте ONLINEPBX_API_KEY в настройках Vercel.');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!session || session.domain !== domain || attempt) await pbxAuth(domain);
+    const r = await fetch(API + domain + '/' + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'x-pbx-authentication': session.key_id + ':' + session.key },
+      body: new URLSearchParams(params).toString()
+    });
+    const j = await r.json().catch(() => ({}));
+    if (j.isNotAuth && !attempt) continue;
+    return j;
+  }
+}
+
+const iso = s => new Date((Number(s) || Date.now() / 1000) * 1000).toISOString();
+
+// Сотрудник по внутреннему номеру onlinePBX (поле «Внутренний номер» в карточке пользователя).
+async function membersByExt() {
+  const r = await sb('/rest/v1/docs?col=eq.members&select=id,data');
+  const map = {};
+  (Array.isArray(r.body) ? r.body : []).forEach(x => { const e = String((x.data && x.data.ext) || '').trim(); if (e) map[e] = x.id; });
+  return map;
+}
+
+// Звонок из истории onlinePBX превращаем в запись ленты сделки (коллекция chat, канал phone).
+async function saveCall(c, exts) {
+  const type = c.accountcode || '';
+  if (type !== 'inbound' && type !== 'outbound') return false; // внутренние звонки между сотрудниками пропускаем
+  const id = 'call_' + String(c.uuid).replace(/[^A-Za-z0-9-]/g, '');
+  if (await getDoc('chat', id)) return false;
+  const dir = type === 'inbound' ? 'in' : 'out';
+  const phone = normPhone(dir === 'in' ? c.caller_id_number : c.destination_number);
+  if (!phone) return false;
+  const evUser = (c.events || []).filter(e => e && e.type === 'user' && e.answered_stamp).map(e => String(e.number || ''))[0] || '';
+  const ext = dir === 'out' ? String(c.caller_id_number || '') : evUser;
+  const talk = Number(c.user_talk_time) || 0, at = iso(c.start_stamp);
+
+  let contact = await findContact('phone', phone, '');
+  let deal = contact ? await openDealFor(contact.id) : null;
+  if (!contact && dir === 'out') return false; // исходящие на незнакомые номера не заводим в CRM
+  if (!contact) {
+    contact = { id: newId(), data: { name: c.caller_id_name && !/^\d+$/.test(c.caller_id_name) ? c.caller_id_name : '+' + phone, phone: '+' + phone, phoneNorm: phone, email: '', company: '', owner: '', createdAt: at } };
+    await putDoc('contacts', contact.id, contact.data);
+  }
+  if (!deal) {
+    deal = { id: newId(), data: {
+      title: 'Звонок: ' + contact.data.name, budget: 0, pipeline: 'main', stage: await firstStage(),
+      owner: exts[ext] || '', contact: contact.id, company: contact.data.company || '', tags: ['Звонок'], f: {},
+      createdAt: at, updatedAt: at,
+      notes: [{ sys: true, by: '', at, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' звонка' }]
+    } };
+  }
+  const missed = dir === 'in' && !talk;
+  const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: at });
+  if (missed) ddata.unread = (Number(ddata.unread) || 0) + 1;
+  await putDoc('deals', deal.id, ddata);
+  await putDoc('chat', id, {
+    deal: deal.id, contact: contact.id, owner: ddata.owner || '', channel: 'phone', dir, type: 'call', text: '',
+    name: contact.data.name, at, by: exts[ext] || '',
+    call: { uuid: c.uuid, phone, ext, dur: Number(c.duration) || 0, talk, missed, cause: c.hangup_cause || '' }
+  });
+  return true;
+}
+
+// Забираем свежие звонки. Вызывают вебхук, открытые вкладки «Брокс» раз в минуту и звонок по клику.
+// Повторные вызовы чаще раза в 20 секунд пропускаются; записи не дублируются, id звонка = uuid.
+async function sync(force) {
+  const st = (await getDoc('config', 'pbx_sync')) || {};
+  const nowS = Math.floor(Date.now() / 1000);
+  if (!force && st.ranAt && nowS - st.ranAt < 20) return { skipped: true };
+  await putDoc('config', 'pbx_sync', Object.assign({}, st, { ranAt: nowS }));
+  const from = Math.max(Number(st.stamp) || 0, nowS - 6 * 3600) - 180; // небольшой нахлёст: звонок попадает в историю с задержкой до минуты
+  const j = await pbx('mongo_history/search.json', { start_stamp_from: from, start_stamp_to: nowS });
+  if (String(j.status) !== '1') throw new Error((j.comment || 'onlinePBX не отдал историю звонков') + (j.errorCode ? ' (' + j.errorCode + ')' : ''));
+  const calls = (Array.isArray(j.data) ? j.data : []).sort((a, b) => (a.start_stamp || 0) - (b.start_stamp || 0));
+  const exts = await membersByExt();
+  let added = 0, stamp = Number(st.stamp) || 0;
+  for (const c of calls) {
+    if (await saveCall(c, exts)) added++;
+    stamp = Math.max(stamp, Number(c.start_stamp) || 0);
+  }
+  await putDoc('config', 'pbx_sync', { ranAt: nowS, stamp, ok: true, added, at: new Date().toISOString() });
+  return { added, seen: calls.length };
+}
+
+// Сделку читаем от имени сотрудника: если права не позволяют её видеть, звонить по ней нельзя.
+async function dealAs(token, id) {
+  const r = await fetch(URL_ + '/rest/v1/docs?col=eq.deals&select=id,data&id=eq.' + encodeURIComponent(String(id || '')), { headers: { apikey: ANON, Authorization: 'Bearer ' + token } });
+  const rows = r.ok ? await r.json() : [];
+  return rows[0] || null;
+}
+
+const CALL_ERRORS = {
+  USER_NOT_REGISTERED: 'Ваш внутренний номер сейчас не в сети: откройте софтфон или приложение onlinePBX и повторите.',
+  USER_BUSY: 'Ваш внутренний номер занят другим разговором.'
+};
+
+// Вебхук onlinePBX: формат событий у разных версий панели отличается, поэтому поля ищем по нескольким именам.
+function pick(o, names) { for (const n of names) { if (o[n] != null && o[n] !== '') return String(o[n]); } return ''; }
+
+module.exports = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!configured()) return res.status(500).json({ error: 'Сервер не настроен: нет ключей Supabase.' });
+  const a = String((req.query && req.query.a) || '');
+  const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  try {
+    if (a === 'hook') {
+      const b = typeof req.body === 'string' ? Object.fromEntries(new URLSearchParams(req.body)) : (req.body || {});
+      const q = Object.assign({}, req.query || {}, b); delete q.a;
+      const event = pick(q, ['event', 'type', 'call_status', 'status']).toLowerCase();
+      const dirIn = /in/.test(pick(q, ['direction', 'accountcode', 'call_type']).toLowerCase());
+      const phone = normPhone(pick(q, ['caller', 'caller_number', 'caller_id_number', 'from', 'src', 'phone', 'client_phone']));
+      const ext = pick(q, ['callee', 'user', 'destination_number', 'to', 'dst', 'ext']);
+      await putDoc('config', 'pbx_last', { at: new Date().toISOString(), event, keys: Object.keys(q).slice(0, 40) }).catch(() => {});
+      if (phone && dirIn && /start|ring|incoming|new/.test(event)) {
+        await putDoc('config', 'pbx_ring', { at: new Date().toISOString(), phone, ext: /^\d{1,6}$/.test(ext) ? ext : '', uuid: pick(q, ['uuid', 'call_uuid', 'call_id']) });
+      }
+      if (/end|hangup|finish|complete|missed/.test(event) || !event) await sync(true).catch(() => {});
+      return res.status(200).json({ ok: true });
+    }
+
+    if (a === 'sync') {
+      if (!KEY) return res.json({ ok: false, off: true });
+      return res.json(Object.assign({ ok: true }, await sync(false)));
+    }
+
+    const user = await caller(req);
+    if (!user) return res.status(401).json({ error: 'Сессия истекла. Войдите заново.' });
+    const me = await getDoc('members', user.id);
+    if (!me || me.blocked) return res.status(403).json({ error: 'Нет доступа.' });
+
+    if (a === 'call') {
+      if (req.method !== 'POST') return res.status(405).json({ error: 'Нужен POST-запрос.' });
+      const b = body(req);
+      const ext = String(me.ext || '').trim();
+      if (!ext) return res.status(400).json({ error: 'У вас не указан внутренний номер onlinePBX. Администратор задаёт его в «Настройки → Пользователи».' });
+      const row = await dealAs(token, b.deal);
+      if (!row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
+      const contact = row.data.contact ? await getDoc('contacts', row.data.contact) : null;
+      const to = normPhone(b.phone) || normPhone(contact && (contact.phoneNorm || contact.phone));
+      if (!to) return res.status(400).json({ error: 'У контакта нет телефона. Впишите его в поле «Телефон контакта» и сохраните.' });
+      const j = await pbx('call/now.json', { from: ext, to });
+      if (String(j.status) !== '1') return res.status(400).json({ error: CALL_ERRORS[j.errorCode] || j.comment || 'onlinePBX не начал звонок' + (j.errorCode ? ' (' + j.errorCode + ')' : '') });
+      return res.json({ ok: true, ext, to, uuid: j.data && j.data.uuid });
+    }
+
+    if (a === 'rec') {
+      const uuid = String((req.query && req.query.uuid) || '').replace(/[^A-Za-z0-9-]/g, '');
+      // Запись доступна тому, кто видит сам звонок в ленте: проверяем правами сотрудника.
+      const r = await fetch(URL_ + '/rest/v1/docs?col=eq.chat&select=id&id=eq.call_' + uuid, { headers: { apikey: ANON, Authorization: 'Bearer ' + token } });
+      const rows = r.ok ? await r.json() : [];
+      if (!uuid || !rows.length) return res.status(403).json({ error: 'Нет доступа к этому звонку.' });
+      const j = await pbx('mongo_history/search.json', { uuid, download: 1 });
+      if (String(j.status) !== '1' || typeof j.data !== 'string') return res.status(404).json({ error: 'Записи этого разговора нет. Проверьте, что запись звонков включена в onlinePBX.' });
+      return res.json({ ok: true, url: j.data });
+    }
+
+    if (a === 'status') {
+      if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
+      const domain = await pbxDomain();
+      if (!KEY || !domain) return res.json({ ok: false, hasKey: !!KEY, domain });
+      try { await pbxAuth(domain); } catch (e) { return res.json({ ok: false, hasKey: true, domain, error: e.message }); }
+      let synced = null;
+      try { synced = await sync(true); } catch (e) { return res.json({ ok: false, hasKey: true, domain, error: e.message }); }
+      return res.json({ ok: true, hasKey: true, domain, synced });
+    }
+
+    return res.status(400).json({ error: 'Неизвестное действие.' });
+  } catch (e) {
+    console.error('pbx', a, e);
+    return res.status(502).json({ error: e.message || 'onlinePBX не отвечает. Повторите позже.' });
+  }
+};

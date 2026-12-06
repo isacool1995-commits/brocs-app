@@ -151,6 +151,13 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .dh-sum{color:var(--muted);font-weight:600}
 .dh-r{margin-left:auto;display:flex;align-items:center;gap:10px}
 .pipe-dd{position:relative}
+.callmsg{display:flex;align-items:center;gap:10px;align-self:stretch;margin:2px 0;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.callmsg .ci{width:30px;height:30px;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--accent-soft);color:var(--accent)}
+.callmsg.missed .ci{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+.callmsg.missed b{color:var(--bad)}
+.callmsg .mt{color:var(--muted);font-size:12px}
+.callmsg audio{width:100%;max-width:340px;height:34px;margin-top:6px}
+.call-btn{white-space:nowrap}
 .pipe-dd>summary{list-style:none;display:flex;align-items:center;gap:6px;cursor:pointer;padding:4px 8px;margin-left:-8px;border-radius:8px;user-select:none}
 .pipe-dd>summary::-webkit-details-marker{display:none}
 .pipe-dd>summary:hover{background:var(--surface-2)}
@@ -689,9 +696,9 @@ function subscribe(){
   live=sb.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{
     if(p.eventType==='DELETE'){ const o=p.old||{}; if(S[o.col]) delete S[o.col][o.id] }
     else { const n=p.new||{}; const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
-      if(fresh||n.col==='deals') try{ ntfLive(n) }catch(e){} }
+      if(fresh||n.col==='deals'||n.col==='config'&&n.id==='pbx_ring') try{ ntfLive(n) }catch(e){} }
     render() }).subscribe();
-  setInterval(()=>{ if(document.visibilityState==='visible') reloadSoon() },60000);
+  setInterval(()=>{ if(document.visibilityState==='visible') reloadSoon(); if(pbxOn()) fetch('/api/pbx?a=sync',{method:'POST'}).catch(()=>{}) },60000);
   document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') reloadSoon() }) }
 
 async function boot(){
@@ -1147,7 +1154,7 @@ function drawMailBoxes(){ const boxes=S.boxes||[];
     '<div class="grid2"><label class="f">Сервер SMTP<input class="inp" id="mb-smtp" placeholder="smtp.mail.ru"></label><label class="f">Порт SMTP<input class="inp num" id="mb-smtp-port" type="number" value="465"></label></div></div>',
     '<button class="btn" data-a="close">Закрыть</button><button class="btn primary" data-a="mail-box-add">Проверить и подключить</button>') }
 // ---------- Настройки ----------
-const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры']];
+const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония']];
 // Связь с ProfitBot считаем рабочей, если от него пришло хотя бы одно событие (тест или сообщение).
 function waStatus(){ const last=S.config&&S.config.messaging_last, snd=S.config&&S.config.messaging_send;
   if(snd&&snd.ok===false&&snd.at&&(!last||!last.at||snd.at>last.at)) return {cls:'bad',icon:'✕',text:'WhatsApp отключён',hint:'Номер +'+snd.from+' отключён в ProfitBot ('+fmtDate(snd.at,true)+'). Нужно заново подключить его в кабинете ProfitBot'};
@@ -1170,11 +1177,38 @@ function vSetMessaging(){ const m=(S.config&&S.config.messaging)||{}, last=(S.co
       :'<p class="notice warn" style="margin:0">От ProfitBot ещё не пришло ни одного события. Проверьте в кабинете ProfitBot → «API», что адрес вебхука сохранён, и нажмите там «Отправить тест».</p>')+
     '<span class="set-hint" style="margin:0">Страница обновляется сама, когда приходит событие.</span></div></section>';
   return h }
+// Телефония onlinePBX: домен АТС задаёт администратор, API-ключ лежит в Vercel (ONLINEPBX_API_KEY).
+const PBX_HOOK='https://jlundeidupshqltjjrva.supabase.co/functions/v1/wa-relay?t=pbx';
+function pbxOn(){ return !!((S.config&&S.config.pbx)||{}).domain }
+function vSetPbx(){ const p=(S.config&&S.config.pbx)||{}, sy=(S.config&&S.config.pbx_sync)||null, last=(S.config&&S.config.pbx_last)||null, st=S.pbxStatus;
+  const exts=team().filter(m=>m.ext), noExt=team().filter(m=>!m.ext&&!m.blocked);
+  let h='<div class="vh"><h1>Телефония</h1></div>';
+  h+='<section class="panel"><header><h2>onlinePBX</h2>'+(st?st.ok?'<span class="pill ok">✓ Подключено</span>':'<span class="pill bad">✕ Нет связи</span>':'')+'</header><div class="set-grid">'+
+    '<label class="set-row"><span>Домен АТС</span><input class="inp" id="pbx-domain" data-a="pbx-domain" value="'+esc(p.domain||'')+'" placeholder="brocs.onpbx.ru"></label>'+
+    '<div class="set-row"><span>Адрес вебхука</span><div class="crow"><code class="num" style="overflow-wrap:anywhere">'+esc(PBX_HOOK)+'</code><button type="button" class="btn sm" data-a="copy" data-v="'+esc(PBX_HOOK)+'">Копировать</button></div></div>'+
+    '</div><p class="set-hint">Домен виден в адресной строке панели onlinePBX, например <b>brocs.onpbx.ru</b>. API-ключ из панели onlinePBX («Интеграция» → «API») добавьте в Vercel как переменную <b>ONLINEPBX_API_KEY</b>, сюда его не вписывайте. Адрес вебхука нужен, чтобы при входящем звонке у менеджера всплывала карточка клиента.</p>'+
+    '<div class="permx" style="border-top:0"><div class="crow"><button type="button" class="btn sm primary" data-a="pbx-check">Проверить связь</button>'+(st&&!st.ok?'<span style="color:var(--bad)">'+esc(st.error||(!st.hasKey?'В Vercel нет ONLINEPBX_API_KEY.':!st.domain?'Не указан домен АТС.':'Нет связи с onlinePBX.'))+'</span>':st&&st.ok?'<span>Звонков загружено: '+((st.synced&&st.synced.added)||0)+'</span>':'')+'</div>'+
+    (sy&&sy.at?'<span class="set-hint" style="margin:0">Последняя загрузка звонков: '+esc(fmtDate(sy.at,true))+'</span>':'')+
+    (last?'<span class="set-hint" style="margin:0">Последний вебхук: '+esc(last.event||'без названия события')+', '+esc(fmtDate(last.at,true))+'</span>':'')+'</div></section>';
+  h+='<section class="panel"><header><h2>Внутренние номера</h2></header><div class="permx" style="border-top:0">'+
+    (exts.length?'<p style="margin:0">'+exts.map(m=>esc(memberName(m.id))+' — <b class="num">'+esc(m.ext)+'</b>').join(' · ')+'</p>':'')+
+    (noExt.length?'<p class="notice warn" style="margin:0">Без внутреннего номера: '+noExt.map(m=>esc(memberName(m.id))).join(', ')+'. Они не смогут звонить из сделки, а их звонки попадут в CRM без имени менеджера. Номер задаётся в карточке пользователя в разделе «Пользователи».</p>':'')+
+    '<span class="set-hint" style="margin:0">Звонок из сделки сначала звонит на внутренний номер менеджера (софтфон или приложение onlinePBX), а когда он ответит — клиенту. Все звонки с записью разговора появляются в ленте сделки в течение минуты.</span></div></section>';
+  return h }
+async function apiPbx(a,payload,method){ const {data:{session}}=await sb.auth.getSession();
+  let r; try{ r=await fetch('/api/pbx?a='+a+(method==='GET'&&payload&&payload.uuid?'&uuid='+encodeURIComponent(payload.uuid):''),{method:method||'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:method==='GET'?undefined:JSON.stringify(payload||{})}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
+  let j={}; try{ j=await r.json() }catch(e){} if(!r.ok) throw new Error(j.error||'Сервер не ответил. Повторите.'); return j }
+const fmtDur=s=>{ s=Math.round(+s||0); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0') };
+function callHtml(c,tm){ const k=c.call||{}, inb=c.dir==='in';
+  const title=k.missed?'Пропущенный звонок':inb?'Входящий звонок':k.talk?'Исходящий звонок':'Исходящий: не дозвонились';
+  const who=c.by?memberName(c.by):k.ext?'внутр. '+k.ext:'';
+  return '<div class="callmsg'+(k.missed?' missed':'')+'"><span class="ci" aria-hidden="true">'+(k.missed?'↙':inb?'↙':'↗')+'</span><div class="grow"><div><b>'+title+'</b>'+(k.talk?' · <span class="num">'+fmtDur(k.talk)+'</span>':'')+'</div><div class="mt">'+esc([tm(c.at),who,k.phone?fmtPhone(k.phone):''].filter(Boolean).join(' · '))+'</div><div class="rec" id="rec-'+esc(k.uuid||'')+'"></div></div>'+
+    (k.talk?'<button type="button" class="btn sm" data-a="call-rec" data-v="'+esc(k.uuid||'')+'">▶ Запись</button>':'')+'</div>' }
 const TIMEZONES=[['Asia/Almaty','(GMT +05:00) Алматы, Астана'],['Asia/Aqtobe','(GMT +05:00) Актобе, Атырау, Актау'],['Asia/Tashkent','(GMT +05:00) Ташкент'],['Asia/Bishkek','(GMT +06:00) Бишкек'],['Europe/Moscow','(GMT +03:00) Москва'],['Asia/Dubai','(GMT +04:00) Дубай'],['Europe/Istanbul','(GMT +03:00) Стамбул']];
 function vSettings(){
   if(!isBoss()) return '<div class="vh"><h1>Настройки</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Настройки меняет администратор.')+'</div>';
   const t=SET_TABS.some(x=>x[0]===S.setTab)?S.setTab:'general';
-  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging}[t])()+'</div></div>' }
+  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging,pbx:vSetPbx}[t])()+'</div></div>' }
 function vSetGeneral(){ const g=gen();
   const sel=(k,opts,v)=>'<select class="inp" id="g-'+k+'" data-a="gen-set" data-k="'+k+'">'+opts.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v)===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select>';
   const row=(l,c)=>'<label class="set-row"><span>'+l+'</span>'+c+'</label>';
@@ -1295,7 +1329,7 @@ function drawDeal(){ const o=S.overlay; if(o.isNew&&!o.pipe) o.pipe=pipeOf(S.pip
      '<label class="f">Клиент (бренд)<select class="inp" id="d-company" data-a="sel-new" data-t="d-newco">'+coOpts+'</select></label>'+
      '<div id="d-newco" hidden><label class="f">Название бренда<input class="inp" id="d-nco-name"></label></div>'+
      '<label class="f">Контактное лицо<select class="inp" id="d-contact" data-a="sel-new" data-t="d-newc">'+cOpts+'</select></label>'+
-     '<label class="f" id="d-cph">Телефон контакта<input class="inp num" id="d-cphone" type="tel" value="'+esc((S.contacts[d.contact]||{}).phone||'')+'" placeholder="+7 7__ ___ __ __"></label>'+
+     '<div class="f" id="d-cph"><label for="d-cphone">Телефон контакта</label><div class="crow" style="flex-wrap:nowrap"><input class="inp num" id="d-cphone" type="tel" style="flex:1;min-width:0" value="'+esc((S.contacts[d.contact]||{}).phone||'')+'" placeholder="+7 7__ ___ __ __">'+(!o.isNew&&pbxOn()?'<button type="button" class="btn sm call-btn" data-a="pbx-call" title="Позвонить через onlinePBX">📞 Позвонить</button>':'')+'</div></div>'+
      '<div id="d-newc" class="grid2" hidden><label class="f">Имя<input class="inp" id="d-nc-name"></label><label class="f">Телефон<input class="inp" id="d-nc-phone" type="tel" placeholder="+7 7__ ___ __ __"></label></div>'+
      fieldsBlock(d)+
      '<button class="btn primary" type="submit">'+(o.isNew?'Создать сделку':'Сохранить')+'</button>'+
@@ -1341,7 +1375,7 @@ function renderStageBar(cur){ const box=$('#stageBar'); if(!box) return;
   box.innerHTML='<div class="stagelbl">'+stageMenu(cur,pname,lbl)+(cur!==LOST?'<button type="button" class="btn sm ghost danger" data-a="stage-pick" data-v="'+LOST+'">Закрыть с отказом</button>':'')+(cur!==COLD?'<button type="button" class="btn sm ghost" style="color:#4F86C6" data-a="stage-pick" data-v="'+COLD+'">❄ В холодные</button>':'')+'</div>' }
 
 function normPhone(p){ let s=String(p||'').replace(/\D/g,''); if(s.length===11&&s[0]==='8') s='7'+s.slice(1); if(s.length===10) s='7'+s; return s.length>=10?s:'' }
-function lastChannel(dealId){ const cs=list('chat').filter(c=>c.deal===dealId).sort((a,b)=>(b.at||'').localeCompare(a.at||'')); return (cs[0]&&cs[0].channel)||'whatsapp' }
+function lastChannel(dealId){ const cs=list('chat').filter(c=>c.deal===dealId&&c.channel!=='phone').sort((a,b)=>(b.at||'').localeCompare(a.at||'')); return (cs[0]&&cs[0].channel)||'whatsapp' }
 async function apiChat(payload){ const {data:{session}}=await sb.auth.getSession();
   let r; try{ r=await fetch('/api/wa-send',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(payload)}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
   let j={}; try{ j=await r.json() }catch(e){} if(!r.ok) throw new Error(j.error||'Сообщение не отправлено. Повторите.'); return j }
@@ -1368,6 +1402,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
     if(it.kind==='sys') h+='<div class="ev">'+esc(n.text)+' · '+esc(tm(n.at))+'</div>';
     else if(it.kind==='wa_out') h+='<div class="msg out"><div class="x">'+esc(n.text)+'</div><div class="mt">'+esc(memberName(n.by))+' · '+esc(tm(n.at))+' · WhatsApp</div></div>';
     else if(it.kind==='wa_in') h+='<div class="msg in"><div class="mh">'+esc(n.from||clientName(d))+'</div><div class="x">'+esc(n.text)+'</div><div class="mt">'+esc(tm(n.at))+' · записал '+esc(memberName(n.by))+'</div></div>';
+    else if(it.kind==='chat'&&it.c.type==='call') h+=callHtml(it.c,tm);
     else if(it.kind==='chat'){ const c=it.c, chl={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'}[c.channel]||c.channel;
       const st={queued:'⏳ в очереди',sent:'✓ отправлено',delivered:'✓✓ доставлено',read:'✓✓ прочитано',failed:'⚠ не доставлено'}[c.status]||'';
       const media=c.media_url?'<div><a href="'+esc(c.media_url)+'" target="_blank" rel="noopener">📎 '+esc(c.file_name||({image:'Фото',video:'Видео',voice:'Голосовое',document:'Файл'}[c.type]||'Файл'))+'</a></div>':'';
@@ -1476,6 +1511,7 @@ function drawMember(){ const o=S.overlay; const m=o.isNew?{name:'',role:'Мен�
    (o.isNew?'<label class="f">Почта для входа<input class="inp" id="m-email" type="email" autocomplete="off" placeholder="name@mail.kz"></label>'+
      '<div class="f">Пароль<div class="crow"><input class="inp" id="m-pass" type="text" autocomplete="off" style="flex:1;min-width:0" placeholder="Не меньше 6 символов"><button type="button" class="btn sm" data-a="gen-pass">Придумать</button></div></div>'
      :'<p style="margin:0;color:var(--muted)">Почта для входа: <b>'+esc(m.email||'—')+'</b></p>')+
+   (o.isNew?'':'<label class="f">Внутренний номер onlinePBX<input class="inp num" id="m-ext" inputmode="numeric" maxlength="6" value="'+esc(m.ext||'')+'" placeholder="например, 101"></label>')+
    '<label class="f">Отдел<select class="inp" id="m-dept"><option value="">Без отдела</option>'+departments().map(d=>'<option value="'+esc(d.id)+'"'+(m.dept===d.id?' selected':'')+'>'+esc(d.name)+'</option>').join('')+'</select></label>'+
    '<label class="f">Профиль доступа<select class="inp" id="m-access"'+(self?' disabled':'')+'>'+roles().map(x=>'<option value="'+esc(x.id)+'"'+(x.id===r.id?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select></label>'+
    (self?'<p style="margin:0;color:var(--muted);font-size:12.5px">Свой профиль доступа поменять нельзя, чтобы случайно не потерять права администратора.</p>':'')+
@@ -1491,6 +1527,8 @@ async function saveMember(){ const o=S.overlay; const name=$('#m-name').value.tr
     catch(e){ toast(e.message); btn.disabled=false } return }
   const id=o.isNew?'m_'+newId():o.id; const prev=o.isNew?{createdAt:now()}:S.members[id];
   const m=Object.assign({},prev,{name,dept}); delete m.label;
+  const ext=$('#m-ext')?$('#m-ext').value.replace(/\D/g,''):(prev.ext||''); if(ext) m.ext=ext; else delete m.ext;
+  if(ext&&team().some(x=>x.id!==id&&x.ext===ext)){ toast('Внутренний номер '+ext+' уже у другого сотрудника'); return }
   if(id!==S.me){ m.access=access; const rr=roles().find(x=>x.id===access); m.role=rr&&rr.manage?'Руководитель':'Менеджер' }
   if(await put('members',id,m)){ toast(o.isNew?'Сотрудник добавлен':'Сохранено'); closeOverlay() } }
 
@@ -1511,9 +1549,11 @@ function ntfSeen(){ try{ return localStorage.getItem(ntfKey())||'' }catch(e){ re
 function ntfMark(){ try{ localStorage.setItem(ntfKey(),now()) }catch(e){} }
 const myDeal=d=>!!d&&(d.owner===S.me||!d.owner);
 const CH_NAMES={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'};
-function chatNtf(c){ const d=S.deals[c.deal]; return {at:c.at,icon:'💬',title:(c.name||clientName(d))+' · '+(CH_NAMES[c.channel]||c.channel),text:c.text||'📎 Файл',deal:c.deal} }
+function chatNtf(c){ const d=S.deals[c.deal];
+  if(c.type==='call') return {at:c.at,icon:'📞',title:'Пропущенный звонок · '+(c.name||clientName(d)),text:fmtPhone((c.call||{}).phone||'')||'Перезвоните клиенту',deal:c.deal};
+  return {at:c.at,icon:'💬',title:(c.name||clientName(d))+' · '+(CH_NAMES[c.channel]||c.channel),text:c.text||'📎 Файл',deal:c.deal} }
 function notifications(){ if(!S.me) return []; const out=[], since=new Date(Date.now()-NTF_DAYS*864e5).toISOString(), nowIso=now();
-  list('chat').forEach(c=>{ if(c.dir==='in'&&c.at&&c.at>=since&&myDeal(S.deals[c.deal])) out.push(chatNtf(c)) });
+  list('chat').forEach(c=>{ if(c.dir==='in'&&(c.type!=='call'||(c.call||{}).missed)&&c.at&&c.at>=since&&myDeal(S.deals[c.deal])) out.push(chatNtf(c)) });
   vis('deals').forEach(d=>(d.notes||[]).forEach(n=>{ if(n.kind==='owner'&&n.to===S.me&&n.by!==S.me&&(n.at||'')>=since) out.push({at:n.at,icon:'👤',title:'Вам передали сделку',text:(d.title||'Без названия')+' · от '+memberName(n.by),deal:d.id}) }));
   vis('tasks').forEach(t=>{ if(t.owner!==S.me||t.done) return;
     if(t.by&&t.by!==S.me&&(t.createdAt||'')>=since) out.push({at:t.createdAt,icon:'📋',title:'Новая задача от '+memberName(t.by),text:t.text,task:t.id});
@@ -1546,8 +1586,14 @@ function ntfPopup(x){ const id='p'+(++popSeq); S.ntfPops[id]=x; const box=$('#nt
   setTimeout(()=>{ const el=document.getElementById(id); if(el) el.remove(); delete S.ntfPops[id] },10000);
   if(document.visibilityState!=='visible'&&('Notification' in window)&&Notification.permission==='granted'){
     try{ const n=new Notification(x.title,{body:x.text,tag:'broks-'+(x.deal||x.task||id)}); n.onclick=()=>{ window.focus(); ntfOpenItem(x); n.close() } }catch(e){} } }
+// Входящий звонок: карточка всплывает у менеджера с этим внутренним номером (или у всех, если номер неизвестен).
+function ringNtf(v){ if(!v.phone||Date.now()-new Date(v.at)>60000) return; const mine=(S.members[S.me]||{}).ext;
+  if(v.ext&&mine&&v.ext!==mine) return; const k='ring'+v.at, shown=S.ntfShown=S.ntfShown||{}; if(shown[k]) return; shown[k]=1;
+  const c=list('contacts').find(x=>normPhone(x.phoneNorm||x.phone)===v.phone), d=c&&list('deals').filter(x=>x.contact===c.id&&isOpen(x)).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))[0];
+  ntfPopup({at:v.at,icon:'📞',title:'Входящий звонок'+(c?' · '+c.name:''),text:fmtPhone(v.phone)+(d?' · '+d.title:' · новый клиент'),deal:d&&d.id}) }
 function ntfLive(n){ const v=n.data||{};
-  if(n.col==='chat'&&v.dir==='in'&&myDeal(S.deals[v.deal])) ntfPopup(chatNtf(v));
+  if(n.col==='config'&&n.id==='pbx_ring') ringNtf(v);
+  else if(n.col==='chat'&&v.dir==='in'&&(v.type!=='call'||(v.call||{}).missed)&&myDeal(S.deals[v.deal])) ntfPopup(chatNtf(v));
   else if(n.col==='tasks'&&v.owner===S.me&&v.by&&v.by!==S.me) ntfPopup({at:v.createdAt||now(),icon:'📋',title:'Новая задача от '+memberName(v.by),text:v.text,task:n.id});
   else if(n.col==='deals'){ const last=(v.notes||[]).slice(-1)[0], k=n.id+'|'+(last&&last.at); S.ntfShown=S.ntfShown||{};
     if(last&&last.kind==='owner'&&last.to===S.me&&last.by!==S.me&&Date.now()-new Date(last.at)<120000&&!S.ntfShown[k]&&(S.ntfShown[k]=1)) ntfPopup({at:last.at,icon:'👤',title:'Вам передали сделку',text:(v.title||'Без названия')+' · от '+memberName(last.by),deal:n.id}) } }
@@ -1721,6 +1767,12 @@ const A={
   'ntf-pop':el=>{ const x=S.ntfPops[el.dataset.id]; el.remove(); ntfOpenItem(x) },
   'ntf-perm':()=>{ Notification.requestPermission().then(()=>drawNtf()) },
   'tag-del':el=>{ const v=el.dataset.v; setDealTags(dealTags().filter(t=>t!==v)) },
+  'pbx-call':async el=>{ const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
+    try{ const j=await apiPbx('call',{deal:o.id,phone:$('#d-cphone').value}); toast('Звоним: сначала зазвонит ваш номер '+j.ext+', затем клиент') }catch(e){ toast(e.message) } finally{ setTimeout(()=>{ el.disabled=false },4000) } },
+  'call-rec':async el=>{ const uuid=el.dataset.v, box=document.getElementById('rec-'+uuid); if(!box) return; el.disabled=true;
+    try{ const j=await apiPbx('rec',{uuid},'GET'); box.innerHTML='<audio controls autoplay preload="none" src="'+esc(j.url)+'"></audio>'; el.hidden=true }catch(e){ toast(e.message); el.disabled=false } },
+  'pbx-check':async el=>{ el.disabled=true; el.textContent='Проверяем…';
+    try{ S.pbxStatus=await apiPbx('status',{}) }catch(e){ S.pbxStatus={ok:false,error:e.message} } render() },
   'wa-status':(el,e)=>{ e.preventDefault(); const s=waStatus(); if(isBoss()){ S.setTab='messaging'; go('settings') } else toast(s.text+'. '+s.hint) },
   'confirm-no':()=>{ $('#confirmLayer').innerHTML='' },
   'confirm-yes':()=>{ const cb=confirmBox.cb; $('#confirmLayer').innerHTML=''; cb&&cb() }
@@ -1743,6 +1795,8 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='fe-type'){ feCollect(); drawFieldsEditor() }
   else if(a==='msg-numbers'){ const v=el.value.split(/[,;\s]+/).map(normPhone).filter(Boolean).join(', '); el.value=v;
     saveConfig('messaging',{numbers:v}).then(ok=>{ if(ok) toast(v?'Номер сохранён':'Номер очищен') }) }
+  else if(a==='pbx-domain'){ const v=el.value.trim().replace(/^https?:\/\//,'').replace(/\/.*$/,'').toLowerCase(); el.value=v;
+    saveConfig('pbx',{domain:v}).then(ok=>{ if(ok) toast(v?'Домен сохранён':'Телефония выключена') }) }
   else if(a==='msg-paused'){ const v=el.checked; saveConfig('messaging',{paused:v}).then(ok=>{ if(ok) toast(v?'Приём сообщений в «Брокс» на паузе':'Приём сообщений в «Брокс» включён') }) }
   else if(a==='lf'){ const lf=lfGet(), k=el.dataset.k; lf[k]=el.value; if(k==='field') lf.fval=''; lfSave(); el.blur(); render(true) }
   else if(a==='lf-col'){ const lf=lfGet(), v=el.value; lf.cols=lf.cols.filter(x=>x!==v); if(el.checked) lf.cols.push(v); lfSave(); S.lfColsOpen=true; render(true); const dd=$('.lf-cols'); if(dd) dd.open=true }

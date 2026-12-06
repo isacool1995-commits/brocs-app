@@ -1,18 +1,24 @@
-// Пересылка вебхука Profit Bot на сайт «Брокс».
-// Серверы Profit Bot не достают до vercel.app, поэтому события принимает Supabase и без изменений передаёт дальше.
-// Подпись X-Signature проверяет сам сайт, поэтому секрет здесь не нужен. JWT для этой функции отключён.
-const TARGET = 'https://brocs-app.vercel.app/api/wa-webhook';
+// Пересылка вебхуков на сайт «Брокс»: Profit Bot (по умолчанию) и onlinePBX (?t=pbx).
+// Серверы этих сервисов не достают до vercel.app, поэтому события принимает Supabase и без изменений передаёт дальше.
+// Подпись Profit Bot (X-Signature) проверяет сам сайт, поэтому секрет здесь не нужен. JWT для этой функции отключён.
+const SITE = 'https://brocs-app.vercel.app';
+const TARGETS: Record<string, string> = { wa: SITE + '/api/wa-webhook', pbx: SITE + '/api/pbx?a=hook' };
 
 Deno.serve(async (req) => {
-  if (req.method !== 'POST') {
-    return Response.json({ ok: true, info: 'Брокс: пересылка вебхука Profit Bot' });
+  const url = new URL(req.url);
+  const t = url.searchParams.get('t') === 'pbx' ? 'pbx' : 'wa';
+  // onlinePBX может слать события GET-запросом с параметрами в адресе, Profit Bot шлёт только POST.
+  if (req.method !== 'POST' && !(t === 'pbx' && req.method === 'GET' && [...url.searchParams.keys()].length > 1)) {
+    return Response.json({ ok: true, info: 'Брокс: пересылка вебхука ' + (t === 'pbx' ? 'onlinePBX' : 'Profit Bot') });
   }
-  const body = await req.arrayBuffer();
+  let target = TARGETS[t];
+  if (t === 'pbx') url.searchParams.forEach((v, k) => { if (k !== 't') target += '&' + encodeURIComponent(k) + '=' + encodeURIComponent(v); });
+  const body = req.method === 'POST' ? await req.arrayBuffer() : new TextEncoder().encode('{}');
   try {
-    const r = await fetch(TARGET, {
+    const r = await fetch(target, {
       method: 'POST',
       headers: {
-        'Content-Type': req.headers.get('content-type') || 'application/json',
+        'Content-Type': req.method === 'POST' ? (req.headers.get('content-type') || 'application/json') : 'application/json',
         'X-Signature': req.headers.get('x-signature') || '',
       },
       body,
