@@ -164,6 +164,15 @@ module.exports = async (req, res) => {
       return res.json({ ok: true, url: r.body.url });
     }
 
+    if (a === 'probe') {
+      // Проверка прав ключа на отправку: сообщение через удалённый (заблокированный) канал никуда не уходит.
+      if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
+      const st = await settings(); const dead = st.channels.find(c => c.transport === 'whatsapp' && c.state !== 'active');
+      if (!dead) return res.json({ ok: false, error: 'Нет неактивного канала для безопасной проверки' });
+      const r = await wz('POST', 'message', { channelId: dead.id, chatType: 'whatsapp', chatId: dead.phone || '70000000000', text: 'Проверка прав API' });
+      return res.json({ ok: r.ok, status: r.status, body: r.body });
+    }
+
     if (a === 'dump' || a === 'dump-status') {
       // Выгрузка старой переписки (Wazzup API v2, tech.wazzup24.com): задача за период -> статус -> ссылка на CSV.
       if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
