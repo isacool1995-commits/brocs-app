@@ -238,7 +238,10 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .ai-form{display:flex;gap:6px;padding:10px;border-top:1px solid var(--line)}
 .ai-form textarea{flex:1;resize:none;height:42px}
 @media (max-width:640px){.ai-fab span{display:none}.ai-fab{padding:0 14px}}
-.pins{border-bottom:1px solid var(--line);background:var(--warn-soft);max-height:38vh;overflow:auto}
+.pins{background:var(--warn-soft);max-height:38vh;overflow:auto}
+.pin-split{flex:0 0 auto;height:9px;cursor:row-resize;background:var(--line);display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none}
+.pin-split::before{content:'';width:42px;height:3px;border-radius:2px;background:var(--muted);opacity:.7}
+.pin-split:hover,.pin-split.drag{background:var(--accent-soft)}
 .pins>summary{cursor:pointer;padding:8px 14px;font-weight:700;list-style:none}
 .pins>summary::-webkit-details-marker{display:none}
 .pin{margin:0 10px 8px;padding:8px 10px;background:var(--surface);border:1px solid #e3c35a;border-radius:8px}
@@ -2000,6 +2003,12 @@ async function apiChat(payload){ const {data:{session}}=await sb.auth.getSession
   const pb=(payload.channel||'whatsapp')==='whatsapp'?waVia(payload.from)==='profitbot':!wzOn();
   let r; try{ r=await fetch(pb?'/api/wa-send':'/api/wz?a=send',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(payload)}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
   let j={}; try{ j=await r.json() }catch(e){} if(!r.ok) throw new Error(j.error||'Сообщение не отправлено. Повторите.'); return j }
+// Перетаскивание ползунка под «Закреплено»
+document.addEventListener('pointerdown',e=>{ const sp=e.target.closest&&e.target.closest('.pin-split'); if(!sp) return; const box=document.querySelector('.pins'); if(!box) return;
+  e.preventDefault(); const y0=e.clientY, h0=box.getBoundingClientRect().height; sp.classList.add('drag'); sp.setPointerCapture(e.pointerId);
+  const mv=ev=>{ const h=Math.max(44,Math.min(window.innerHeight*0.8,h0+ev.clientY-y0)); box.style.maxHeight='none'; box.style.height=h+'px'; S.pinH=Math.round(h) };
+  const up=()=>{ sp.classList.remove('drag'); sp.removeEventListener('pointermove',mv); sp.removeEventListener('pointerup',up); try{ localStorage.setItem('broks.pinH',String(S.pinH)) }catch(x){} };
+  sp.addEventListener('pointermove',mv); sp.addEventListener('pointerup',up) });
 function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
   if(d.unread>0&&can('deals','edit',d)&&!o.unreadCleared){ o.unreadCleared=true; put('deals',o.id,Object.assign({},d,{unread:0})) }
   renderDealTags();
@@ -2038,7 +2047,8 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
     else if(it.kind==='task'){ const t=it.t, b=bucket(t); h+='<div class="fi task'+(t.done?' done':'')+'" data-a="open-task" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button><div class="grow"><div class="fh">Задача · '+esc(t.type||'Дело')+' · '+esc(memberName(t.owner))+'</div><div class="t">'+esc(t.text)+'</div></div><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span></div>' }
     else h+='<div class="fi note">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>📝 Примечание</b> · '+esc(n.by?memberName(n.by):(n.amoBy||'amoCRM'))+' · '+esc(tm(n.at))+'</div><div class="x">'+esc(n.text)+'</div></div></div>' });
   const pb=$('#pinBox'), pins=d.pinned||[];
-  if(pb){ const ph=pins.length?'<details class="pins" open><summary>📌 Закреплено · '+pins.length+'</summary>'+pins.map(p=>'<div class="pin">'+(p.file?(p.file.missing?'<div>📎 '+esc(p.file.name)+' <span class="set-hint" style="margin:0">файл не удалось скачать из amoCRM</span></div>':'<button type="button" class="btn sm" data-a="pin-file" data-path="'+esc(p.file.path)+'">📎 '+esc(p.file.name)+'</button>'):'')+(p.text?'<div class="x">'+esc(p.text)+'</div>':'')+'<div class="mt">'+esc([p.by,p.at?fmtDate(p.at,true):''].filter(Boolean).join(' · '))+'</div></div>').join('')+'</details>':'';
+  if(pb){ const pinH=S.pinH==null?(S.pinH=+(localStorage.getItem('broks.pinH')||0)):S.pinH;
+    const ph=pins.length?'<details class="pins" open'+(pinH?' style="max-height:none;height:'+pinH+'px"':'')+'><summary>📌 Закреплено · '+pins.length+'</summary>'+pins.map(p=>'<div class="pin">'+(p.file?(p.file.missing?'<div>📎 '+esc(p.file.name)+' <span class="set-hint" style="margin:0">файл не удалось скачать из amoCRM</span></div>':'<button type="button" class="btn sm" data-a="pin-file" data-path="'+esc(p.file.path)+'">📎 '+esc(p.file.name)+'</button>'):'')+(p.text?'<div class="x">'+esc(p.text)+'</div>':'')+'<div class="mt">'+esc([p.by,p.at?fmtDate(p.at,true):''].filter(Boolean).join(' · '))+'</div></div>').join('')+'</details><div class="pin-split" role="separator" aria-orientation="horizontal" title="Потяните вверх или вниз"></div>':'';
     if(pb.innerHTML!==ph) pb.innerHTML=ph }
   feed.innerHTML=h||(o.waOnly?emptyBox('Переписки в WhatsApp пока нет','Напишите клиенту — сообщение уйдёт с выбранного номера.'):'')||emptyBox('Переписки пока нет','Напишите клиенту в WhatsApp или добавьте примечание. Всё сохранится здесь, и команда это увидит.');
   if(forceBottom||atBottom) wrap.scrollTop=wrap.scrollHeight }
