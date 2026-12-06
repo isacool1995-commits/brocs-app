@@ -1191,7 +1191,7 @@ function drawMailBoxes(){ const boxes=S.boxes||[];
     '<div class="grid2"><label class="f">Сервер SMTP<input class="inp" id="mb-smtp" placeholder="smtp.mail.ru"></label><label class="f">Порт SMTP<input class="inp num" id="mb-smtp-port" type="number" value="465"></label></div></div>',
     '<button class="btn" data-a="close">Закрыть</button><button class="btn primary" data-a="mail-box-add">Проверить и подключить</button>') }
 // ---------- Настройки ----------
-const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония']];
+const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония'],['amo','Перенос из amoCRM']];
 // Связь с ProfitBot считаем рабочей, если от него пришло хотя бы одно событие (тест или сообщение).
 const msgProvider=()=>(((S.config&&S.config.messaging)||{}).provider)||'profitbot';
 // Каналы Wazzup, с которыми работает «Брокс»: все подключённые или отмеченные в «Настройки → Мессенджеры».
@@ -1237,6 +1237,28 @@ function vSetProfitbot(){ const m=(S.config&&S.config.messaging)||{}, last=(S.co
     (last?'<p style="margin:0">Последнее событие: <b>'+esc(evName[last.event]||last.event)+'</b>, '+esc(fmtDate(last.at,true))+(last.instance?' · номер '+esc(last.instance)+(last.ours===false?' <span class="pill warn">чужой номер, пропущено</span>':last.paused&&last.event!=='message.status'&&last.event!=='test'?' <span class="pill warn">пауза, пропущено</span>':' <span class="pill ok">ваш номер</span>'):'')+'</p>'
       :'<p class="notice warn" style="margin:0">От ProfitBot ещё не пришло ни одного события. Проверьте в кабинете ProfitBot → «API», что адрес вебхука сохранён, и нажмите там «Отправить тест».</p>')+
     '<span class="set-hint" style="margin:0">Страница обновляется сама, когда приходит событие.</span></div></section>';
+  return h }
+// Перенос из amoCRM. Шаг 1 — сотрудники: те же имена, почты и отделы, что в amoCRM; пароли задаёт администратор.
+async function apiAmo(a,payload){ const {data:{session}}=await sb.auth.getSession();
+  let r; try{ r=await fetch('/api/amo?a='+a,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(payload||{})}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
+  let j={}; try{ j=await r.json() }catch(e){ throw new Error('Сервер не ответил вовремя. Повторите.') } if(!r.ok) throw new Error(j.error||'Сервер не ответил. Повторите.'); return j }
+function vSetAmo(){ const A=S.amo||{}, sc=(S.config&&S.config.amo_scan)||null, map=((S.config&&S.config.amo_users)||{}).map||{};
+  let h='<div class="vh"><h1>Перенос из amoCRM</h1></div>';
+  h+='<p class="notice" style="margin:0">amoCRM при переносе только читается: все данные там остаются как есть, а в «Брокс» появляется их копия.</p>';
+  if(sc&&sc.counts) h+='<section class="panel"><header><h2>Что есть в amoCRM</h2></header><div class="permx" style="border-top:0"><p style="margin:0">Сделок <b class="num">'+(sc.counts.leads||'—')+'</b> · контактов <b class="num">'+(sc.counts.contacts||'—')+'</b> · компаний <b class="num">'+(sc.counts.companies||'—')+'</b> · воронок <b class="num">'+((sc.pipelines||[]).length)+'</b> · сотрудников <b class="num">'+((sc.users||[]).length)+'</b></p></div></section>';
+  h+='<section class="panel"><header><h2>Шаг 1. Сотрудники</h2><button type="button" class="btn sm" data-a="amo-users">'+(A.users?'Обновить список':'Загрузить из amoCRM')+'</button></header>';
+  if(A.err) h+='<p class="notice warn" style="margin:12px 16px">'+esc(A.err)+'</p>';
+  if(A.users){ const ms=list('members').sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru'));
+    const rows=A.users.slice().sort((a,b)=>(b.active-a.active)||a.name.localeCompare(b.name,'ru'));
+    h+='<div class="tablewrap"><table style="min-width:760px"><thead><tr><th>Сотрудник amoCRM</th><th>Почта</th><th>Группа → отдел</th><th>В amoCRM</th><th>В «Брокс»</th></tr></thead><tbody>'+rows.map(u=>{ const cur=map[u.id]||A.suggest[u.id]||'new', done=map[u.id]&&S.members[map[u.id]];
+      return '<tr><td><b>'+esc(u.name)+'</b></td><td>'+esc(u.email||'—')+'</td><td>'+esc(u.group||'—')+'</td><td>'+(u.active?'<span class="pill ok">Работает</span>':'<span class="pill">Отключён</span>')+'</td><td>'+
+        (done?'<span class="pill ok">✓ '+esc(memberName(map[u.id]))+'</span>':'<select class="inp" data-amo-u="'+esc(u.id)+'" style="height:32px"><option value="new"'+(cur==='new'?' selected':'')+'>Создать нового'+(u.active?'':' (доступ закрыт)')+'</option><option value="skip">Не переносить</option>'+ms.map(m=>'<option value="'+esc(m.id)+'"'+(cur===m.id?' selected':'')+'>Это '+esc(memberName(m.id))+'</option>').join('')+'</select>')+'</td></tr>' }).join('')+'</tbody></table></div>';
+    const left=A.users.filter(u=>!(map[u.id]&&S.members[map[u.id]])).length;
+    h+='<div class="permx"><div class="crow">'+(left?'<button type="button" class="btn primary" data-a="amo-make-users">Создать и связать сотрудников ('+left+')</button>':'<span class="pill ok">✓ Все сотрудники amoCRM есть в «Брокс»</span>')+'</div>'+
+      '<span class="set-hint" style="margin:0">Новые сотрудники создаются с той же почтой и в отделе по группе amoCRM, профиль доступа — «Менеджер». Пароля у них нет, войти они не смогут, пока вы не зададите пароль в их карточке в «Пользователях». Отключённые в amoCRM создаются с закрытым доступом: их сделки перенесутся на их имя.</span>'+
+      (A.result?'<div>'+A.result.filter(r=>r.error).map(r=>'<p class="notice warn" style="margin:4px 0">'+esc((A.users.find(u=>u.id===r.amoId)||{}).name||r.amoId)+': '+esc(r.error)+'</p>').join('')+'</div>':'')+'</div>' }
+  h+='</section>';
+  h+='<section class="panel"><header><h2>Шаг 2. Сделки, контакты, компании</h2></header><div class="permx" style="border-top:0"><span class="set-hint" style="margin:0">После сотрудников: сначала пробный перенос 100 свежих сделок, затем всё остальное.</span></div></section>';
   return h }
 // Телефония onlinePBX: домен АТС задаёт администратор, API-ключ лежит в Vercel (ONLINEPBX_API_KEY).
 const PBX_HOOK='https://jlundeidupshqltjjrva.supabase.co/functions/v1/wa-relay?t=pbx';
@@ -1414,7 +1436,7 @@ const TIMEZONES=[['Asia/Almaty','(GMT +05:00) Алматы, Астана'],['Asi
 function vSettings(){
   if(!isBoss()) return '<div class="vh"><h1>Настройки</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Настройки меняет администратор.')+'</div>';
   const t=SET_TABS.some(x=>x[0]===S.setTab)?S.setTab:'general';
-  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging,pbx:vSetPbx}[t])()+'</div></div>' }
+  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging,pbx:vSetPbx,amo:vSetAmo}[t])()+'</div></div>' }
 function vSetGeneral(){ const g=gen();
   const sel=(k,opts,v)=>'<select class="inp" id="g-'+k+'" data-a="gen-set" data-k="'+k+'">'+opts.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v)===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select>';
   const row=(l,c)=>'<label class="set-row"><span>'+l+'</span>'+c+'</label>';
@@ -1435,7 +1457,7 @@ function vSetUsers(){ const ms=list('members').sort((a,b)=>(a.createdAt||'').loc
   let h='<div class="vh"><h1>Пользователи</h1><button class="btn" data-a="dept-add">+ Отдел</button><button class="btn primary" data-a="new-member">+ Добавить пользователя</button></div>';
   h+='<p class="notice" style="margin:0">Пользователей добавляете только вы: укажите почту и придумайте пароль, затем передайте их сотруднику. Сменить пароль, отдел или профиль доступа и закрыть доступ можно, нажав на пользователя. Сам сотрудник пароль не меняет.</p>';
   h+='<div class="tablewrap"><table style="min-width:760px"><thead><tr><th>Имя</th><th>Отдел</th><th>Почта</th><th>Дата добавления</th><th>Профиль доступа</th><th>Статус</th></tr></thead><tbody>'+ms.map(m=>{ const d=departments().find(x=>x.id===m.dept);
-    return '<tr data-a="open-member" data-id="'+esc(m.id)+'"><td><span style="display:inline-flex;align-items:center;gap:8px">'+avatar(m.id,'sm')+'<b>'+esc(memberName(m.id))+'</b>'+(m.id===S.me?' <span class="pill">это вы</span>':'')+'</span></td><td>'+esc(d?d.name:'—')+'</td><td>'+esc(m.email||'—')+'</td><td class="num">'+esc(fmtDate(m.createdAt))+'</td><td>'+esc(roleOfMember(m.id).name)+'</td><td>'+(m.blocked?'<span class="pill bad">Доступ закрыт</span>':'<span class="pill ok">Активен</span>')+'</td></tr>' }).join('')+'</tbody></table></div>';
+    return '<tr data-a="open-member" data-id="'+esc(m.id)+'"><td><span style="display:inline-flex;align-items:center;gap:8px">'+avatar(m.id,'sm')+'<b>'+esc(memberName(m.id))+'</b>'+(m.id===S.me?' <span class="pill">это вы</span>':'')+'</span></td><td>'+esc(d?d.name:'—')+'</td><td>'+esc(m.email||'—')+'</td><td class="num">'+esc(fmtDate(m.createdAt))+'</td><td>'+esc(roleOfMember(m.id).name)+'</td><td>'+(m.blocked?'<span class="pill bad">Доступ закрыт</span>':m.noPass?'<span class="pill warn">Нет пароля</span>':'<span class="pill ok">Активен</span>')+'</td></tr>' }).join('')+'</tbody></table></div>';
   h+='<section class="panel"><header><h2>Отделы</h2><span class="pill num">'+departments().length+'</span></header><div class="body">'+departments().map(d=>{ const n=team().filter(m=>m.dept===d.id).length;
     return '<div class="row" data-a="open-dept" data-id="'+esc(d.id)+'"><div class="grow"><div class="t">'+esc(d.name)+'</div><div class="m">'+n+' '+plural(n,'сотрудник','сотрудника','сотрудников')+'</div></div><span class="btn sm ghost">Изменить</span></div>' }).join('')+'</div></section>';
   return h+rolesPanel() }
@@ -1947,7 +1969,8 @@ const A={
       return [d.title,pipeOf(dealPipe(d)).name,stageOf(d.stage).name,d.budget||0,memberName(d.owner),co.name,co.city,c.name,c.phone||co.phone,fmtDate(d.createdAt,true),fmtDate(d.updatedAt,true)] }));
     download('broks-sdelki-'+now().slice(0,10)+'.csv','﻿'+rows.map(r=>r.map(q).join(';')).join('\r\n'),'text/csv'); toast('Таблица сделок скачана') },
   'member-pass':async()=>{ const id=S.overlay.id, inp=$('#m-newpass'), p=inp.value; if(p.length<6){ toast('Пароль должен быть не короче 6 символов'); inp.focus(); return }
-    try{ await api('password',{id,password:p}); inp.value=''; toast('Пароль изменён. Передайте его сотруднику') }catch(e){ toast(e.message) } },
+    try{ await api('password',{id,password:p}); inp.value=''; toast('Пароль изменён. Передайте его сотруднику');
+      const m=S.members[id]; if(m&&m.noPass){ const c=Object.assign({},m); delete c.noPass; await put('members',id,c) } }catch(e){ toast(e.message) } },
   'gen-pass':el=>{ const i=$('#'+(el.dataset.t||'m-pass')); if(i){ i.value=genPass(); i.focus(); i.select() } },
   logout:()=>logout(),
   'lg-mode':el=>showLogin(el.dataset.v),
@@ -1983,6 +2006,11 @@ const A={
   'ph-tpl':()=>{ phMenu(false); const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const ch=$('#chatChannel'); if(ch) ch.value='whatsapp';
     const tp=document.querySelector('#cp-wa .tpls'); if(tp){ tp.classList.add('flash'); setTimeout(()=>tp.classList.remove('flash'),1600); const b=tp.querySelector('button'); if(b) b.focus() } },
   'call-bar-close':()=>endCall(),
+  'amo-users':async el=>{ el.disabled=true; el.textContent='Загружаем…'; try{ const j=await apiAmo('users'); S.amo={users:j.users,suggest:j.suggest||{}} }catch(e){ S.amo=Object.assign({},S.amo,{err:e.message}) } render(true) },
+  'amo-make-users':async el=>{ const link={}; document.querySelectorAll('[data-amo-u]').forEach(x=>{ if(x.value!=='skip') link[x.dataset.amoU]=x.value });
+    const n=Object.keys(link).length; if(!n){ toast('Нечего создавать'); return }
+    el.disabled=true; el.textContent='Создаём… ('+n+')';
+    try{ const j=await apiAmo('make-users',{link}); S.amo.result=j.result; S.amo.err=''; const bad=j.result.filter(r=>r.error).length; toast(bad?'Готово, но с ошибками: '+bad:'Сотрудники созданы и связаны с amoCRM'); await loadAll() }catch(e){ S.amo.err=e.message } render(true) },
   'msg-provider':el=>{ saveConfig('messaging',{provider:el.dataset.v}).then(ok=>{ if(ok){ toast(el.dataset.v==='wazzup'?'Мессенджеры: Wazzup':'Мессенджеры: ProfitBot'); render() } }) },
   'wz-setup':async el=>{ el.disabled=true; el.textContent='Подключаем…'; const {data:{session}}=await sb.auth.getSession();
     try{ const r=await fetch('/api/wz?a=setup',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({hook:true})}); const j=await r.json().catch(()=>({}));

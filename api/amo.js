@@ -1,6 +1,7 @@
 // Перенос данных из amoCRM (REST API v4) в «Брокс». Только чтение amoCRM; запускает администратор.
 // scan — разведка: воронки, пользователи, поля и количество записей, ничего не переносит.
-const { caller, getDoc, putDoc, isAdmin, configured } = require('./_sb');
+const { caller, getDoc, putDoc, isAdmin, configured, sb } = require('./_sb');
+const FOREVER = '876000h';
 
 const TOKEN = process.env.AMO_TOKEN || '';
 const DOMAIN = (process.env.AMO_DOMAIN || 'idpos.amocrm.ru').replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -57,6 +58,65 @@ module.exports = async (req, res) => {
       await putDoc('config', 'amo_scan', scan);
       return res.json(Object.assign({ ok: true }, scan));
     }
+    if (a === 'users') {
+      // Сотрудники amoCRM с группами и предложение, с кем из «Брокс» их связать (по прежней связи или почте).
+      const u = await amo('users?limit=250&with=group');
+      const acc = await amo('account?with=users_groups');
+      const groups = {}; ((acc && acc._embedded && acc._embedded.users_groups) || []).forEach(g => { groups[g.id] = g.name; });
+      const list = ((u && u._embedded && u._embedded.users) || []).map(x => ({ id: String(x.id), name: x.name, email: String(x.email || '').toLowerCase(),
+        active: !(x.rights && x.rights.is_active === false), admin: !!(x.rights && x.rights.is_admin), group: groups[x.rights && x.rights.group_id] || '' }));
+      const mr = await sb('/rest/v1/docs?col=eq.members&select=id,data');
+      const members = (Array.isArray(mr.body) ? mr.body : []).map(r => ({ id: r.id, name: r.data.name, email: String(r.data.email || '').toLowerCase(), amoId: r.data.amoId ? String(r.data.amoId) : '' }));
+      const suggest = {};
+      list.forEach(x => { const m = members.find(m => m.amoId === x.id) || members.find(m => m.email && m.email === x.email); if (m) suggest[x.id] = m.id; });
+      return res.json({ ok: true, users: list, members, suggest });
+    }
+
+    if (a === 'make-users') {
+      // Создаёт сотрудников «Брокс» как в amoCRM: то же имя, почта и отдел; без пароля — пароль задаёт администратор.
+      // Отключённые в amoCRM получают закрытый доступ. Существующих сотрудников только связывает с amoCRM.
+      const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+      const link = b.link || {}, ids = Object.keys(link).slice(0, 60);
+      const u = await amo('users?limit=250&with=group');
+      const acc = await amo('account?with=users_groups');
+      const groups = {}; ((acc && acc._embedded && acc._embedded.users_groups) || []).forEach(g => { groups[g.id] = g.name; });
+      const byId = {}; ((u && u._embedded && u._embedded.users) || []).forEach(x => { byId[String(x.id)] = x; });
+      const dr = await sb('/rest/v1/docs?col=eq.depts&select=id,data');
+      const depts = Array.isArray(dr.body) ? dr.body : [];
+      const deptFor = async name => {
+        if (!name) return '';
+        const d = depts.find(x => String(x.data.name || '').toLowerCase() === name.toLowerCase());
+        if (d) return d.id;
+        const id = 'd_amo_' + depts.length; const data = { name: name.slice(0, 50), order: depts.length };
+        await putDoc('depts', id, data); depts.push({ id, data }); return id;
+      };
+      const map = ((await getDoc('config', 'amo_users')) || {}).map || {};
+      const out = [];
+      for (const amoId of ids) {
+        const x = byId[amoId]; if (!x) { out.push({ amoId, error: 'нет в amoCRM' }); continue; }
+        const active = !(x.rights && x.rights.is_active === false);
+        const dept = await deptFor(groups[x.rights && x.rights.group_id] || '');
+        const target = String(link[amoId] || '');
+        if (target && target !== 'new') {
+          const m = await getDoc('members', target);
+          if (!m) { out.push({ amoId, error: 'сотрудник «Брокс» не найден' }); continue; }
+          await putDoc('members', target, Object.assign({}, m, { amoId, dept: m.dept || dept }));
+          map[amoId] = target; out.push({ amoId, id: target, linked: true }); continue;
+        }
+        if (map[amoId] && await getDoc('members', map[amoId])) { out.push({ amoId, id: map[amoId], exists: true }); continue; }
+        const email = String(x.email || '').trim().toLowerCase();
+        if (!/^[^@s]+@[^@s]+.[^@s]+$/.test(email)) { out.push({ amoId, error: 'нет почты в amoCRM' }); continue; }
+        const r = await sb('/auth/v1/admin/users', { method: 'POST', body: JSON.stringify({ email, email_confirm: true, user_metadata: { name: x.name } }) });
+        if (!r.ok) { out.push({ amoId, error: /already|exists/i.test(JSON.stringify(r.body || '')) ? 'почта уже занята в «Брокс»' : 'Supabase не создал аккаунт' }); continue; }
+        const id = r.body.id;
+        if (!active) await sb('/auth/v1/admin/users/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ ban_duration: FOREVER }) });
+        await putDoc('members', id, { name: String(x.name || '').slice(0, 80), email, dept, access: 'r_manager', role: 'Менеджер', amoId, noPass: true, blocked: !active, createdAt: new Date().toISOString() });
+        map[amoId] = id; out.push({ amoId, id, created: true });
+      }
+      await putDoc('config', 'amo_users', { map, at: new Date().toISOString() });
+      return res.json({ ok: true, result: out });
+    }
+
     if (a === 'count') {
       // Подсчёт одного вида записей: укладывается в лимит времени функции, итог дописывается в разведку.
       const e = String(req.query.e || '');
