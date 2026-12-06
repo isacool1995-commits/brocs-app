@@ -54,19 +54,19 @@ async function membersByExt() {
 // opt: { owner — ответственный по умолчанию, missedTask — ставить задачу «Перезвонить» } из «Настройки → Телефония».
 async function saveCall(c, exts, opt) {
   const type = c.accountcode || '';
-  if (type !== 'inbound' && type !== 'outbound') return false; // внутренние звонки между сотрудниками пропускаем
+  if (type !== 'inbound' && type !== 'outbound') return 'local'; // внутренние звонки между сотрудниками пропускаем
   const id = 'call_' + String(c.uuid).replace(/[^A-Za-z0-9-]/g, '');
-  if (await getDoc('chat', id)) return false;
+  if (await getDoc('chat', id)) return 'exists';
   const dir = type === 'inbound' ? 'in' : 'out';
   const phone = normPhone(dir === 'in' ? c.caller_id_number : c.destination_number);
-  if (!phone) return false;
+  if (!phone) return 'nophone';
   const evUser = (c.events || []).filter(e => e && e.type === 'user' && e.answered_stamp).map(e => String(e.number || ''))[0] || '';
   const ext = dir === 'out' ? String(c.caller_id_number || '') : evUser;
   const talk = Number(c.user_talk_time) || 0, at = iso(c.start_stamp);
 
   let contact = await findContact('phone', phone, '');
   let deal = contact ? await openDealFor(contact.id) : null;
-  if (!contact && dir === 'out') return false; // исходящие на незнакомые номера не заводим в CRM
+  if (!contact && dir === 'out') return 'nocontact'; // исходящие на незнакомые номера не заводим в CRM
   if (!contact) {
     contact = { id: newId(), data: { name: c.caller_id_name && !/^\d+$/.test(c.caller_id_name) ? c.caller_id_name : '+' + phone, phone: '+' + phone, phoneNorm: phone, email: '', company: '', owner: '', createdAt: at } };
     await putDoc('contacts', contact.id, contact.data);
@@ -119,7 +119,7 @@ async function sync(force) {
   const opt = { owner: cfg.owner || '', missedTask: cfg.missedTask !== false };
   let added = 0, stamp = Number(st.stamp) || 0; const seen = [];
   for (const c of calls) {
-    const ok = await saveCall(c, exts, opt); if (ok) added++;
+    const ok = await saveCall(c, exts, opt); if (ok === true) added++;
     seen.push({ type: c.accountcode || '', from: String(c.caller_id_number || ''), to: String(c.destination_number || ''), talk: c.user_talk_time || 0, saved: ok });
     stamp = Math.max(stamp, Number(c.start_stamp) || 0);
   }
