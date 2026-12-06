@@ -1214,9 +1214,9 @@ function moreMenu(){ const k=dsGet();
   return '<details class="more-dd"><summary class="btn" title="Ещё" aria-label="Ещё действия">⋯</summary><div class="pipe-pop" role="menu">'+
     '<h4>Сортировка</h4>'+DSORT.map(([v,l])=>'<button type="button" data-a="ds-pick" data-v="'+v+'" aria-current="'+(k===v)+'"><span>'+l+'</span></button>').join('')+
     '<hr><button type="button" data-a="bulk-on"><span>☑ Массовые действия</span></button>'+
-    '<button type="button" data-a="deals-export"><span>⤓ Экспорт в Excel</span></button>'+
+    (isBoss()?'<button type="button" data-a="deals-import"><span>⤒ Импорт из Excel</span></button>':'')+'<button type="button" data-a="deals-export"><span>⤓ Экспорт в Excel</span></button>'+
     '<button type="button" data-a="dup-find"><span>⧉ Поиск дублей</span></button>'+
-    (isBoss()?'<hr><button type="button" data-a="nav" data-v="setup"><span>⚙ Настроить воронку</span></button>':'')+'</div></details>' }
+    (isBoss()?'<hr><button type="button" data-a="card-view"><span>▤ Внешний вид карточки</span></button><button type="button" data-a="nav" data-v="setup"><span>⚙ Настроить воронку</span></button>':'')+'</div></details>' }
 // Массовые действия: отмеченные сделки и панель внизу экрана
 function bulkBar(){ const b=$('#bulkBar'); if(!b) return; if(!S.bulk||S.view!=='deals'){ b.innerHTML=''; return } const n=S.bulk.size;
   b.innerHTML='<div class="bulkbar" role="toolbar" aria-label="Массовые действия"><b class="num">Выбрано: '+n+'</b><button type="button" class="btn sm" data-a="bulk-all">Выбрать все</button>'+
@@ -1242,6 +1242,24 @@ function drawDups(){ const by={};
       a.sort((x,y)=>(y.updatedAt||'').localeCompare(x.updatedAt||'')).map(d=>'<div class="row" data-a="open-deal" data-id="'+esc(d.id)+'" style="cursor:pointer"><div class="grow"><div class="t">'+esc(d.title)+'</div><div class="m">'+esc(pipeOf(dealPipe(d)).name+' · '+stageOf(d.stage).name+' · '+memberName(d.owner)+' · изменена '+fmtDate(d.updatedAt))+'</div></div><span class="num">'+rub(d.budget)+'</span></div>').join('')+'</div>').join('')
     :emptyBox('Дублей нет','У каждого клиента одна открытая сделка.');
   modal('Поиск дублей',body,'<button class="btn" data-a="close">Закрыть</button>') }
+// Импорт сделок из Excel или CSV: колонки узнаём по заголовкам, контакт ищем по телефону, сделки ложатся на первый этап воронки.
+const IMP_COLS={title:['сделка','название','название сделки','title'],budget:['бюджет','сумма','budget'],contact:['контакт','контактное лицо','имя','фио','клиент'],phone:['телефон','phone','тел','номер'],email:['почта','email','e-mail'],company:['компания','бренд','клиент (бренд)','организация'],stage:['этап','статус'],owner:['ответственный','менеджер'],tags:['теги','тег']};
+async function loadXlsx(){ if(window.XLSX) return window.XLSX; await new Promise((ok,no)=>{ const sc=document.createElement('script'); sc.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'; sc.onload=ok; sc.onerror=()=>no(new Error('Не загрузилась библиотека Excel. Проверьте интернет или сохраните файл как CSV.')); document.head.appendChild(sc) }); return window.XLSX }
+async function readImport(file){ const X=await loadXlsx(); let wb; if(/\.(csv|txt)$/i.test(file.name)){
+    // CSV из Excel бывает в кодировке Windows-1251 и с разделителем «;»
+    const buf=await file.arrayBuffer(); let txt=new TextDecoder('utf-8').decode(buf); if(txt.includes('�')) txt=new TextDecoder('windows-1251').decode(buf);
+    const first=txt.split(/\r?\n/)[0]||'', FS=(first.split(';').length>first.split(',').length)?';':first.includes('\t')?'\t':',';
+    wb=X.read(txt.replace(/^﻿/,''),{type:'string',FS}) } else wb=X.read(await file.arrayBuffer(),{type:'array'}); const rows=X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:false});
+  const head=(rows[0]||[]).map(h=>String(h).trim().toLowerCase()), map={}; Object.entries(IMP_COLS).forEach(([k,names])=>{ const i=head.findIndex(h=>names.includes(h)); if(i>=0) map[k]=i });
+  return {head:rows[0]||[],map,rows:rows.slice(1).filter(r=>r.some(v=>String(v).trim()))} }
+function drawImport(){ const o=S.overlay, p=o.parsed;
+  let b='<p class="set-hint" style="margin:0 0 8px">Файл Excel (.xlsx) или CSV. В первой строке — заголовки: Сделка, Бюджет, Контакт, Телефон, Почта, Компания, Этап, Ответственный, Теги. Сделки попадут в воронку «'+esc(pipeOf(S.pipe).name)+'». Контакт с таким же телефоном не задваивается.</p>'+
+    '<input type="file" id="imp-file" class="inp" accept=".xlsx,.xls,.csv" style="height:auto;padding:6px">';
+  if(p){ const lbl={title:'Сделка',budget:'Бюджет',contact:'Контакт',phone:'Телефон',email:'Почта',company:'Компания',stage:'Этап',owner:'Ответственный',tags:'Теги'};
+    b+='<p style="margin:10px 0 4px"><b>Строк: '+p.rows.length+'</b>. Узнали колонки: '+(Object.keys(p.map).map(k=>lbl[k]).join(', ')||'<span style="color:var(--bad)">ни одной — проверьте заголовки</span>')+'</p>'+
+      (p.rows.length>2000?'<p class="notice warn" style="margin:0">За раз — не больше 2000 строк. Разбейте файл.</p>':'') }
+  if(o.progress) b+='<p class="num" style="margin:8px 0 0">'+esc(o.progress)+'</p>';
+  modal('Импорт сделок',b,'<button class="btn" data-a="close">Закрыть</button>'+(p&&p.rows.length&&p.rows.length<=2000&&(p.map.title!=null||p.map.contact!=null||p.map.phone!=null)&&!o.busy?'<button class="btn primary" data-a="imp-run">Импортировать '+p.rows.length+'</button>':'')) }
 function vDeals(){
   const vp=pipelines().filter(p=>pipeOk(p.id));
   if(!vp.length) return '<div class="vh"><h1>Сделки</h1></div><div class="panel">'+emptyBox('Нет доступных воронок','Попросите руководителя открыть вам доступ к воронке.')+'</div>';
@@ -1270,9 +1288,15 @@ function pipeSwitch(pid){ const cur=pipeOf(pid);
     pipelines().filter(p=>pipeOk(p.id)).map(p=>'<button type="button" data-a="pipe-pick" data-v="'+esc(p.id)+'" aria-current="'+(p.id===pid)+'"><span>'+esc(p.name)+'</span><span class="num">'+vis('deals').filter(d=>dealPipe(d)===p.id&&isOpen(d)).length+'</span></button>').join('')+
     (isBoss()?'<hr><button type="button" data-a="pipe-add">+ Новая воронка</button><button type="button" data-a="nav" data-v="setup">⚙ Настроить воронки</button>':'')+'</div></details>' }
 function pipeTabs(pid,counts){ return '<div class="pipes" role="tablist" aria-label="Воронки">'+pipelines().filter(p=>pipeOk(p.id)).map(p=>'<button role="tab" class="btn sm'+(p.id===pid?' primary':'')+'" aria-selected="'+(p.id===pid)+'" data-a="pipe-pick" data-v="'+esc(p.id)+'">'+esc(p.name)+(counts?' <span class="num" style="opacity:.7">'+vis('deals').filter(d=>dealPipe(d)===p.id&&isOpen(d)).length+'</span>':'')+'</button>').join('')+(isBoss()?'<button class="btn sm ghost" data-a="pipe-add">+ Воронка</button>':'')+'</div>' }
-function card(d){ const c=S.contacts[d.contact], co=S.companies[d.company], nt=nextTask(d.id);
+// Что показывать на карточке в воронке — настраивает руководитель для всей команды.
+const CARD_PARTS=[['date','Дата создания'],['budget','Бюджет'],['client','Клиент и контакт'],['phone','Телефон контакта'],['msg','Последнее сообщение'],['task','Ближайшая задача'],['pay','Кто платит'],['tags','Теги'],['owner','Ответственный']];
+const cardHide=()=>(((S.config&&S.config.cardview)||{}).hide)||[];
+function drawCardView(){ const h=cardHide();
+  modal('Внешний вид карточки','<p class="set-hint" style="margin:0 0 8px">Отметьте, что видно на карточках сделок в воронке. Настройка общая для всей команды.</p><div class="df-chips" style="flex-direction:column;align-items:flex-start">'+CARD_PARTS.map(([k,l])=>'<label class="chk-l"><input type="checkbox" name="cv" value="'+k+'"'+(h.includes(k)?'':' checked')+'> '+l+'</label>').join('')+'</div>',
+    '<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="cv-save">Сохранить</button>') }
+function card(d){ const c=S.contacts[d.contact], co=S.companies[d.company], nt=nextTask(d.id), hd=cardHide(), on=k=>!hd.includes(k);
   let due=''; if(nt){ const b=bucket(nt); due='<span class="pill '+(b==='overdue'?'bad':b==='today'?'warn':'')+'">'+esc(nt.due?fmtDate(nt.due):'Задача')+'</span>' } else due='<span class="pill warn">Нет задач</span>';
-  return '<article class="card'+(S.bulk&&S.bulk.has(d.id)?' sel':'')+'" draggable="'+(!S.bulk&&can('deals','edit',d))+'" data-id="'+esc(d.id)+'" data-a="open-deal" tabindex="0"><div class="ct"><span class="t">'+esc(d.title)+'</span><time class="num">'+esc(fmtDate(d.createdAt))+'</time></div><div class="b num">'+rub(d.budget)+'</div>'+((c||co)?'<div class="m">'+esc([co&&co.name,co&&co.city,c&&c.name].filter(Boolean).join(' · '))+'</div>':'')+'<div class="f">'+(d.unread>0?'<span class="pill ok">💬 '+d.unread+'</span>':'')+due+(co&&co.pay?'<span class="tag">'+esc(co.pay)+'</span>':'')+(d.tags||[]).slice(0,3).map(t=>tagHtml(t)).join('')+((d.tags||[]).length>3?'<span class="tag-more">+'+(d.tags.length-3)+'</span>':'')+avatar(d.owner,'sm')+'</div></article>' }
+  return '<article class="card'+(S.bulk&&S.bulk.has(d.id)?' sel':'')+'" draggable="'+(!S.bulk&&can('deals','edit',d))+'" data-id="'+esc(d.id)+'" data-a="open-deal" tabindex="0"><div class="ct"><span class="t">'+esc(d.title)+'</span>'+(on('date')?'<time class="num">'+esc(fmtDate(d.createdAt))+'</time>':'')+'</div>'+(on('budget')?'<div class="b num">'+rub(d.budget)+'</div>':'')+(on('client')&&(c||co)?'<div class="m">'+esc([co&&co.name,co&&co.city,c&&c.name].filter(Boolean).join(' · '))+'</div>':'')+(on('phone')&&c&&c.phone?'<div class="m num">'+esc(c.phone)+'</div>':'')+(on('msg')&&d.lastMsgAt?'<div class="m">💬 '+esc(fmtDate(d.lastMsgAt,true))+'</div>':'')+'<div class="f">'+(d.unread>0?'<span class="pill ok">💬 '+d.unread+'</span>':'')+(on('task')?due:'')+(on('pay')&&co&&co.pay?'<span class="tag">'+esc(co.pay)+'</span>':'')+(on('tags')?(d.tags||[]).slice(0,3).map(t=>tagHtml(t)).join('')+((d.tags||[]).length>3?'<span class="tag-more">+'+(d.tags.length-3)+'</span>':''):'')+(on('owner')?avatar(d.owner,'sm'):'')+'</div></article>' }
 
 function vTasks(){
   let ts=vis('tasks').filter(t=>match(t.text,t.type,S.deals[t.deal]&&S.deals[t.deal].title));
@@ -1651,8 +1675,7 @@ function phMenu(show){ const m=$('#phMenu'), inp=$('#d-cphone'); if(!m||!inp) re
     '<hr>'+
     '<button type="button" role="menuitem" data-a="copy" data-v="+'+esc(ph)+'"><span class="ph-ic">⧉</span>Копировать</button>'+
     '<button type="button" role="menuitem" data-a="ph-edit"><span class="ph-ic">✎</span>Редактировать</button>'+
-    '<button type="button" role="menuitem" data-a="ph-wa"><i class="ph-wa" aria-hidden="true"></i>Написать в WhatsApp</button>'+
-    '<button type="button" role="menuitem" data-a="ph-tpl"><i class="ph-wa" aria-hidden="true"></i>Отправить шаблон</button>';
+    '';
   m.classList.remove('up'); m.hidden=false;
   // Внизу экрана меню открывается вверх, чтобы пункты не уходили за край
   const r=m.getBoundingClientRect(); if(r.bottom>window.innerHeight-8&&inp.getBoundingClientRect().top>r.height+8) m.classList.add('up') }
@@ -1735,7 +1758,7 @@ function vSetup(){
 
 // ---------- окна ----------
 function closeOverlay(){ S.overlay=null; $('#overlay').innerHTML=''; syncHash() }
-function openOverlay(o){ S.overlay=o; setTimeout(syncHash,0); ({bulk:drawBulk,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
+function openOverlay(o){ S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
 function applyLock(o){ const root=$('#overlay'); applyPerms(root); const ent={deal:'deals',task:'tasks',contact:'contacts',company:'companies'}[o.kind];
   if(!ent||o.isNew||S.overlay!==o) return; const rec=S[ent][o.id]; if(!rec) return; const ed=can(ent,'edit',rec), dl=can(ent,'del',rec);
   root.querySelectorAll('[data-a="deal-del"],[data-a="task-del"],[data-a="contact-del"],[data-a="company-del"]').forEach(b=>{ b.hidden=!dl });
@@ -2116,6 +2139,22 @@ const A={
       return [d.title,pipeOf(dealPipe(d)).name,stageOf(d.stage).name,d.budget||0,memberName(d.owner),co.name,c.name,c.phone||co.phone,c.email,(d.tags||[]).join(', '),fmtDate(d.createdAt,true),fmtDate(d.updatedAt,true),d.lastMsgAt?fmtDate(d.lastMsgAt,true):'',t?(t.due?fmtDate(t.due,true)+' ':'')+(t.text||''):''].concat(fs.map(x=>fieldText((d.f||{})[x.id]))) }));
     download('sdelki-'+pipeOf(S.pipe).name.replace(/[^\wа-яё-]+/gi,'_')+'-'+now().slice(0,10)+'.csv','\ufeff'+rows.map(r=>r.map(q).join(';')).join('\r\n'),'text/csv'); toast('Скачано сделок: '+ds.length+'. Файл открывается в Excel') },
   'dup-find':()=>openOverlay({kind:'dups'}),
+  'card-view':()=>{ if(isBoss()) openOverlay({kind:'cardview'}) },
+  'cv-save':async()=>{ const hide=[...document.querySelectorAll('input[name="cv"]')].filter(i=>!i.checked).map(i=>i.value); if(await saveConfig('cardview',{hide})){ toast('Вид карточки сохранён'); closeOverlay(); render(true) } },
+  'deals-import':()=>{ if(isBoss()) openOverlay({kind:'imp'}) },
+  'imp-run':async()=>{ const o=S.overlay, p=o.parsed; if(!p||o.busy||!p.rows.length||p.rows.length>2000||(p.map.title==null&&p.map.contact==null&&p.map.phone==null)) return; o.busy=true; const pid=S.pipe, sts=stagesOf(pid), M=p.map, g=(r,k)=>M[k]==null?'':String(r[M[k]]).trim();
+    const byPhone={}; list('contacts').forEach(c=>{ const n=normPhone(c.phone); if(n) byPhone[n]=c.id });
+    const byName={}; team().forEach(m=>{ byName[memberName(m.id).toLowerCase()]=m.id });
+    let ok=0, bad=0, i=0;
+    for(const r of p.rows){ i++; if(i%10===1){ o.progress='Импорт: '+i+' из '+p.rows.length; drawImport() }
+      try{ const t=now(), ph=normPhone(g(r,'phone')), cname=g(r,'contact'); let cid=ph&&byPhone[ph];
+        if(!cid&&(cname||ph)){ cid=newId(); if(!(await put('contacts',cid,{name:cname||'+'+ph,phone:ph?'+'+ph:'',phoneNorm:ph,email:g(r,'email'),company:'',owner:S.me,createdAt:t}))){ bad++; continue } if(ph) byPhone[ph]=cid }
+        let co=''; const cn=g(r,'company'); if(cn){ const ex=list('companies').find(x=>(x.name||'').toLowerCase()===cn.toLowerCase()); co=ex?ex.id:newId(); if(!ex) await put('companies',co,{name:cn,createdAt:t}) }
+        const stn=g(r,'stage').toLowerCase(), st=(sts.find(x=>x.name.toLowerCase()===stn)||sts[0]).id;
+        const d={title:g(r,'title')||cname||(ph?'+'+ph:'')||'Сделка',budget:+String(g(r,'budget')).replace(/[^\d.,]/g,'').replace(',','.')||0,pipeline:pid,stage:st,owner:byName[g(r,'owner').toLowerCase()]||S.me,contact:cid||'',company:co,
+          tags:g(r,'tags')?g(r,'tags').split(/[,;]/).map(x=>x.trim()).filter(Boolean):[],f:{},createdAt:t,updatedAt:t,notes:[{sys:true,by:S.me,at:t,text:'Сделка импортирована из файла'}]};
+        if(await put('deals',newId(),d)) ok++; else bad++ }catch(e){ console.warn('import row',i,e); bad++ } }
+    o.busy=false; o.progress='Готово: создано '+ok+(bad?', с ошибкой '+bad:''); o.parsed=null; drawImport(); render(true) },
   'deal-del':()=>{ const id=S.overlay.id; confirmBox('Удалить сделку «'+(S.deals[id]||{}).title+'»?','Удалить',async()=>{ if(await del('deals',id)){ closeOverlay(); toast('Сделка удалена') } }) },
   'note-add':async()=>{ const t=$('#noteText'); const v=t.value.trim(); if(!v){ t.focus(); return } t.value=''; if(!await logNote('note',v)) t.value=v },
   ctab:el=>{ document.querySelectorAll('.ctabs button').forEach(b=>b.setAttribute('aria-selected',String(b===el))); ['wa','note','task','tpl'].forEach(k=>{ const p=$('#cp-'+k); if(p) p.hidden=k!==el.dataset.v });
@@ -2376,6 +2415,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
     saveConfig('pbx',{domain:v}).then(ok=>{ if(ok) toast(v?'Домен сохранён':'Телефония выключена') }) }
   else if(a==='wz-ch'){ const vals=[...document.querySelectorAll('[data-a="wz-ch"]')].filter(x=>x.checked).map(x=>x.value); if(!vals.length){ el.checked=true; toast('Оставьте хотя бы один канал'); return }
     saveConfig('messaging',{wzChannels:vals}).then(ok=>{ if(ok) toast('Каналы сохранены') }) }
+  else if(el.id==='imp-file'&&el.files&&el.files[0]){ const o=S.overlay; o.progress='Читаем файл…'; drawImport(); readImport(el.files[0]).then(p=>{ o.parsed=p; o.progress=''; drawImport() }).catch(e=>{ o.progress=''; drawImport(); toast(e.message) }) }
   else if(a==='wa-from'){ S.overlay.waFrom=el.value; updateWa() }
   else if(a==='pb-on'){ const v=el.checked; saveConfig('messaging',{pbOn:v}).then(ok=>{ if(ok){ toast(v?'ProfitBot включён':'ProfitBot выключен'); render(true) } }) }
   else if(a==='pb-paused'){ const v=el.checked; saveConfig('messaging',{pbPaused:v}).then(ok=>{ if(ok) toast(v?'Приём из ProfitBot на паузе':'Приём из ProfitBot включён') }) }
