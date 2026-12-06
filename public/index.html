@@ -1711,7 +1711,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
      '<label class="f">Клиент (бренд)<select class="inp" id="d-company" data-a="sel-new" data-t="d-newco">'+coOpts+'</select></label>'+
      '<div id="d-newco" hidden><label class="f">Название бренда<input class="inp" id="d-nco-name"></label></div>'+
      '<label class="f">Контактное лицо<select class="inp" id="d-contact" data-a="sel-new" data-t="d-newc">'+cOpts+'</select></label>'+
-     '<div class="f ph-wrap" id="d-cph"><label for="d-cphone">Телефон контакта</label><div class="crow" style="flex-wrap:nowrap"><input class="inp num" id="d-cphone" type="tel" style="flex:1;min-width:0" value="'+esc((S.contacts[d.contact]||{}).phone||'')+'" placeholder="+7 7__ ___ __ __"'+(o.isNew?'':' data-ph="1" title="Нажмите, чтобы позвонить или написать"')+' autocomplete="off">'+(!o.isNew&&pbxOn()?'<button type="button" class="btn sm call-btn" data-a="pbx-call" title="Позвонить через onlinePBX" aria-label="Позвонить">📞</button>':'')+(!o.isNew&&msgProvider()==='wazzup'?'<button type="button" class="btn sm wa-btn" data-a="wz-history" title="Открыть чат WhatsApp с клиентом" aria-label="WhatsApp">WhatsApp</button>':'')+'</div><div class="ph-menu" id="phMenu" role="menu" hidden></div></div>'+
+     '<div class="f ph-wrap" id="d-cph"><label for="d-cphone">Телефон контакта</label><div class="crow" style="flex-wrap:nowrap"><input class="inp num" id="d-cphone" type="tel" style="flex:1;min-width:0" value="'+esc((S.contacts[d.contact]||{}).phone||'')+'" placeholder="+7 7__ ___ __ __"'+(o.isNew?'':' data-ph="1" title="Нажмите, чтобы позвонить или написать"')+' autocomplete="off">'+(!o.isNew&&pbxOn()?'<button type="button" class="btn sm call-btn" data-a="pbx-call" title="Позвонить через onlinePBX" aria-label="Позвонить">📞</button>':'')+(!o.isNew&&msgProvider()==='wazzup'?'<button type="button" class="btn sm wa-btn" data-a="wa-open" title="Открыть чат WhatsApp с клиентом" aria-label="WhatsApp">WhatsApp</button>':'')+'</div><div class="ph-menu" id="phMenu" role="menu" hidden></div></div>'+
      '<div id="d-newc" class="grid2" hidden><label class="f">Имя<input class="inp" id="d-nc-name"></label><label class="f">Телефон<input class="inp" id="d-nc-phone" type="tel" placeholder="+7 7__ ___ __ __"></label></div>'+
      fieldsBlock(d)+
      '<button class="btn primary" type="submit">'+(o.isNew?'Создать сделку':'Сохранить')+'</button>'+
@@ -2161,11 +2161,13 @@ const A={
     const tp=document.querySelector('#cp-wa .tpls'); if(tp){ tp.classList.add('flash'); setTimeout(()=>tp.classList.remove('flash'),1600); const b=tp.querySelector('button'); if(b) b.focus() } },
   'call-bar-close':()=>endCall(),
   'amo-all':()=>amoRunAll(),
-  'wz-history':async el=>{ const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
+  // Кнопка WhatsApp: окно чата Wazzup со всей историей; если Wazzup его не даёт — переписка и ответ в самой сделке
+  'wa-open':async el=>{ const ok=await A['wz-history'](el,null,true); if(ok===false){ const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const ch=$('#chatChannel'); if(ch) ch.value='whatsapp'; updateWa(); const w=$('#waText'); if(w) w.focus(); const f=$('#feedWrap'); if(f) f.scrollTop=f.scrollHeight } },
+  'wz-history':async (el,e,quiet)=>{ const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
     try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a=iframe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({deal:o.id})}); const j=await r.json().catch(()=>({}));
       if(!r.ok) throw new Error(j.error||'Сервер не ответил');
       const w=document.createElement('div'); w.className='wz-frame'; w.innerHTML='<div class="wz-box" role="dialog" aria-label="Переписка в Wazzup"><header><b>Вся переписка · Wazzup</b><button type="button" class="btn sm" data-a="wz-close">Закрыть</button></header><iframe src="'+esc(j.url)+'" allow="microphone; clipboard-write" referrerpolicy="no-referrer"></iframe></div>'; document.body.appendChild(w) }
-    catch(e){ toast(e.message) } finally{ el.disabled=false } },
+    catch(e){ el.disabled=false; if(quiet){ toast('Окно Wazzup недоступно — пишите клиенту здесь, во вкладке WhatsApp'); return false } toast(/FORBIDDEN/.test(e.message)?'Wazzup не даёт открыть чат: проверьте, что вашему пользователю amoCRM в Wazzup назначена роль (Интеграция с CRM → Выбрать роли)':e.message) } finally{ el.disabled=false } return true },
   'wz-close':el=>{ const w=el.closest('.wz-frame'); if(w) w.remove() },
   'amo-stop':()=>{ S.amoStop=true; toast('Остановим после текущей пачки') },
   'amo-trial':async el=>{ el.disabled=true; el.textContent='Переносим…'; S.amo=S.amo||{};
