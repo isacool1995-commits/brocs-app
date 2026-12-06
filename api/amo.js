@@ -224,23 +224,17 @@ async function timelinePins(amoId) {
 async function ensureFilesBucket() {
   await sb('/storage/v1/bucket', { method: 'POST', body: JSON.stringify({ id: 'files', name: 'files', public: false, file_size_limit: 52428800 }) }).catch(() => {});
 }
+// Файлы, загруженные сотрудниками, диск amoCRM по ключу интеграции не отдаёт (только во вход сотрудника).
+// Поэтому запоминаем, где файл лежит: его можно докачать из браузера, где открыт amoCRM.
 async function pinFile(amoId, noteId) {
   const n = await amo('leads/notes/' + noteId).catch(() => null), p = (n && n.params) || {};
-  if (!p.file_uuid || !p.version_uuid) return null;
-  const fname = p.file_name || p.original_name || 'file';
-  const fr = await fetch('https://' + DOMAIN + '/download/drive/' + p.file_uuid + '/' + p.version_uuid + '/' + encodeURIComponent(fname), { headers: { Authorization: 'Bearer ' + TOKEN } });
-  if (!fr.ok) return null;
-  const buf = Buffer.from(await fr.arrayBuffer()), name = p.original_name || fname, type = fr.headers.get('content-type') || 'application/octet-stream';
-  if (/text\/html/.test(type)) return null; // страница входа вместо файла
-  const path = 'pins/' + amoId + '/' + noteId + '-' + String(name).replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
-  const up = await fetch(URL_ + '/storage/v1/object/files/' + path, { method: 'POST', headers: { apikey: SRV, Authorization: 'Bearer ' + SRV, 'Content-Type': type, 'x-upsert': 'true' }, body: buf });
-  return up.ok ? { path, name, type, size: buf.length } : null;
+  return { name: p.original_name || p.file_name || 'Файл', missing: true, uuid: p.file_uuid || '', ver: p.version_uuid || '', fname: p.file_name || '' };
 }
 async function savePins(id, pins) {
   const amoId = id.slice(1), list = [];
   for (const x of pins) {
     const d = x.data || {}, at = iso(x.date_create), item = { note: x.note_id, by: x.author_name || '', at, text: String(d.text || '').slice(0, 8000) };
-    if (x.note_type === 5 || d.is_drive_attachment) { item.text = ''; item.file = await pinFile(amoId, x.note_id) || { name: String(d.text || 'Файл'), missing: true }; }
+    if (x.note_type === 5 || d.is_drive_attachment) { item.text = ''; item.file = await pinFile(amoId, x.note_id); }
     else if (x.note_type === 10 || x.note_type === 11) { const pp = d.params || {}; item.text = 'Звонок' + (pp.PHONE ? ' ' + pp.PHONE : '') + (d.text ? ': ' + d.text : ''); }
     list.push(item);
   }
@@ -315,13 +309,6 @@ module.exports = async (req, res) => {
         list.push({ id: 'amo' + t.id, name: String(t.name || 'Шаблон').slice(0, 60), text: ph(t.content) + (buttons.length ? '\n\n' + buttons.join(' · ') : ''), file, amoId: t.id });
       }
       return res.json({ ok: true, list, noFile, fileErr, drive: !!drive });
-    }
-    if (a === 'dl-test') {
-      const n = await amo('leads/notes/' + Number(req.query.note)), p = n.params || {}, out = {};
-      const u = 'https://' + DOMAIN + '/download/drive/' + p.file_uuid + '/' + p.version_uuid + '/' + encodeURIComponent(p.file_name);
-      for (const [k, h] of [['bearer', { Authorization: 'Bearer ' + TOKEN }], ['none', {}]]) { const r = await fetch(u, { headers: h, redirect: 'manual' }); out[k] = r.status + ' ' + r.headers.get('content-type') + ' loc=' + String(r.headers.get('location') || '').split('?')[0].replace(/[A-Za-z0-9_-]{30,}/g, '<l>'); }
-      const r2 = await fetch(u, { headers: { Authorization: 'Bearer ' + TOKEN } }); out.follow = r2.status + ' ' + r2.headers.get('content-type') + ' ' + r2.url.split('?')[0].replace(/[A-Za-z0-9_-]{30,}/g, '<l>');
-      return res.json(out);
     }
     if (a === 'pins') {
       // Пачка сделок из amoCRM (id вида a123) по порядку id; позиция и итоги хранятся в config.amo_pins.
