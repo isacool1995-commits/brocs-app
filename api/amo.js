@@ -107,8 +107,15 @@ module.exports = async (req, res) => {
         const email = String(x.email || '').trim().toLowerCase();
         if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { out.push({ amoId, error: 'нет почты в amoCRM' }); continue; }
         const r = await sb('/auth/v1/admin/users', { method: 'POST', body: JSON.stringify({ email, email_confirm: true, user_metadata: { name: x.name } }) });
-        if (!r.ok) { out.push({ amoId, error: /already|exists/i.test(JSON.stringify(r.body || '')) ? 'почта уже занята в «Брокс»' : 'Supabase не создал аккаунт' }); continue; }
-        const id = r.body.id;
+        let id = r.ok && r.body && r.body.id;
+        if (!id && /already|exists/i.test(JSON.stringify(r.body || ''))) {
+          // Аккаунт с этой почтой уже есть (например, прошлый запуск оборвался до карточки): берём его, если карточки сотрудника нет.
+          const all = await sb('/auth/v1/admin/users?page=1&per_page=1000');
+          const found = ((all.body && all.body.users) || []).find(x => String(x.email || '').toLowerCase() === email);
+          if (found && !(await getDoc('members', found.id))) id = found.id;
+          else { out.push({ amoId, error: 'почта уже занята другим сотрудником «Брокс»' }); continue; }
+        }
+        if (!id) { out.push({ amoId, error: 'Supabase не создал аккаунт' }); continue; }
         if (!active) await sb('/auth/v1/admin/users/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify({ ban_duration: FOREVER }) });
         await putDoc('members', id, { name: String(x.name || '').slice(0, 80), email, dept, access: 'r_manager', role: 'Менеджер', amoId, noPass: true, blocked: !active, createdAt: new Date().toISOString() });
         map[amoId] = id; out.push({ amoId, id, created: true });
