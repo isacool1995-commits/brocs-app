@@ -716,7 +716,18 @@ function errText(e){ const m=String((e&&(e.message||e.code))||'');
   if(/row-level security|permission|42501/i.test(m)) return 'Нет прав на это действие. Обратитесь к руководителю.';
   if(/JWT|token/i.test(m)) return 'Сессия истекла. Обновите страницу и войдите заново.';
   return 'Не удалось сохранить. Проверьте интернет и повторите.' }
-async function put(col,id,data){
+async function loadDealFull(id){ if(!sb||!id||(S.full&&S.full[id])) return; S.full=S.full||{};
+  const {data,error}=await sb.rpc('deal_bundle',{p_deal:id}); if(error) return;
+  S.full[id]=true; data.forEach(r=>{ if(S[r.col]) S[r.col][r.id]=r.data }); dataChanged();
+  if(S.overlay&&S.overlay.kind==='deal'&&S.overlay.id===id){ drawDeal(); renderDealLive(true) } }
+// Облегчённую запись (_lite) перед сохранением дополняем из базы: иначе пропали бы примечания сделки или доп. поля контакта.
+async function fillLite(col,id,data){ if(!sb||!data||!data._lite) return data;
+  const {data:rows}=await sb.from('docs').select('data').eq('col',col).eq('id',id).limit(1); const full=rows&&rows[0]&&rows[0].data; const out=Object.assign({},data); delete out._lite;
+  if(!full) return out;
+  if(col==='deals'){ const seen=new Set((full.notes||[]).map(n=>(n.at||'')+'|'+(n.text||''))); out.notes=(full.notes||[]).concat((data.notes||[]).filter(n=>!seen.has((n.at||'')+'|'+(n.text||'')))).slice(-300); if(full.extra) out.extra=full.extra; if(!('f' in data)&&full.f) out.f=full.f }
+  else Object.keys(full).forEach(k=>{ if(!(k in data)) out[k]=full[k] });
+  return out }
+async function put(col,id,data){ data=await fillLite(col,id,data);
   if(sb){ const {error}=await sb.from('docs').upsert({col,id,data}); if(error){ toast(errText(error)); return false } }
   S[col][id]=data; render(); return true }
 async function del(col,id){
@@ -737,8 +748,16 @@ async function loadCol(col){ const out={}; let last='';
   for(;;){ let q=sb.from('docs').select('id,data').eq('col',col).order('id').limit(1000); if(last) q=q.gt('id',last);
     let r=await q; if(r.error){ await new Promise(ok=>setTimeout(ok,1500)); r=await q } if(r.error) throw r.error;
     r.data.forEach(x=>{ out[x.id]=x.data }); if(r.data.length<1000) return out; last=r.data[r.data.length-1].id } }
-async function loadAll(){ let res;
-  try{ res=await Promise.all(COLS.map(loadCol)) }catch(e){ console.warn('loadAll',e); return false }
+// Крупные коллекции при входе грузятся облегчёнными (функция базы docs_page): сделки без примечаний, контакты без доп. полей,
+// только невыполненные задачи, сообщения и звонки за 30 дней. Остальное по сделке подгружает loadDealFull при её открытии.
+const LITE={deals:'lite',contacts:'lite',tasks:'open',chat:'recent'};
+async function loadLite(col){ const out={}, mode=LITE[col], since=new Date(Date.now()-30*864e5).toISOString().slice(0,10); let last='';
+  for(;;){ const q=()=>sb.rpc('docs_page',{p_col:col,p_after:last,p_limit:2000,p_mode:mode,p_since:since});
+    let r=await q(); if(r.error){ await new Promise(ok=>setTimeout(ok,1500)); r=await q() } if(r.error) throw r.error;
+    // Служебная строка (id = null) сообщает последний просмотренный id; null — записей больше нет.
+    let next=null; r.data.forEach(x=>{ if(x.id==null) next=x.last_id; else out[x.id]=x.data }); if(!next) return out; last=next } }
+async function loadAll(){ let res; S.full={};
+  try{ res=await Promise.all(COLS.map(c=>LITE[c]?loadLite(c):loadCol(c))) }catch(e){ console.warn('loadAll',e); return false }
   COLS.forEach((c,i)=>{ S[c]=res[i] }); S.stages=(S.config.pipeline||{}).stages||null; dataChanged(); return true }
 let reloadT=null;
 function reloadSoon(){ clearTimeout(reloadT); reloadT=setTimeout(()=>{ loadAll().then(ok=>{ if(ok) render() }) },400) }
@@ -1573,7 +1592,7 @@ function clientName(d){ const c=S.contacts[d.contact], co=S.companies[d.company]
 function fillTpl(t,d){ const c=S.contacts[d.contact]; const nm=c&&c.name?c.name.split(/\s+/)[0]:'';
   let s=t.replace('{сумма}',rub(d.budget)); s=nm?s.replace('{имя}',nm):s.replace(/\{имя\},?\s*/,''); return s.charAt(0).toUpperCase()+s.slice(1) }
 
-function drawDeal(){ const o=S.overlay; if(o.isNew&&!o.pipe) o.pipe=pipeOf(S.pipe).id; const d=o.isNew?{title:'',budget:'',pipeline:o.pipe,stage:o.stage||stagesOf(o.pipe)[0].id,owner:S.me,contact:o.contact||'',company:'',tags:[]}:S.deals[o.id];
+function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.full[o.id])) loadDealFull(o.id); if(o.isNew&&!o.pipe) o.pipe=pipeOf(S.pipe).id; const d=o.isNew?{title:'',budget:'',pipeline:o.pipe,stage:o.stage||stagesOf(o.pipe)[0].id,owner:S.me,contact:o.contact||'',company:'',tags:[]}:S.deals[o.id];
   if(!d){ closeOverlay(); return }
   if(!o.pipe) o.pipe=dealPipe(d); const stOpts=stageOptions(o.pipe,d.stage);
   const cOpts='<option value="">Без контакта</option>'+vis('contacts').sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')).map(c=>'<option value="'+esc(c.id)+'"'+(d.contact===c.id?' selected':'')+'>'+esc(c.name)+'</option>').join('')+'<option value="__new">+ Новый контакт…</option>';

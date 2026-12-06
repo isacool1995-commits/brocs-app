@@ -283,3 +283,165 @@ create trigger docs_lock_tags before update on public.docs
   for each row when (new.col = 'deals') execute function public.lock_deal_tags();
 
 select 'ok' as result;
+-- Облегчённая загрузка «Брокс» на больших объёмах (после переноса из amoCRM).
+-- docs_page: страница коллекции после p_after. mode: lite — сделки без примечаний (закрытые и без полей), контакты без доп. полей;
+-- open — только невыполненные задачи; recent — сообщения и звонки с даты p_since. Права проверяются так же, как в политике docs_select.
+create or replace function public.docs_page(p_col text, p_after text default '', p_limit int default 1000, p_mode text default '', p_since text default '')
+returns table(id text, data jsonb)
+language sql stable security definer set search_path = public as $$
+  select d.id,
+    case
+      when p_mode = 'lite' and d.col = 'deals' then
+        (d.data - array['notes','extra'] - (case when d.data->>'stage' in ('won','lost','cold') then array['f'] else array[]::text[] end)) || '{"_lite":true}'::jsonb
+      when p_mode = 'lite' and d.col = 'contacts' then
+        jsonb_strip_nulls(jsonb_build_object('name', d.data->'name', 'phone', d.data->'phone', 'phoneNorm', d.data->'phoneNorm', 'email', d.data->'email',
+          'company', d.data->'company', 'owner', d.data->'owner', 'position', d.data->'position', 'createdAt', d.data->'createdAt', 'amoId', d.data->'amoId')) || '{"_lite":true}'::jsonb
+      else d.data end
+  from public.docs d
+  where d.col = p_col and d.id > coalesce(p_after, '')
+    and (p_mode <> 'open' or coalesce(d.data->>'done', 'false') <> 'true')
+    and (p_mode <> 'recent' or coalesce(d.data->>'at', '') >= p_since)
+    and (case when p_col in ('members','pipelines','depts','roles','config') then public.is_active()
+              when p_col = 'mail' then public.can_mail()
+              when p_col = 'chat' then public.can_see_chat(d.data)
+              else public.can_do(p_col, 'view', d.data) end)
+  order by d.id
+  limit least(greatest(p_limit, 1), 2000)
+$$;
+
+-- Всё по одной сделке: полная сделка, её сообщения и звонки, все задачи (включая выполненные).
+create or replace function public.deal_bundle(p_deal text)
+returns table(col text, id text, data jsonb)
+language sql stable security definer set search_path = public as $$
+  select d.col, d.id, d.data from public.docs d
+  where ((d.col = 'deals' and d.id = p_deal) or (d.col in ('chat','tasks') and d.data->>'deal' = p_deal))
+    and (case when d.col = 'chat' then public.can_see_chat(d.data) else public.can_do(d.col, 'view', d.data) end)
+$$;
+
+create index if not exists docs_deal_ref on public.docs ((data->>'deal')) where col in ('chat','tasks');
+
+revoke all on function public.docs_page(text, text, int, text, text) from public, anon;
+revoke all on function public.deal_bundle(text) from public, anon;
+grant execute on function public.docs_page(text, text, int, text, text) to authenticated;
+grant execute on function public.deal_bundle(text) to authenticated;
+
+select 'ok' as result;
+-- docs_page v2: сначала дешёвый отбор страницы по ключу и условиям режима, потом проверка прав только на отобранных строках.
+-- Последняя строка ответа — служебная (id = null, last_id = последний просмотренный id): по ней клиент продолжает,
+-- даже если права отсеяли всю страницу. last_id = null — записей больше нет.
+drop function if exists public.docs_page(text, text, int, text, text);
+create or replace function public.docs_page(p_col text, p_after text default '', p_limit int default 1000, p_mode text default '', p_since text default '')
+returns table(id text, data jsonb, last_id text)
+language sql stable security definer set search_path = public as $$
+  with s as (
+    select d.id, d.col, d.data from public.docs d
+    where d.col = p_col and d.id > coalesce(p_after, '')
+      and (p_mode <> 'open' or coalesce(d.data->>'done', 'false') <> 'true')
+      and (p_mode <> 'recent' or coalesce(d.data->>'at', '') >= p_since)
+    order by d.id
+    limit least(greatest(p_limit, 1), 2000)
+  )
+  select s.id,
+    case
+      when p_mode = 'lite' and s.col = 'deals' then
+        (s.data - array['notes','extra'] - (case when s.data->>'stage' in ('won','lost','cold') then array['f'] else array[]::text[] end)) || '{"_lite":true}'::jsonb
+      when p_mode = 'lite' and s.col = 'contacts' then
+        jsonb_strip_nulls(jsonb_build_object('name', s.data->'name', 'phone', s.data->'phone', 'phoneNorm', s.data->'phoneNorm', 'email', s.data->'email',
+          'company', s.data->'company', 'owner', s.data->'owner', 'position', s.data->'position', 'createdAt', s.data->'createdAt', 'amoId', s.data->'amoId')) || '{"_lite":true}'::jsonb
+      else s.data end,
+    null::text
+  from s
+  where (case when p_col in ('members','pipelines','depts','roles','config') then public.is_active()
+              when p_col = 'mail' then public.can_mail()
+              when p_col = 'chat' then public.can_see_chat(s.data)
+              else public.can_do(p_col, 'view', s.data) end)
+  union all
+  select null, null, (select max(s.id) from s)
+$$;
+revoke all on function public.docs_page(text, text, int, text, text) from public, anon;
+grant execute on function public.docs_page(text, text, int, text, text) to authenticated;
+
+-- Отбор открытых задач и свежих сообщений без чтения всех строк
+create index if not exists docs_tasks_open on public.docs (id) where col = 'tasks' and coalesce(data->>'done', 'false') <> 'true';
+create index if not exists docs_chat_at on public.docs ((data->>'at'), id) where col = 'chat';
+
+select 'ok' as result;
+-- docs_page v3: для каждого режима свой запрос с буквальными условиями, чтобы база брала частичные индексы
+-- (docs_tasks_open для открытых задач, docs_chat_at для свежих сообщений). Формат ответа как в v2.
+create or replace function public.docs_lite(p_col text, p_mode text, d_data jsonb) returns jsonb
+language sql immutable as $$
+  select case
+    when p_mode = 'lite' and p_col = 'deals' then
+      (d_data - array['notes','extra'] - (case when d_data->>'stage' in ('won','lost','cold') then array['f'] else array[]::text[] end)) || '{"_lite":true}'::jsonb
+    when p_mode = 'lite' and p_col = 'contacts' then
+      jsonb_strip_nulls(jsonb_build_object('name', d_data->'name', 'phone', d_data->'phone', 'phoneNorm', d_data->'phoneNorm', 'email', d_data->'email',
+        'company', d_data->'company', 'owner', d_data->'owner', 'position', d_data->'position', 'createdAt', d_data->'createdAt', 'amoId', d_data->'amoId')) || '{"_lite":true}'::jsonb
+    else d_data end
+$$;
+create or replace function public.docs_can_view(p_col text, d_data jsonb) returns boolean
+language sql stable security definer set search_path = public as $$
+  select case when p_col in ('members','pipelines','depts','roles','config') then public.is_active()
+              when p_col = 'mail' then public.can_mail()
+              when p_col = 'chat' then public.can_see_chat(d_data)
+              else public.can_do(p_col, 'view', d_data) end
+$$;
+create or replace function public.docs_page(p_col text, p_after text default '', p_limit int default 1000, p_mode text default '', p_since text default '')
+returns table(id text, data jsonb, last_id text)
+language plpgsql stable security definer set search_path = public as $$
+declare lim int := least(greatest(p_limit, 1), 2000); aft text := coalesce(p_after, ''); ids text[]; datas jsonb[];
+begin
+  if p_mode = 'open' and p_col = 'tasks' then
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = 'tasks' and coalesce(d.data->>'done', 'false') <> 'true' and d.id > aft order by d.id limit lim) x;
+  elsif p_mode = 'recent' and p_col = 'chat' then
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select y.id, y.data from (select d.id, d.data from public.docs d
+      where d.col = 'chat' and (d.data->>'at') >= p_since) y where y.id > aft order by y.id limit lim) x;
+  else
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = p_col and d.id > aft order by d.id limit lim) x;
+  end if;
+  if ids is not null then
+    return query select u.i, public.docs_lite(p_col, p_mode, u.dd), null::text
+      from unnest(ids, datas) as u(i, dd) where public.docs_can_view(p_col, u.dd);
+  end if;
+  return query select null::text, null::jsonb, (case when ids is null then null else ids[array_length(ids, 1)] end);
+end $$;
+revoke all on function public.docs_page(text, text, int, text, text) from public, anon;
+grant execute on function public.docs_page(text, text, int, text, text) to authenticated;
+revoke all on function public.docs_can_view(text, jsonb) from public, anon;
+select 'ok' as result;
+
+-- Итоговые версии (последние применённые): администратор видит всё без проверки по каждой записи;
+-- свежие сообщения сначала отбираются по индексу дат, потом читаются по ключу.
+create or replace function public.docs_can_view(p_col text, d_data jsonb) returns boolean
+language sql stable security definer set search_path = public as $$
+  select case when public.is_admin() then true
+              when p_col in ('members','pipelines','depts','roles','config') then public.is_active()
+              when p_col = 'mail' then public.can_mail()
+              when p_col = 'chat' then public.can_see_chat(d_data)
+              else public.can_do(p_col, 'view', d_data) end
+$$;
+create or replace function public.docs_page(p_col text, p_after text default '', p_limit int default 1000, p_mode text default '', p_since text default '')
+returns table(id text, data jsonb, last_id text)
+language plpgsql stable security definer set search_path = public as $$
+declare lim int := least(greatest(p_limit, 1), 2000); aft text := coalesce(p_after, ''); ids text[]; datas jsonb[];
+begin
+  if p_mode = 'open' and p_col = 'tasks' then
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = 'tasks' and coalesce(d.data->>'done', 'false') <> 'true' and d.id > aft order by d.id limit lim) x;
+  elsif p_mode = 'recent' and p_col = 'chat' then
+    with m as materialized (select d.id from public.docs d where d.col = 'chat' and (d.data->>'at') >= p_since)
+    select array_agg(q.id order by q.id) into ids from (select m.id from m where m.id > aft order by m.id limit lim) q;
+    if ids is not null then
+      select array_agg(d.data order by d.id) into datas from public.docs d where d.col = 'chat' and d.id = any(ids);
+    end if;
+  else
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = p_col and d.id > aft order by d.id limit lim) x;
+  end if;
+  if ids is not null then
+    return query select u.i, public.docs_lite(p_col, p_mode, u.dd), null::text
+      from unnest(ids, datas) as u(i, dd) where public.docs_can_view(p_col, u.dd);
+  end if;
+  return query select null::text, null::jsonb, (case when ids is null then null else ids[array_length(ids, 1)] end);
+end $$;
