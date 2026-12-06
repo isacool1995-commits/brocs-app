@@ -368,7 +368,8 @@ module.exports = async (req, res) => {
       const types = {}; items.forEach(x => { const k = x.type + '/' + (x.object_type && x.object_type.code) + '/' + (x.note_type || ''); types[k] = (types[k] || 0) + 1; });
       const shape = o => o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v && typeof v === 'object' ? (Array.isArray(v) ? 'arr' + v.length : shape(v)) : typeof v])) : typeof o;
       const samples = {}; items.forEach(x => { const k = x.type + '/' + (x.object_type && x.object_type.code); if (!samples[k]) samples[k] = shape(x); });
-      return res.json({ status: r.status, n: items.length, types, samples, links: Object.keys(j._links || {}), emb: Object.keys(j._embedded || {}), chats: shape((j._embedded || {}).chats) });
+      const ex = items.filter(x => x.type === 89 || x.type === 90).slice(0, 6).map(x => { const d = x.data || {}; return { type: x.type, at: x.date_create, authorOrigin: d.author && d.author.origin, authorBot: d.author && d.author.bot, authorUserRef: !!(d.author && d.author.user_ref), recipOrigin: d.recipient && d.recipient.origin, msgType: d.message && d.message.type, textLen: d.message && (d.message.text || '').length, media: !!(d.message && d.message.media), ext: x.external_author_name ? 'yes' : '', dataKeys: Object.keys(d), attrs: d.message_attributes, created_by: x.created_by, origin: d.origin, source: d.source, talk: d.talk_id, cat: d.dialog && d.dialog.category }; });
+      return res.json({ status: r.status, n: items.length, types, samples, ex, links: Object.keys(j._links || {}), emb: Object.keys(j._embedded || {}), chats: shape((j._embedded || {}).chats) });
     }
     if (a === 'pins-start') {
       // Запуск или продолжение переноса закреплённого (fresh=1 — заново с самых новых сделок).
