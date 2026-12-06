@@ -445,3 +445,10 @@ begin
   end if;
   return query select null::text, null::jsonb, (case when ids is null then null else ids[array_length(ids, 1)] end);
 end $$;
+
+-- Загрузка диапазонами для параллельных потоков: p_before (верхняя граница id) и docs_bounds (границы равных частей).
+-- После массового переноса обязательно: vacuum (analyze) public.docs; — иначе база берёт медленные планы.
+create or replace function public.docs_bounds(p_col text, p_parts int default 8) returns text[]
+language sql stable security definer set search_path = public as $$
+  select case when public.is_active() then (select array_agg(m order by m) from (select min(id) m from (select id, ntile(greatest(least(p_parts, 32), 1)) over (order by id) t from public.docs where col = p_col) x group by t) y) end
+$$;

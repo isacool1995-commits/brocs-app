@@ -751,12 +751,21 @@ async function loadCol(col){ const out={}; let last='';
 // Крупные коллекции при входе грузятся облегчёнными (функция базы docs_page): сделки без примечаний, контакты без доп. полей,
 // только невыполненные задачи, сообщения и звонки за 30 дней. Остальное по сделке подгружает loadDealFull при её открытии.
 const LITE={deals:'lite',contacts:'lite',tasks:'open',chat:'recent'};
-async function loadLite(col){ const out={}, mode=LITE[col], since=new Date(Date.now()-30*864e5).toISOString().slice(0,10); let last='';
-  // 900 записей + служебная строка: сервер отдаёт не больше 1000 строк за запрос.
-  for(;;){ const q=()=>sb.rpc('docs_page',{p_col:col,p_after:last,p_limit:900,p_mode:mode,p_since:since});
-    let r=await q(); if(r.error){ await new Promise(ok=>setTimeout(ok,1500)); r=await q() } if(r.error) throw r.error;
-    // Служебная строка (id = null) сообщает последний просмотренный id; null — записей больше нет.
-    let next=null; r.data.forEach(x=>{ if(x.id==null) next=x.last_id; else out[x.id]=x.data }); if(!next) return out; last=next } }
+// Сделки и контакты грузятся 4 параллельными потоками по диапазонам id (границы даёт docs_bounds): больше база не тянет.
+async function loadLite(col){ const out={}, mode=LITE[col], since=new Date(Date.now()-30*864e5).toISOString().slice(0,10);
+  let bounds=[''];
+  if(col==='deals'||col==='contacts'){ const b=await sb.rpc('docs_bounds',{p_col:col,p_parts:4}); if(!b.error&&Array.isArray(b.data)&&b.data.length) bounds=b.data.map((x,i)=>i?x:'') }
+  // Поток строго между bounds[i] и bounds[i+1]; сами граничные записи догружаются отдельно. 900 записей + служебная строка:
+  // сервер отдаёт не больше 1000 строк за запрос.
+  const stream=async(from,to)=>{ let last=from;
+    for(;;){ const q=()=>sb.rpc('docs_page',{p_col:col,p_after:last,p_limit:900,p_mode:mode,p_since:since,p_before:to||null});
+      let r=await q(); if(r.error){ await new Promise(ok=>setTimeout(ok,1500)); r=await q() } if(r.error) throw r.error;
+      // Служебная строка (id = null) сообщает последний просмотренный id; null — записей в диапазоне больше нет.
+      let next=null; r.data.forEach(x=>{ if(x.id==null) next=x.last_id; else out[x.id]=x.data }); if(!next) return; last=next } };
+  const edges=bounds.filter(Boolean);
+  await Promise.all(bounds.map((from,i)=>stream(from,bounds[i+1])).concat(edges.length?[(async()=>{
+    const r=await sb.from('docs').select('id,data').eq('col',col).in('id',edges); if(r.error) throw r.error; r.data.forEach(x=>{ out[x.id]=x.data }) })()]:[]));
+  return out }
 // Сотрудники, роли, воронки и настройки обязательны; если не загрузилась второстепенная коллекция (например, сообщения),
 // работаем без неё, а не показываем пустую CRM.
 const CORE=['members','roles','pipelines','config','depts'];
