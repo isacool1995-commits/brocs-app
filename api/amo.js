@@ -361,6 +361,15 @@ module.exports = async (req, res) => {
       }
       return res.json({ ok: true, list, noFile, fileErr, drive: !!drive });
     }
+    if (a === 'chat-probe') {
+      // Разведка: как в ленте сделки amoCRM выглядят сообщения WhatsApp (типы записей и поля, без текста).
+      const id = Number(req.query.id), r = await fetch('https://' + DOMAIN + '/ajax/v3/leads/' + id + '/events_timeline' + (req.query.q || ''), { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Requested-With': 'XMLHttpRequest' } });
+      const j = await r.json().catch(() => ({})), items = (j._embedded && j._embedded.items) || [];
+      const types = {}; items.forEach(x => { const k = x.type + '/' + (x.object_type && x.object_type.code) + '/' + (x.note_type || ''); types[k] = (types[k] || 0) + 1; });
+      const shape = o => o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v && typeof v === 'object' ? (Array.isArray(v) ? 'arr' + v.length : shape(v)) : typeof v])) : typeof o;
+      const samples = {}; items.forEach(x => { const k = x.type + '/' + (x.object_type && x.object_type.code); if (!samples[k]) samples[k] = shape(x); });
+      return res.json({ status: r.status, n: items.length, types, samples, links: Object.keys(j._links || {}), emb: Object.keys(j._embedded || {}), chats: shape((j._embedded || {}).chats) });
+    }
     if (a === 'pins-start') {
       // Запуск или продолжение переноса закреплённого (fresh=1 — заново с самых новых сделок).
       await ensureFilesBucket();
