@@ -64,8 +64,18 @@ async function saveCall(c, exts, opt) {
   const ext = dir === 'out' ? String(c.caller_id_number || '') : evUser;
   const talk = Number(c.user_talk_time) || 0, at = iso(c.start_stamp);
 
-  let contact = await findContact('phone', phone, '');
-  let deal = contact ? await openDealFor(contact.id) : null;
+  // Исходящий из сделки «Брокс» ложится в ту сделку, из которой звонили (запись pbx_dial), а не в первую найденную по номеру.
+  const dial = dir === 'out' && opt.dial && opt.dial[phone];
+  const dialDeal = dial && Math.abs(new Date(dial.at) - new Date(at)) < 30 * 60000 ? await getDoc('deals', dial.deal) : null;
+  let contact = null, deal = null;
+  if (dialDeal) {
+    deal = { id: dial.deal, data: dialDeal };
+    const cd = dialDeal.contact ? await getDoc('contacts', dialDeal.contact) : null;
+    contact = cd ? { id: dialDeal.contact, data: cd } : await findContact('phone', phone, '');
+  } else {
+    contact = await findContact('phone', phone, '');
+    deal = contact ? await openDealFor(contact.id) : null;
+  }
   if (!contact && dir === 'out') return 'nocontact'; // исходящие на незнакомые номера не заводим в CRM
   if (!contact) {
     contact = { id: newId(), data: { name: c.caller_id_name && !/^\d+$/.test(c.caller_id_name) ? c.caller_id_name : '+' + phone, phone: '+' + phone, phoneNorm: phone, email: '', company: '', owner: '', createdAt: at } };
@@ -116,7 +126,7 @@ async function sync(force) {
   const calls = (Array.isArray(j.data) ? j.data : []).sort((a, b) => (a.start_stamp || 0) - (b.start_stamp || 0));
   const exts = await membersByExt();
   const cfg = (await getDoc('config', 'pbx')) || {};
-  const opt = { owner: cfg.owner || '', missedTask: cfg.missedTask !== false };
+  const opt = { owner: cfg.owner || '', missedTask: cfg.missedTask !== false, dial: ((await getDoc('config', 'pbx_dial')) || {}).map || {} };
   let added = 0, stamp = Number(st.stamp) || 0; const seen = [];
   for (const c of calls) {
     const ok = await saveCall(c, exts, opt); if (ok === true) added++;
@@ -126,6 +136,15 @@ async function sync(force) {
   // Причины пропуска звонков (без номеров) — для разбора, почему звонок не попал в сделку.
   await putDoc('config', 'pbx_sync', { ranAt: nowS, stamp, ok: true, added, at: new Date().toISOString(), last: seen.slice(-10).map(x => ({ type: x.type, talk: x.talk, saved: x.saved })) });
   return { added, seen: calls.length, calls: seen.slice(-10) };
+}
+
+// Последние звонки из сделок: номер → сделка. Держим записи за последний час.
+async function rememberDial(phone, dealId, by) {
+  const cur = ((await getDoc('config', 'pbx_dial')) || {}).map || {};
+  const map = {}, edge = Date.now() - 3600000;
+  Object.keys(cur).forEach(k => { if (new Date(cur[k].at) > edge) map[k] = cur[k]; });
+  map[phone] = { deal: dealId, by, at: new Date().toISOString() };
+  await putDoc('config', 'pbx_dial', { map });
 }
 
 // Сделку читаем от имени сотрудника: если права не позволяют её видеть, звонить по ней нельзя.
@@ -182,6 +201,14 @@ module.exports = async (req, res) => {
     const me = await getDoc('members', user.id);
     if (!me || me.blocked) return res.status(403).json({ error: 'Нет доступа.' });
 
+    if (a === 'dial') {
+      // Звонок из браузера: запоминаем, из какой сделки звонят, чтобы запись легла в неё.
+      const b = body(req); const row = await dealAs(token, b.deal); const to = normPhone(b.phone);
+      if (!row || !to) return res.status(400).json({ error: 'Нет сделки или номера.' });
+      await rememberDial(to, row.id, user.id);
+      return res.json({ ok: true });
+    }
+
     if (a === 'call') {
       if (req.method !== 'POST') return res.status(405).json({ error: 'Нужен POST-запрос.' });
       const b = body(req);
@@ -199,6 +226,7 @@ module.exports = async (req, res) => {
         const msg = CALL_ERRORS[j.errorCode] || (offline && !mob ? 'Ваш внутренний номер ' + ext + ' сейчас не в сети. Укажите мобильный для звонков в «Настройки → Пользователи» или запустите приложение onlinePBX и повторите звонок.' : '');
         return res.status(400).json({ error: msg || j.comment || 'onlinePBX не начал звонок' + (j.errorCode ? ' (' + j.errorCode + ')' : '') });
       }
+      await rememberDial(to, row.id, user.id).catch(() => {});
       return res.json({ ok: true, ext, to, via: mob ? 'mobile' : 'ext', mob, uuid: j.data && j.data.uuid });
     }
 

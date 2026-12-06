@@ -1329,7 +1329,8 @@ function dealByPhone(ph){ const c=list('contacts').find(x=>normPhone(x.phoneNorm
 const BYE_TEXT={USER_BUSY:'Номер занят.',CALL_REJECTED:'Звонок отклонён.',NO_ANSWER:'Абонент не ответил.',NO_USER_RESPONSE:'Абонент не ответил.',UNALLOCATED_NUMBER:'Такого номера нет.',INVALID_NUMBER_FORMAT:'Ошибка в номере.',SUBSCRIBER_ABSENT:'Абонент не в сети.',USER_NOT_REGISTERED:'Абонент не в сети.',NORMAL_TEMPORARY_FAILURE:'Временная ошибка связи.',OUTGOING_CALL_BARRED:'Исходящие звонки запрещены в настройках АТС.'};
 function sipCall(phone,dealId){ if(!SIP.ws||SIP.state!=='on'){ toast('Телефон в браузере не подключён'); return false }
   if(SIP.session){ toast('Сначала завершите текущий звонок'); return false }
-  SIP.nextDeal=dealId||''; const vc=new VCall(uuid(),'out',phone,''); sipSession(vc); vc.start(); return true }
+  SIP.nextDeal=dealId||''; if(dealId&&/^d{10,}$/.test(phone)) apiPbx('dial',{deal:dealId,phone}).catch(()=>{});
+  const vc=new VCall(uuid(),'out',phone,''); sipSession(vc); vc.start(); return true }
 function sipSession(vc){ const remote=vc.dir==='in'; SIP.session=vc;
   const ph=normPhone(vc.num)||vc.num, d=dealByPhone(ph);
   S.call={sip:true,dir:vc.dir,phone:ph,state:remote?'ringing':'calling',at:now(),deal:remote?(d&&d.id):(SIP.nextDeal||(d&&d.id)),name:vc.name&&!/^\+?\d+$/.test(vc.name)?vc.name:''};
