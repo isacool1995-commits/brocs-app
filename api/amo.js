@@ -221,22 +221,17 @@ async function timelinePins(amoId) {
   throw new Error('amoCRM просит подождать: слишком много запросов.');
 }
 // Файл с диска amoCRM → закрытое хранилище files (ссылку на него выдаёт /api/file только тем, кто видит сделку).
-let driveUrl = null;
 async function ensureFilesBucket() {
   await sb('/storage/v1/bucket', { method: 'POST', body: JSON.stringify({ id: 'files', name: 'files', public: false, file_size_limit: 52428800 }) }).catch(() => {});
 }
 async function pinFile(amoId, noteId) {
   const n = await amo('leads/notes/' + noteId).catch(() => null), p = (n && n.params) || {};
-  if (!p.file_uuid) return null;
-  if (driveUrl === null) { const acc = await amo('account?with=drive_url').catch(() => null); driveUrl = (acc && acc.drive_url) || ''; }
-  if (!driveUrl) return null;
-  const H = { headers: { Authorization: 'Bearer ' + TOKEN } };
-  let mr = await fetch(driveUrl + '/v1.0/files/' + p.file_uuid, H), meta = mr.ok ? await mr.json() : null;
-  if (!meta) { const lr = await fetch(driveUrl + '/v1.0/files?filter[uuid][]=' + encodeURIComponent(p.file_uuid), H); const lj = lr.ok ? await lr.json().catch(() => null) : null; meta = lj && lj._embedded && lj._embedded.files && lj._embedded.files[0] || null; }
-  const href = meta && meta._links && meta._links.download && meta._links.download.href;
-  const fr = href && await fetch(href, H);
-  if (!fr || !fr.ok) return null;
-  const buf = Buffer.from(await fr.arrayBuffer()), name = p.original_name || p.file_name || (meta && meta.name) || 'Файл', type = fr.headers.get('content-type') || 'application/octet-stream';
+  if (!p.file_uuid || !p.version_uuid) return null;
+  const fname = p.file_name || p.original_name || 'file';
+  const fr = await fetch('https://' + DOMAIN + '/download/drive/' + p.file_uuid + '/' + p.version_uuid + '/' + encodeURIComponent(fname), { headers: { Authorization: 'Bearer ' + TOKEN } });
+  if (!fr.ok) return null;
+  const buf = Buffer.from(await fr.arrayBuffer()), name = p.original_name || fname, type = fr.headers.get('content-type') || 'application/octet-stream';
+  if (/text\/html/.test(type)) return null; // страница входа вместо файла
   const path = 'pins/' + amoId + '/' + noteId + '-' + String(name).replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
   const up = await fetch(URL_ + '/storage/v1/object/files/' + path, { method: 'POST', headers: { apikey: SRV, Authorization: 'Bearer ' + SRV, 'Content-Type': type, 'x-upsert': 'true' }, body: buf });
   return up.ok ? { path, name, type, size: buf.length } : null;
@@ -299,7 +294,8 @@ module.exports = async (req, res) => {
             const H = { headers: { Authorization: 'Bearer ' + TOKEN } };
             let mr = await fetch(drive + '/v1.0/files/' + att.id, H), meta = mr.ok ? await mr.json() : null;
             if (!meta) { const lr = await fetch(drive + '/v1.0/files?filter[uuid][]=' + encodeURIComponent(att.id), H); const lj = lr.ok ? await lr.json().catch(() => null) : null;
-              meta = lj && lj._embedded && lj._embedded.files && lj._embedded.files[0] || null;
+              const fl = (lj && lj._embedded && lj._embedded.files) || [];
+              meta = fl.find(x => x.uuid === att.id) || fl.find(x => x.name === att.name || x.name === att.file_name) || null;
               if (!meta) fileErr.push({ t: t.id, step: 'meta', status: mr.status, list: lr.status, name: att.name, type: att.type, ext: att.is_external, idLen: String(att.id).length }); }
             const href = meta && meta._links && meta._links.download && meta._links.download.href;
             const fr = href && await fetch(href, { headers: { Authorization: 'Bearer ' + TOKEN } });
@@ -335,37 +331,6 @@ module.exports = async (req, res) => {
         scanned += part.length; last = part[part.length - 1];
       }
       return res.json({ ok: true, after: last, scanned, found, notes, done: ids.length < 400 && scanned === ids.length });
-    }
-    if (a === 'pin-file-test') {
-      const steps = {}; const noteId = Number(req.query.note);
-      const n = await amo('leads/notes/' + noteId).catch(e => ({ err: e.message })); steps.note = n && n.err ? n.err : { type: n && n.note_type, params: Object.keys((n && n.params) || {}) };
-      const p = (n && n.params) || {};
-      const acc = await amo('account?with=drive_url').catch(() => null); const drive = acc && acc.drive_url; steps.drive = !!drive;
-      if (p.file_uuid && drive) { const H = { headers: { Authorization: 'Bearer ' + TOKEN } };
-        const m1 = await fetch(drive + '/v1.0/files/' + p.file_uuid, H); steps.meta1 = m1.status;
-        const m2 = await fetch(drive + '/v1.0/files?filter[uuid][]=' + encodeURIComponent(p.file_uuid), H); const j2 = m2.ok ? await m2.json().catch(() => null) : null; steps.meta2 = m2.status + ' files=' + (j2 && j2._embedded && j2._embedded.files ? j2._embedded.files.length : 0);
-        const meta = j2 && j2._embedded && j2._embedded.files && j2._embedded.files[0]; steps.links = meta ? Object.keys(meta._links || {}) : null; const fl = (j2 && j2._embedded && j2._embedded.files) || []; steps.keys = fl[0] ? Object.keys(fl[0]) : []; steps.match = fl.filter(x => JSON.stringify(x).includes(p.file_uuid)).length; steps.matchVer = fl.filter(x => JSON.stringify(x).includes(p.version_uuid)).length; steps.next = !!(j2 && j2._links && j2._links.next); steps.pageLinks = Object.keys((j2 && j2._links) || {});
-        const href = meta && meta._links && meta._links.download && meta._links.download.href; if (href) { const fr = await fetch(href, H); steps.dl = fr.status + ' ' + fr.headers.get('content-type'); }
-        for (const u of ['/v1.0/files/' + p.file_uuid + '?with=versions', '/v1.0/files?filter[uuids][]=' + p.file_uuid, '/v1.0/files?uuid=' + p.file_uuid, '/v1.0/files/' + p.file_uuid + '/versions/' + p.version_uuid + '/download']) { const rr = await fetch(drive + u, H); steps[u.slice(0, 40)] = rr.status; }
-        const v = p.version_uuid; if (v) { const m3 = await fetch(drive + '/v1.0/files/' + p.file_uuid + '/versions/' + v, H); steps.ver = m3.status; } }
-      return res.json(steps);
-    }
-    if (a === 'pin-test') {
-      // Проверка: отдаёт ли лента сделки (там есть признак «закреплено») доступ по токену интеграции.
-      const r = await fetch('https://' + DOMAIN + '/ajax/v3/leads/' + Number(req.query.id) + '/events_timeline?limit=1', { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Requested-With': 'XMLHttpRequest' } });
-      const t = await r.text(); let items = []; try { items = (JSON.parse(t)._embedded || {}).items || []; } catch (e) {}
-      return res.json({ status: r.status, len: t.length, items: items.length, pins: items.filter(x => x.pinned).map(x => ({ note: x.note_id, type: x.note_type, text: String((x.data || {}).text || '').slice(0, 40) })) });
-    }
-    if (a === 'notes-probe') {
-      // Разведка: какие поля amoCRM отдаёт у примечаний сделок (ищем признак закрепления).
-      const keys = {}, params = {}, types = {}, pinned = [];
-      const walk = (o, p) => { if (o && typeof o === 'object') Object.keys(o).forEach(k => { if (/pin/i.test(k)) pinned.push(p + k + '=' + JSON.stringify(o[k]).slice(0, 40)); if (typeof o[k] === 'object') walk(o[k], p + k + '.'); }); };
-      for (let p = 1; p <= Number(req.query.pages || 5); p++) {
-        const j = await amo('leads/notes?limit=250&order[updated_at]=desc&page=' + p); const l = (j && j._embedded && j._embedded.notes) || [];
-        l.forEach(n => { Object.keys(n).forEach(k => keys[k] = (keys[k] || 0) + 1); Object.keys(n.params || {}).forEach(k => params[k] = (params[k] || 0) + 1); types[n.note_type] = (types[n.note_type] || 0) + 1; walk(n, ''); });
-        if (l.length < 250) break;
-      }
-      return res.json({ keys, params, types, pinned: pinned.slice(0, 30), pinnedCount: pinned.length });
     }
     if (a === 'users') {
       // Сотрудники amoCRM с группами и предложение, с кем из «Брокс» их связать (по прежней связи или почте).
