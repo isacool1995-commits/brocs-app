@@ -675,6 +675,24 @@ module.exports = async (req, res) => {
       }
       return res.json({ ok: true, page, got: leads.length, multi: multi.length, saved, newC, done: leads.length < 250 });
     }
+    if (a === 'pins-pipe') {
+      // Переписка и закреплённое всех сделок одной воронки amoCRM (в том числе закрытых) — страница по 32 сделки.
+      const pipe = Number(req.query.pipe) || 0, page = Math.max(1, Number(req.query.page) || 1);
+      if (!pipe) return res.status(400).json({ error: 'Не указана воронка.' });
+      const leads = list(await amo('leads?limit=32&page=' + page + '&order[id]=desc&filter[pipeline_id]=' + pipe), 'leads');
+      let found = 0, notes = 0, msgs = 0, missing = 0, withChats = 0;
+      for (let i = 0; i < leads.length; i += 8) {
+        const part = leads.slice(i, i + 8);
+        const got = await Promise.all(part.map(l => timelineAll(l.id).then(items => ['a' + l.id, items])));
+        const r = await Promise.all(got.map(async ([id, items]) => {
+          if (!(await getDoc('deals', id))) return [-1, 0, 1];
+          const pins = items.filter(x => x && x.pinned), chats = items.filter(x => x && (x.type === 89 || x.type === 90)); chats.chats = items.chats;
+          return [pins.length ? await savePins(id, pins) : -1, chats.length ? await saveChats(id, chats) : 0, 0, chats.length];
+        }));
+        r.forEach(([p, c, m, n]) => { if (p >= 0) { found++; notes += p; } msgs += c; missing += m; if (n) withChats++; });
+      }
+      return res.json({ ok: true, pipe, page, got: leads.length, found, notes, msgs, withChats, missing, missingIds: [], done: leads.length < 32 });
+    }
     if (a === 'count') {
       // Подсчёт одного вида записей: укладывается в лимит времени функции, итог дописывается в разведку.
       const e = String(req.query.e || '');
