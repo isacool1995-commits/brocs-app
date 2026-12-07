@@ -336,6 +336,53 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .av.sm{width:22px;height:22px;font-size:9.5px}
 
 /* Воронка */
+.tk-vh{flex-wrap:wrap;gap:8px}
+.tcard .ct{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.tcard .ct time{font-size:12px;color:var(--muted);white-space:nowrap}
+.tcard .ct time.bad,td.bad{color:var(--bad);font-weight:600}
+.card.tcard .tdeal,.tk-table .tdeal{border:0;background:none;padding:0;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer;text-align:left}
+.card.tcard .tdeal:hover,.tk-table .tdeal:hover{color:var(--accent);text-decoration:underline}
+.card.tcard .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:normal}
+.card.tcard .tdeal{align-self:flex-start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tcard .bt{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.tcard .bt .m{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tcard.done{opacity:.55}
+.tk-ty{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:700;color:var(--tc);border:1px solid var(--tc);border-radius:5px;padding:0 6px;line-height:18px}
+.tk-table tr.done td{color:var(--muted);text-decoration:line-through}
+.tk-table .tdeal{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--accent);font-weight:600}
+.tk-table .chk{width:22px;height:22px}
+.cal-nav{display:flex;align-items:center;gap:6px;margin:0 0 10px}
+.cal-nav h2{margin:0 0 0 8px;font-size:18px}
+.cal-wd{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));font-size:12px;color:var(--muted);font-weight:600;padding:0 0 4px}
+.cal-wd span{padding-left:8px}
+.cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--line);gap:1px}
+.cal-cell{background:var(--surface);padding:4px 5px;display:flex;flex-direction:column;gap:2px;min-width:0;overflow:hidden}
+.cal-cell.out{background:var(--surface-2)}
+.cal-cell.out .cal-d{opacity:.45}
+.cal-cell.today{box-shadow:inset 0 0 0 2px var(--accent)}
+.cal-d{align-self:flex-end;border:0;background:none;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;color:var(--text);padding:0 4px;border-radius:5px}
+.cal-d:hover{background:var(--accent-soft)}
+.tchip{display:block;width:100%;text-align:left;border:0;border-left:3px solid var(--tc);background:var(--surface-2);border-radius:4px;padding:2px 6px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text)}
+.tchip:hover{background:var(--accent-soft)}
+.tchip .num{color:var(--muted)}
+.tchip.late .num{color:var(--bad);font-weight:700}
+.tchip.done{opacity:.55;text-decoration:line-through}
+.cal-more{border:0;background:none;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;text-align:left;padding:0 6px}
+.cal-week{display:grid;grid-template-columns:repeat(7,minmax(130px,1fr));gap:8px;overflow-x:auto}
+.cal-wcol{background:var(--surface-2);border-radius:10px;min-height:calc(100vh - 230px);display:flex;flex-direction:column;min-width:0}
+.cal-wcol.today{box-shadow:inset 0 0 0 2px var(--accent)}
+.cal-wh{border:0;background:var(--surface);border-radius:10px 10px 0 0;padding:9px 10px;font:inherit;font-weight:700;text-align:left;cursor:pointer;border-bottom:1px solid var(--line)}
+.cal-wh small{color:var(--muted);font-weight:600;float:right}
+.cal-wb{padding:6px;display:flex;flex-direction:column;gap:4px;overflow-y:auto}
+.cal-wb .tchip,.cal-hb .tchip{background:var(--surface);white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;padding:4px 7px}
+.cal-hb .tchip{background:var(--surface-2)}
+.cal-day{padding:4px 0}
+.cal-hr{display:flex;gap:10px;border-top:1px solid var(--line);padding:6px 12px;min-height:40px}
+.cal-hr:first-child{border-top:0}
+.cal-hr>span{width:44px;flex:0 0 44px;color:var(--muted);font-size:12.5px;padding-top:2px}
+.cal-hr.now>span{color:var(--accent);font-weight:700}
+.cal-hb{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+@media (max-width:700px){ .cal-grid .tchip{font-size:0;padding:0;height:5px} .cal-grid{grid-template-rows:none!important} .cal-cell{min-height:56px} }
 .boardwrap{overflow-x:auto;padding-bottom:6px;margin-inline:-4px;cursor:grab}
 .boardwrap.grabbing{cursor:grabbing;user-select:none}
 .boardwrap.grabbing *{cursor:grabbing}
@@ -1036,11 +1083,12 @@ function readHash(){ const raw=(location.hash||'').slice(1), h=raw.split('?')[0]
   if(h==='team'){ S.view='settings'; S.setTab='users'; return }
   if(VIEWS.some(v=>v[0]===h)) S.view=h;
   if(q.get('p')) S.pipe=q.get('p');
-  if(q.get('m')==='list'||q.get('m')==='board') S.dealsMode=q.get('m');
+  if(h==='tasks'){ if(TMODES.includes(q.get('m'))) S.taskMode=q.get('m') } else if(q.get('m')==='list'||q.get('m')==='board') S.dealsMode=q.get('m');
   if(q.get('t')) S.setTab=q.get('t');
   const o=q.get('o'); if(o&&/^(deal|contact|company|task):/.test(o)){ const i=o.indexOf(':'); S.pendingOpen={kind:o.slice(0,i),id:o.slice(i+1)} } }
 function buildHash(){ const q=new URLSearchParams();
   if(S.view==='deals'){ if(S.pipe) q.set('p',S.pipe); if(S.dealsMode==='list') q.set('m','list') }
+  if(S.view==='tasks'&&S.taskMode&&S.taskMode!=='board') q.set('m',S.taskMode);
   if(S.view==='settings'&&S.setTab) q.set('t',S.setTab);
   const o=S.overlay; if(o&&!o.isNew&&o.id&&/^(deal|contact|company|task)$/.test(o.kind)) q.set('o',o.kind+':'+o.id);
   const qs=q.toString(); return '#'+S.view+(qs?'?'+qs:'') }
@@ -1403,17 +1451,81 @@ function card(d){ const c=S.contacts[d.contact], co=S.companies[d.company], nt=n
     (on('phone')&&c&&c.phone?'<div class="m num">'+esc(c.phone)+'</div>':'')+(on('msg')&&d.lastMsgAt?'<div class="m">💬 '+esc(fmtDate(d.lastMsgAt,true))+'</div>':'')+
     '<div class="bt">'+(on('budget')?'<span class="num" style="font-size:12.5px;color:var(--muted)">'+rub(d.budget)+'</span>':'')+(on('pay')&&co&&co.pay?'<span class="tag">'+esc(co.pay)+'</span>':'')+(on('tags')?tags.slice(0,2).map(t=>tagHtml(t)).join('')+(tags.length>2?'<span class="tag-more">+'+(tags.length-2)+'</span>':''):'')+(on('task')?dot:'')+(on('owner')?'':'')+'</div></article>' }
 
+// ---------- Задачи: столбики, список, календарь ----------
+const TMODES=['board','list','day','week','month'];
+try{ const m=localStorage.getItem('broks.tm'); if(TMODES.includes(m)) S.taskMode=m }catch(e){}
+const dayKey=d=>{ d=new Date(d); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0') };
+const mondayOf=d=>{ d=new Date(d); d.setHours(0,0,0,0); d.setDate(d.getDate()-((d.getDay()+6)%7)); return d };
+const TT_COLOR={'Связаться':'#2E7DD7','Звонок':'#2E7DD7','Встреча':'#8E44AD','Презентация':'#16A085','Письмо':'#7F8C8D','Срочно':'#E03131','Важно':'#E8590C','IDPOS':'#1098AD','BROCS':'#2F9E44','Отзыв':'#F08C00','Каспи':'#D6336C'};
+function taskCol(t){ if(!t.due) return 'nodue'; const d=new Date(t.due); if(d<new Date()) return 'overdue'; if(d<dayStart(1)) return 'today'; if(d<dayStart(2)) return 'tomorrow';
+  const nm=mondayOf(new Date()); nm.setDate(nm.getDate()+7); return d<nm?'week':'later' }
+function taskObj(t){ const d=S.deals[t.deal], c=S.contacts[t.contact], co=S.companies[t.company];
+  return d?{id:t.deal,a:'open-deal',name:d.title||'Сделка'}:c?{id:t.contact,a:'open-contact',name:c.name||'Контакт'}:co?{id:t.company,a:'open-company',name:co.name||'Компания'}:null }
+function tcard(t){ const k=taskCol(t), ob=taskObj(t), col=TT_COLOR[t.type]||'var(--muted)';
+  return '<article class="card tcard'+(t.done?' done':'')+'" draggable="'+(!t.done&&can('tasks','edit',t))+'" data-id="'+esc(t.id)+'" data-a="open-task" title="'+esc(t.text||'')+'">'+
+    '<div class="ct"><span class="tk-ty" style="--tc:'+col+'">'+esc(t.type||'Дело')+'</span><time class="num'+(k==='overdue'?' bad':'')+'">'+esc(t.due?(k==='today'||k==='overdue'&&dayKey(t.due)===dayKey(new Date())?fmtTime(t.due):fmtDate(t.due,true)):'Без срока')+'</time></div>'+
+    '<div class="t">'+esc(t.text||'Без названия')+'</div>'+
+    (ob?'<button type="button" class="tdeal" data-a="'+ob.a+'" data-id="'+esc(ob.id)+'">'+esc(ob.name)+'</button>':'')+
+    '<div class="bt"><span class="m">'+esc(memberName(t.owner))+'</span><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button></div></article>' }
+// чип задачи в календаре
+function tchip(t){ const col=TT_COLOR[t.type]||'var(--muted)', late=!t.done&&t.due&&new Date(t.due)<new Date();
+  return '<button type="button" class="tchip'+(t.done?' done':'')+(late?' late':'')+'" style="--tc:'+col+'" data-a="open-task" data-id="'+esc(t.id)+'" title="'+esc((t.type||'')+': '+(t.text||'')+(taskObj(t)?' · '+taskObj(t).name:'')+' · '+memberName(t.owner))+'"><span class="num">'+esc(t.due?fmtTime(t.due):'')+'</span> '+esc(t.text||t.type||'Задача')+'</button>' }
 function vTasks(){
-  let ts=vis('tasks').filter(t=>match(t.text,t.type,S.deals[t.deal]&&S.deals[t.deal].title));
+  const mode=TMODES.includes(S.taskMode)?S.taskMode:'board';
+  let ts=vis('tasks').filter(t=>match(t.text,t.type,t.result,S.deals[t.deal]&&S.deals[t.deal].title));
   if(S.taskFilter==='mine') ts=ts.filter(t=>t.owner===S.me);
-  const groups=[['overdue','Просрочено'],['today','Сегодня'],['tomorrow','Завтра'],['later','Позже и без срока'],['done','Выполнено']];
-  let h='<div class="vh"><h1>Задачи</h1><div class="seg"><button data-a="task-filter" data-v="mine" aria-pressed="'+(S.taskFilter==='mine')+'">Мои</button><button data-a="task-filter" data-v="all" aria-pressed="'+(S.taskFilter==='all')+'">Все</button></div><button class="btn primary" data-a="new-task">+ Задача</button></div>';
-  if(!ts.length) return h+'<div class="panel">'+emptyBox('Задач нет','Создайте задачу: звонок, встречу или письмо клиенту.')+'</div>';
-  h+='<section class="panel"><div class="body">';
-  groups.forEach(([k,l])=>{ let g=ts.filter(t=>bucket(t)===k).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
-    if(k==='done') g=g.sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||'')).slice(0,30);
-    if(g.length) h+='<div class="tgroup"><h3 class="'+(k==='overdue'?'bad':'')+'">'+l+' · <span class="num">'+g.length+'</span></h3>'+g.slice(0,LIM).map(taskRow).join('')+(g.length>LIM?'<p class="more-note">и ещё '+(g.length-LIM)+'</p>':'')+'</div>' });
-  return h+'</div></section>' }
+  else if(S.taskOwner) ts=ts.filter(t=>t.owner===S.taskOwner);
+  const open=ts.filter(t=>!t.done);
+  const mb=(v,l)=>'<button data-a="task-mode" data-v="'+v+'" aria-pressed="'+(mode===v)+'">'+l+'</button>';
+  let h='<div class="vh tk-vh"><h1>Задачи</h1><div class="seg" aria-label="Вид">'+mb('board','▥ Столбики')+mb('list','☰ Список')+'</div><div class="seg" aria-label="Календарь">'+mb('day','День')+mb('week','Неделя')+mb('month','Месяц')+'</div>'+
+    '<div class="seg"><button data-a="task-filter" data-v="mine" aria-pressed="'+(S.taskFilter==='mine')+'">Мои</button><button data-a="task-filter" data-v="all" aria-pressed="'+(S.taskFilter!=='mine')+'">Все</button></div>'+
+    (S.taskFilter!=='mine'?'<select class="inp" data-a="task-owner" style="width:auto;height:32px" aria-label="Сотрудник"><option value="">Все сотрудники</option>'+team().map(m=>'<option value="'+esc(m.id)+'"'+(S.taskOwner===m.id?' selected':'')+'>'+esc(memberName(m.id))+'</option>').join('')+'</select>':'')+
+    '<span class="dh-sum num">'+open.length+' '+plural(open.length,'задача','задачи','задач')+'</span><button class="btn primary" data-a="new-task">+ Добавить задачу</button></div>';
+  if(mode==='board'){
+    const cols=[['overdue','Просроченные','var(--bad)'],['today','На сегодня','#2F9E44'],['tomorrow','На завтра','#2E7DD7'],['week','На этой неделе','#7048E8'],['later','Позже','#868E96'],['nodue','Без срока','#ADB5BD']];
+    const by={}; open.forEach(t=>{ const k=taskCol(t); (by[k]=by[k]||[]).push(t) });
+    h+='<div class="boardwrap"><div class="board">'+cols.map(([k,l,c])=>{ const g=(by[k]||[]).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
+      return '<section class="col" style="--c:'+c+'"'+(k==='today'||k==='tomorrow'?' data-drop="t:'+k+'"':'')+'><div class="col-h"><b>'+l+'</b><span class="num">'+g.length+' '+plural(g.length,'задача','задачи','задач')+'</span></div><div class="col-b">'+g.slice(0,60).map(tcard).join('')+(g.length>60?'<p class="more-note">и ещё '+(g.length-60)+' — откройте список</p>':'')+'</div></section>' }).join('')+'</div></div>';
+    return h }
+  if(mode==='list'){
+    const rows=(S.taskDone?ts:open).slice().sort((a,b)=>S.taskDone?(b.doneAt||b.due||'').localeCompare(a.doneAt||a.due||''):(a.due||'9').localeCompare(b.due||'9'));
+    h+='<div class="df-sum"><label class="chk-l"><input type="checkbox" data-a="task-done-show"'+(S.taskDone?' checked':'')+'> Показать выполненные</label></div>';
+    if(!rows.length) return h+'<div class="panel">'+emptyBox('Задач нет','Создайте задачу: звонок, встречу или письмо клиенту.')+'</div>';
+    h+='<div class="tablewrap"><table class="lf-table tk-table"><colgroup><col style="width:44px"><col style="width:140px"><col style="width:150px"><col style="width:24%"><col style="width:120px"><col><col style="width:18%"></colgroup><thead><tr><th></th><th>Дата исполнения</th><th>Ответственный</th><th>Объект</th><th>Тип задачи</th><th>Текст задачи</th><th>Результат</th></tr></thead><tbody>'+
+      rows.slice(0,LIM).map(t=>{ const ob=taskObj(t), late=!t.done&&t.due&&new Date(t.due)<new Date();
+        return '<tr class="'+(t.done?'done':'')+'" data-a="open-task" data-id="'+esc(t.id)+'"><td><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button></td>'+
+          '<td class="num'+(late?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</td><td>'+esc(memberName(t.owner))+'</td><td>'+(ob?'<button type="button" class="tdeal" data-a="'+ob.a+'" data-id="'+esc(ob.id)+'">'+esc(ob.name)+'</button>':'—')+'</td>'+
+          '<td><span class="tk-ty" style="--tc:'+(TT_COLOR[t.type]||'var(--muted)')+'">'+esc(t.type||'Дело')+'</span></td><td title="'+esc(t.text||'')+'">'+esc(t.text||'')+'</td><td class="muted" title="'+esc(t.result||'')+'">'+esc(t.result||'')+'</td></tr>' }).join('')+'</tbody></table></div>'+(rows.length>LIM?'<p class="more-note">Показаны первые '+LIM+' из '+rows.length+'. Уточните поиск или выберите сотрудника.</p>':'');
+    return h }
+  // Календарь
+  const base=new Date(S.taskDate||Date.now()); base.setHours(0,0,0,0);
+  const byDay={}; ts.forEach(t=>{ if(t.due){ const k=dayKey(t.due); (byDay[k]=byDay[k]||[]).push(t) } });
+  Object.values(byDay).forEach(g=>g.sort((a,b)=>(a.due||'').localeCompare(b.due||'')));
+  const today=dayKey(new Date());
+  let title='';
+  if(mode==='month') title=base.toLocaleDateString('ru-RU',{month:'long',year:'numeric'});
+  else if(mode==='week'){ const m=mondayOf(base), e=new Date(m); e.setDate(e.getDate()+6); title=m.toLocaleDateString('ru-RU',{day:'numeric',month:'short'})+' – '+e.toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric'}) }
+  else title=base.toLocaleDateString('ru-RU',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  h+='<div class="cal-nav"><button type="button" class="btn sm ghost" data-a="task-nav" data-v="-1" aria-label="Назад">‹</button><button type="button" class="btn sm" data-a="task-nav" data-v="0">Сегодня</button><button type="button" class="btn sm ghost" data-a="task-nav" data-v="1" aria-label="Вперёд">›</button><h2>'+esc(title.charAt(0).toUpperCase()+title.slice(1))+'</h2></div>';
+  const WD=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+  if(mode==='month'){
+    const first=new Date(base.getFullYear(),base.getMonth(),1), start=mondayOf(first), cells=[];
+    const last=new Date(base.getFullYear(),base.getMonth()+1,0), weeks=Math.ceil((((first.getDay()+6)%7)+last.getDate())/7);
+    for(let i=0;i<weeks*7;i++){ const d=new Date(start); d.setDate(d.getDate()+i); cells.push(d) }
+    h+='<div class="cal-month"><div class="cal-wd">'+WD.map(w=>'<span>'+w+'</span>').join('')+'</div><div class="cal-grid" style="grid-template-rows:repeat('+weeks+',minmax(96px,1fr))">'+cells.map(d=>{ const k=dayKey(d), g=byDay[k]||[], out=d.getMonth()!==base.getMonth();
+      return '<div class="cal-cell'+(out?' out':'')+(k===today?' today':'')+'"><button type="button" class="cal-d num" data-a="task-day" data-v="'+k+'">'+d.getDate()+'</button>'+g.slice(0,3).map(tchip).join('')+(g.length>3?'<button type="button" class="cal-more" data-a="task-day" data-v="'+k+'">ещё '+(g.length-3)+'</button>':'')+'</div>' }).join('')+'</div></div>';
+    return h }
+  if(mode==='week'){
+    const m=mondayOf(base);
+    h+='<div class="cal-week">'+WD.map((w,i)=>{ const d=new Date(m); d.setDate(d.getDate()+i); const k=dayKey(d), g=byDay[k]||[];
+      return '<section class="cal-wcol'+(k===today?' today':'')+'"><button type="button" class="cal-wh" data-a="task-day" data-v="'+k+'">'+w+', <span class="num">'+d.getDate()+'</span> <small class="num">'+(g.length||'')+'</small></button><div class="cal-wb">'+g.slice(0,40).map(tchip).join('')+(g.length>40?'<button type="button" class="cal-more" data-a="task-day" data-v="'+k+'">ещё '+(g.length-40)+'</button>':'')+'</div></section>' }).join('')+'</div>';
+    return h }
+  // день: по часам
+  const g=byDay[dayKey(base)]||[], byH={}; g.forEach(t=>{ const hr=new Date(t.due).getHours(); (byH[hr]=byH[hr]||[]).push(t) });
+  const hrs=[]; for(let i=0;i<24;i++) if((i>=8&&i<=20)||byH[i]) hrs.push(i);
+  h+='<div class="cal-day panel">'+hrs.map(i=>'<div class="cal-hr'+(dayKey(base)===today&&new Date().getHours()===i?' now':'')+'"><span class="num">'+String(i).padStart(2,'0')+':00</span><div class="cal-hb">'+(byH[i]||[]).map(tchip).join('')+'</div></div>').join('')+'</div>'+
+    (g.length?'':'<p class="more-note">На этот день задач нет.</p>');
+  return h }
 
 function vContacts(){
   const tab=S.contactTab;
@@ -2559,7 +2671,11 @@ const A={
   'lg-mode':el=>showLogin(el.dataset.v),
   'deals-mode':el=>{ S.dealsMode=el.dataset.v; render(true); syncHash() },
   'deals-status':el=>{ S.dealsStatus=el.dataset.v; render(true) },
-  'task-filter':el=>{ S.taskFilter=el.dataset.v; render(true) },
+  'task-filter':el=>{ S.taskFilter=el.dataset.v; if(el.dataset.v==='mine') S.taskOwner=''; render(true) },
+  'task-mode':el=>{ S.taskMode=el.dataset.v; try{ localStorage.setItem('broks.tm',S.taskMode) }catch(e){} syncHash(); render(true) },
+  'task-nav':el=>{ const v=+el.dataset.v, m=S.taskMode, d=new Date(S.taskDate||Date.now());
+    if(!v) S.taskDate=Date.now(); else { if(m==='month'){ d.setDate(1); d.setMonth(d.getMonth()+v) } else d.setDate(d.getDate()+(m==='week'?7:1)*v); S.taskDate=d.getTime() } render(true) },
+  'task-day':el=>{ const [y,mo,da]=el.dataset.v.split('-').map(Number); S.taskDate=new Date(y,mo-1,da).getTime(); S.taskMode='day'; try{ localStorage.setItem('broks.tm','day') }catch(e){} syncHash(); render(true) },
   'contact-tab':el=>{ S.contactTab=el.dataset.v; render(true) },
   period:el=>{ S.period=el.dataset.v; render(true) },
   'stage-add':()=>{ const st=stages().slice(); st.push({id:'s_'+newId(),name:'Новый этап',color:PALETTE[st.length%PALETTE.length]}); putStages(st) },
@@ -2681,6 +2797,8 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
     saveConfig('messaging',{wzChannels:vals}).then(ok=>{ if(ok) toast('Каналы сохранены') }) }
   else if(el.id==='imp-file'&&el.files&&el.files[0]){ const o=S.overlay; o.progress='Читаем файл…'; drawImport(); readImport(el.files[0]).then(p=>{ o.parsed=p; o.progress=''; drawImport() }).catch(e=>{ o.progress=''; drawImport(); toast(e.message) }) }
   else if(a==='tk-next'){ const o=S.overlay; o.tkNext=o.tkNext||{}; o.tkNext.on=el.checked; if(el.checked&&!o.tkNext.when) o.tkNext.when='tomorrow'; o.tkNext.type=($('#tk-type')||{}).value||'Связаться' }
+  else if(a==='task-owner'){ S.taskOwner=el.value; render(true) }
+  else if(a==='task-done-show'){ S.taskDone=el.checked; render(true) }
   else if(a==='wa-to'){ const o=S.overlay; if(o){ o.waTo=el.value; updateWa() } }
   else if(a==='wa-from'){ S.overlay.waFrom=el.value; updateWa() }
   else if(a==='pb-on'){ const v=el.checked; saveConfig('messaging',{pbOn:v}).then(ok=>{ if(ok){ toast(v?'ProfitBot включён':'ProfitBot выключен'); render(true) } }) }
@@ -2728,12 +2846,17 @@ document.addEventListener('click',e=>{ document.querySelectorAll('details.ms[ope
 document.addEventListener('toggle',e=>{ const d=e.target; if(d.classList&&d.classList.contains('ms')&&d.open){ const s=d.querySelector('.ms-search'); if(s) setTimeout(()=>s.focus(),0) } },true);
 let qT; $('#q').addEventListener('input',e=>{ clearTimeout(qT); qT=setTimeout(()=>{ S.q=e.target.value; render(true); searchServer(S.q) },150) });
 
+// Задачу перенесли в «На сегодня» или «На завтра»: дата меняется, время остаётся прежним
+async function moveTask(id,k){ const t0=S.tasks[id]; if(!t0) return; if(!can('tasks','edit',t0)){ toast('Нет прав на изменение этой задачи'); return }
+  const old=t0.due?new Date(t0.due):null, d=dayStart(k==='tomorrow'?1:0); if(old) d.setHours(old.getHours(),old.getMinutes(),0,0); else d.setHours(18,0,0,0);
+  if(await put('tasks',id,Object.assign({},t0,{due:d.toISOString()}))){ toast('Срок задачи: '+fmtDate(d.toISOString(),true)); render(true) } }
 // перетаскивание карточек
 let dragId=null;
 document.addEventListener('dragstart',e=>{ const c=e.target.closest&&e.target.closest('.card'); if(!c) return; dragId=c.dataset.id; c.classList.add('drag'); document.body.classList.add('dragging'); try{ e.dataTransfer.setData('text/plain',dragId); e.dataTransfer.effectAllowed='move' }catch(_){} });
 document.addEventListener('dragend',e=>{ document.querySelectorAll('.drag,.over').forEach(x=>x.classList.remove('drag','over')); document.body.classList.remove('dragging'); dragId=null });
 document.addEventListener('dragover',e=>{ const z=e.target.closest&&e.target.closest('[data-drop]'); if(!z||!dragId) return; e.preventDefault(); document.querySelectorAll('.over').forEach(x=>{ if(x!==z) x.classList.remove('over') }); z.classList.add('over') });
 document.addEventListener('drop',e=>{ const z=e.target.closest&&e.target.closest('[data-drop]'); if(!z||!dragId) return; e.preventDefault(); const id=dragId, to=z.dataset.drop; z.classList.remove('over');
+  if(to.startsWith('t:')){ moveTask(id,to.slice(2)); return }
   if(to==='__delete'&&!can('deals','del',S.deals[id])) toast('Нет прав на удаление этой сделки');
   else if(to==='__delete') confirmBox('Удалить сделку «'+(S.deals[id]||{}).title+'»?','Удалить',async()=>{ if(await del('deals',id)) toast('Сделка удалена') });
   else moveDeal(id,to) });
