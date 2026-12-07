@@ -382,7 +382,7 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .cal-hr>span{width:44px;flex:0 0 44px;color:var(--muted);font-size:12.5px;padding-top:2px}
 .cal-hr.now>span{color:var(--accent);font-weight:700}
 .cal-hb{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
-@media (max-width:700px){ .cal-grid .tchip{font-size:0;padding:0;height:5px} .cal-grid{grid-template-rows:none!important} .cal-cell{min-height:56px} }
+@media (max-width:700px){ .cal-cell{position:relative} .cal-grid .cal-d::after{content:"";position:absolute;inset:0} .cal-grid .tchip,.cal-grid .cal-more{pointer-events:none} .cal-grid .cal-more{font-size:10px;padding:0} .cal-grid .tchip{font-size:0;padding:0;height:5px} .cal-grid{grid-template-rows:none!important} .cal-cell{min-height:56px} }
 .boardwrap{overflow-x:auto;padding-bottom:6px;margin-inline:-4px;cursor:grab}
 .boardwrap.grabbing{cursor:grabbing;user-select:none}
 .boardwrap.grabbing *{cursor:grabbing}
@@ -656,6 +656,66 @@ table.perm select{font-weight:700;height:32px}
   .ntf-pop{left:16px}
   .me span,.wa-st em{display:none}
   .col{max-height:none}
+}
+.mtabs{display:none}
+@media (max-width:640px){
+  /* меню — полоса внизу экрана */
+  .app{grid-template-columns:minmax(0,1fr)}
+  .rail{position:fixed;top:auto;bottom:0;left:0;right:0;height:auto;z-index:20;flex-direction:row;align-items:stretch;gap:0;padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px));overflow-x:auto;overflow-y:hidden;box-shadow:0 -4px 16px rgba(0,0,0,.18)}
+  .rail .brand,.rail-foot,.rail-tgl{display:none!important}
+  .nav{flex-direction:row;flex:1 0 auto;gap:0}
+  .nav a{flex:1 0 40px;min-width:40px;padding:10px 4px;justify-content:center}
+  .nav a[aria-current="page"]{box-shadow:inset 0 -3px 0 var(--accent)}
+  .bell{margin:0;flex:0 0 40px;width:40px;padding:10px 4px;justify-content:center}
+  .nav .cnt,.bell .cnt{top:2px;right:0}
+  .content{padding-top:14px;padding-bottom:calc(86px + env(safe-area-inset-bottom,0px));gap:14px}
+  .top{position:sticky;top:0;z-index:10;gap:8px;min-height:52px}
+  .search{max-width:none}
+  .me .btn,.me>button{padding-inline:8px}
+  /* плавающие элементы — над нижним меню */
+  .ai-fab{bottom:calc(70px + env(safe-area-inset-bottom,0px));right:12px;height:44px}
+  .toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+  #callBar{right:8px;left:8px;bottom:calc(70px + env(safe-area-inset-bottom,0px))}
+  .callbar{min-width:0}
+  .ntf{left:0!important;width:100vw!important}
+  .ntf-pop{left:8px;right:8px;width:auto;bottom:calc(70px + env(safe-area-inset-bottom,0px))}
+  .dropbar{left:8px!important;right:8px;bottom:calc(70px + env(safe-area-inset-bottom,0px))}
+  /* шапки разделов */
+  .vh h1,.dh h1{font-size:22px}
+  .dh-r{margin-left:0;width:100%;flex-wrap:wrap;gap:8px}
+  .dh-r .btn.primary{margin-left:auto}
+  .vh .seg,.dh .seg{flex:0 0 auto}
+  /* воронка: столбец почти на весь экран, листается по одному */
+  .boardwrap{scroll-snap-type:x mandatory;cursor:auto;margin-inline:-16px;padding-inline:12px}
+  .col{flex:0 0 calc(100vw - 44px);width:calc(100vw - 44px);max-width:none;height:calc(100dvh - 250px);scroll-snap-align:center}
+  /* таблицы: главные колонки */
+  .lf-table{min-width:520px}
+  .lf-table:not(.tk-table) th:nth-child(n+5),.lf-table:not(.tk-table) td:nth-child(n+5),.lf-table:not(.tk-table) col:nth-child(n+5){display:none}
+  .tk-table th:nth-child(3),.tk-table td:nth-child(3),.tk-table col:nth-child(3),.tk-table th:nth-child(7),.tk-table td:nth-child(7),.tk-table col:nth-child(7){display:none}
+  .cal-week{grid-template-columns:repeat(7,minmax(150px,1fr));scroll-snap-type:x mandatory}
+  .cal-wcol{scroll-snap-align:start}
+  /* сделка: вкладки «Чат» и «Карточка» */
+  .mtabs{display:flex;align-items:center;gap:8px;padding:8px 10px;background:var(--surface);border-bottom:1px solid var(--line);flex:0 0 auto}
+  .mtabs .mt-t{flex:1;min-width:0;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mtabs .seg button{padding:0 12px}
+  .drawer.page .dbody{grid-template-columns:minmax(0,1fr)!important;overflow:hidden}
+  .drawer.page.m-feed .dleft{display:none}
+  .drawer.page.m-card .dright{display:none}
+  .drawer.page .dleft{border:0;overflow-y:auto;padding-bottom:40px}
+  .drawer.page .dleft .dtop [data-a="close"]{display:none}
+  .drawer.page .dright{min-height:0}
+  .feedwrap{padding:10px}
+  .composer{padding:8px 10px calc(10px + env(safe-area-inset-bottom,0px))}
+  .composer{gap:6px}
+  .ctabs{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+  .ctabs button{white-space:nowrap;padding-inline:9px;font-size:14px}
+  .composer textarea{min-height:46px;height:46px}
+  .composer .waTo{flex-basis:100%;font-size:12px}
+  .composer .crow{gap:6px}
+  .composer .crow select{flex:1 1 40%;min-width:0;max-width:100%;height:34px}
+  .composer .crow .btn{height:34px}
+  .composer textarea{font-size:16px}
+  .inp,input,select,textarea{font-size:16px}
 }
 @media (prefers-reduced-motion: no-preference){.drawer{animation:slide .18s ease-out}@keyframes slide{from{transform:translateX(24px);opacity:.6}}}
 </style>
@@ -2104,7 +2164,8 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
     '<div id="cp-note" class="cpane" hidden><textarea class="inp" id="noteText" rows="2" placeholder="Что обсудили с клиентом? Примечание видит вся команда."></textarea><div class="crow"><span class="waTo"></span><button type="button" class="btn sm primary" data-a="note-add">Добавить примечание</button></div></div>'+
     '<div id="cp-task" class="cpane" hidden><input class="inp" id="qt-text" placeholder="Что сделать: позвонить, отправить КП…"><div class="crow"><select class="inp" id="qt-type" style="width:auto">'+TASK_TYPES.map(x=>'<option>'+x+'</option>').join('')+'</select><input class="inp" id="qt-due" type="datetime-local" style="width:auto" value="'+toLocalInput((()=>{const x=new Date();x.setDate(x.getDate()+1);x.setHours(10,0,0,0);return x.toISOString()})())+'"><select class="inp" id="qt-owner" style="width:auto">'+memberOptions(d.owner||S.me,true)+'</select><button type="button" class="btn sm primary" data-a="qt-add">Поставить задачу</button></div></div>'+
    '</div>';
-  $('#overlay').innerHTML='<aside class="drawer page" role="dialog" aria-label="Сделка"><div class="dbody">'+
+  const mp=o.isNew?'card':(o.mpane||'feed');
+  $('#overlay').innerHTML='<aside class="drawer page m-'+mp+'" role="dialog" aria-label="Сделка"><div class="mtabs"><button type="button" class="btn sm ghost" data-a="close" aria-label="Закрыть">←</button><span class="mt-t">'+esc(d.title||'Новая сделка')+'</span>'+(o.isNew?'':'<div class="seg" role="tablist"><button type="button" role="tab" data-a="mpane" data-v="feed" aria-pressed="'+(mp==='feed')+'">Чат</button><button type="button" role="tab" data-a="mpane" data-v="card" aria-pressed="'+(mp==='card')+'">Карточка</button></div>')+'</div><div class="dbody">'+
    '<div class="dleft">'+
     '<div class="dtop"><button class="btn sm ghost" data-a="close">← Закрыть</button><span style="display:flex;gap:4px">'+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
     '<input class="dtitle" id="d-title" form="dealForm" required value="'+esc(d.title)+'" placeholder="Название сделки" aria-label="Название сделки">'+
@@ -2703,6 +2764,8 @@ const A={
   'cpick':el=>{ const id=el.dataset.id, c=S.contacts[id]||{}, sel=$('#d-contact'); if(!sel) return;
     if(![...sel.options].some(o=>o.value===id)) sel.insertAdjacentHTML('afterbegin','<option value="'+esc(id)+'">'+esc(c.name||'Контакт')+'</option>'), sel.insertBefore(sel.querySelector('option[value=""]'),sel.firstChild);
     sel.value=id; sel.dataset.prev=id; $('#d-cfind').hidden=true; $('#d-cph').hidden=false; $('#d-cphone').value=c.phone||''; toast('Контакт выбран. Нажмите «Сохранить»') },
+  'mpane':el=>{ const o=S.overlay, dr=document.querySelector('.drawer.page'); if(!o||!dr) return; o.mpane=el.dataset.v; dr.classList.toggle('m-feed',o.mpane==='feed'); dr.classList.toggle('m-card',o.mpane==='card');
+    dr.querySelectorAll('[data-a="mpane"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===o.mpane))); if(o.mpane==='feed'){ const fw=$('#feedWrap'); if(fw) fw.scrollTop=fw.scrollHeight } },
   'xc-add':()=>{ const b=$('#d-xc'); if(!b) return; if(!b.querySelector('.xc-h')) b.insertAdjacentHTML('afterbegin','<div class="xc-h">Другие контакты</div>'); b.insertAdjacentHTML('beforeend',xcRow('',{})); const r=b.lastElementChild; r.querySelector('[data-xc="name"]').focus() },
   'xc-del':el=>{ const r=el.closest('.xc-row'), c=S.contacts[r.dataset.cid]; const go=()=>{ r.remove(); toast('Нажмите «Сохранить», чтобы убрать контакт из сделки') };
     if(r.dataset.cid&&c) confirmBox('Убрать контакт «'+(c.name||'')+'» из сделки? Сам контакт останется в базе.','Убрать',go); else go() },
