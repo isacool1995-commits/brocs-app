@@ -2,7 +2,7 @@
 // поэтому их не нужно ни хранить, ни вписывать в настройки. Подписки устройств — записи col = 'push' (видны только администратору).
 const crypto = require('crypto');
 const webpush = require('web-push');
-const { SRV, sb, isAdmin } = require('./_sb');
+const { SRV, sb } = require('./_sb');
 
 let keys = null;
 function vapid() {
@@ -35,18 +35,11 @@ async function sendPush(uids, payload) {
   return res.filter(x => x.status === 'fulfilled').length;
 }
 
-// Кому сообщать о событии по сделке: ответственному, а если его нет — администраторам.
-let adminsCache = null;
-async function admins() {
-  if (adminsCache) return adminsCache;
-  const r = await sb('/rest/v1/docs?col=eq.members&select=id,data');
-  adminsCache = (Array.isArray(r.body) ? r.body : []).filter(x => isAdmin(x.data)).map(x => x.id);
-  return adminsCache;
-}
+// О событии по сделке сообщаем только ответственному; сделка без ответственного — без уведомления.
 async function notifyDeal(dealId, deal, payload) {
   try {
-    const to = deal && deal.owner ? [deal.owner] : await admins();
-    return await sendPush(to, Object.assign({ url: '/#deals?o=deal:' + dealId, tag: 'deal-' + dealId }, payload));
+    if (!deal || !deal.owner) return 0;
+    return await sendPush([deal.owner],Object.assign({ url: '/#deals?o=deal:' + dealId, tag: 'deal-' + dealId }, payload));
   } catch (e) { return 0; }
 }
 
