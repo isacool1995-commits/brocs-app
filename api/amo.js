@@ -346,6 +346,22 @@ function nextLink(req, run) {
   // Запускаем следующую пачку и не ждём её ответа.
   return fetch('https://' + req.headers.host + '/api/amo?a=pins-chain&run=' + encodeURIComponent(run), { method: 'POST', headers: { 'x-chain': chainSig() }, signal: AbortSignal.timeout(8000) }).catch(() => {});
 }
+// Одна страница воронки amoCRM: переписка и закреплённое её сделок (в том числе закрытых).
+async function pipePage(pipe, page, lim, par) {
+  const leads = list(await amo('leads?limit=' + lim + '&page=' + page + '&order[id]=desc&filter[pipeline_id]=' + pipe), 'leads');
+  let found = 0, notes = 0, msgs = 0, missing = 0, withChats = 0;
+  for (let i = 0; i < leads.length; i += par) {
+    const part = leads.slice(i, i + par);
+    const got = await Promise.all(part.map(l => timelineAll(l.id).then(items => ['a' + l.id, items])));
+    const r = await Promise.all(got.map(async ([id, items]) => {
+      if (!(await getDoc('deals', id))) return [-1, 0, 1];
+      const pins = items.filter(x => x && x.pinned), chats = items.filter(x => x && (x.type === 89 || x.type === 90)); chats.chats = items.chats;
+      return [pins.length ? await savePins(id, pins) : -1, chats.length ? await saveChats(id, chats) : 0, 0, chats.length];
+    }));
+    r.forEach(([p, c, m, n]) => { if (p >= 0) { found++; notes += p; } msgs += c; missing += m; if (n) withChats++; });
+  }
+  return { pipe, page, got: leads.length, found, notes, msgs, withChats, missing, done: leads.length < lim };
+}
 async function pinsChain(req, res) {
   const p = (await getDoc('config', 'amo_pins')) || {};
   if (req.query.run !== p.run || p.stop || p.done) return res.json({ ok: true, idle: true });
@@ -353,7 +369,25 @@ async function pinsChain(req, res) {
   if (p.lockAt && Date.now() - new Date(p.lockAt) < 58000) return res.json({ ok: true, busy: true });
   await putDoc('config', 'amo_pins', Object.assign({}, p, { lockAt: new Date().toISOString() }));
   let r;
-  try { r = await pinsBatch(Number(p.after) || 0, 45000); }
+  const q = Array.isArray(p.pipeQ) ? p.pipeQ : [];
+  if (p.slow && q.length) {
+    // Очередь воронок: одна страница первой воронки
+    let pr;
+    try { pr = await pipePage(q[0].pipe, q[0].page || 1, 4, 2); }
+    catch (e) { await putDoc('config', 'amo_pins', Object.assign({}, p, { lockAt: '', err: e.message, errAt: new Date().toISOString(), fails: (p.fails || 0) + 1 }));
+      if ((p.fails || 0) < 20) { await new Promise(ok => setTimeout(ok, 15000)); await nextLink(req, p.run); }
+      return res.json({ ok: false, error: e.message }); }
+    const cur = (await getDoc('config', 'amo_pins')) || {};
+    if (cur.run !== p.run) return res.json({ ok: true, replaced: true });
+    const nq = (Array.isArray(cur.pipeQ) ? cur.pipeQ : q).map(x => Object.assign({}, x));
+    if (pr.done) nq.shift(); else nq[0].page = (nq[0].page || 1) + 1;
+    if (nq[0] && !pr.done) nq[0].deals = (nq[0].deals || 0) + pr.got;
+    const n = Object.assign({}, cur, { lockAt: '', pipeQ: nq, pipeMsgs: (cur.pipeMsgs || 0) + pr.msgs, msgs: (cur.msgs || 0) + pr.msgs, at: new Date().toISOString(), fails: 0, err: '' });
+    await putDoc('config', 'amo_pins', n);
+    if (!n.stop) { await new Promise(ok => setTimeout(ok, 8000)); await nextLink(req, p.run); }
+    return res.json({ ok: true, pipe: pr });
+  }
+  try { r = await pinsBatch(Number(p.after) || 0, p.slow ? 20000 : 45000, p.slow ? 3 : 8); }
   catch (e) { await putDoc('config', 'amo_pins', Object.assign({}, p, { err: e.message, errAt: new Date().toISOString(), fails: (p.fails || 0) + 1 }));
     if ((p.fails || 0) < 20) { await new Promise(ok => setTimeout(ok, 8000)); await nextLink(req, p.run); }
     return res.json({ ok: false, error: e.message }); }
@@ -362,7 +396,7 @@ async function pinsChain(req, res) {
   const n = Object.assign({}, cur, { lockAt: '', after: r.after, scanned: (cur.scanned || 0) + r.scanned, deals: (cur.deals || 0) + r.found, notes: (cur.notes || 0) + r.notes, msgs: (cur.msgs || 0) + r.msgs, at: new Date().toISOString(), fails: 0, err: '' });
   if (r.done) n.done = true;
   await putDoc('config', 'amo_pins', n);
-  if (!n.done && !n.stop) await nextLink(req, p.run);
+  if (!n.done && !n.stop) { if (p.slow) await new Promise(ok => setTimeout(ok, 8000)); await nextLink(req, p.run); }
   return res.json({ ok: true, batch: r });
 }
 
@@ -444,7 +478,9 @@ module.exports = async (req, res) => {
       await ensureFilesBucket();
       const old = (await getDoc('config', 'amo_pins')) || {}, fresh = req.query.fresh === '1' || old.done;
       const p = fresh ? { after: 0, scanned: 0, deals: 0, notes: 0, msgs: 0 } : Object.assign({}, old, { after: Number(old.after) || 0 });
-      Object.assign(p, { run: require('crypto').randomBytes(8).toString('hex'), stop: false, done: false, err: '', fails: 0, startedAt: new Date().toISOString() });
+      Object.assign(p, { run: require('crypto').randomBytes(8).toString('hex'), stop: false, done: false, err: '', fails: 0, lockAt: '', startedAt: new Date().toISOString() });
+      if (req.query.slow === '1') p.slow = true; else if (req.query.slow === '0') p.slow = false;
+      if (req.query.pipes) p.pipeQ = String(req.query.pipes).split(',').map(x => { const [pipe, page] = x.split(':').map(Number); return { pipe, page: page || 1 }; }).filter(x => x.pipe);
       await putDoc('config', 'amo_pins', p);
       await nextLink(req, p.run);
       return res.json({ ok: true, run: p.run });
@@ -691,20 +727,8 @@ module.exports = async (req, res) => {
       // Переписка и закреплённое всех сделок одной воронки amoCRM (в том числе закрытых) — страница по 32 сделки.
       const pipe = Number(req.query.pipe) || 0, page = Math.max(1, Number(req.query.page) || 1), lim = Math.min(32, Math.max(1, Number(req.query.limit) || 32));
       if (!pipe) return res.status(400).json({ error: 'Не указана воронка.' });
-      const leads = list(await amo('leads?limit=' + lim + '&page=' + page + '&order[id]=desc&filter[pipeline_id]=' + pipe), 'leads');
-      let found = 0, notes = 0, msgs = 0, missing = 0, withChats = 0;
       const par = Math.min(8, Math.max(1, Number(req.query.par) || 8));
-      for (let i = 0; i < leads.length; i += par) {
-        const part = leads.slice(i, i + par);
-        const got = await Promise.all(part.map(l => timelineAll(l.id).then(items => ['a' + l.id, items])));
-        const r = await Promise.all(got.map(async ([id, items]) => {
-          if (!(await getDoc('deals', id))) return [-1, 0, 1];
-          const pins = items.filter(x => x && x.pinned), chats = items.filter(x => x && (x.type === 89 || x.type === 90)); chats.chats = items.chats;
-          return [pins.length ? await savePins(id, pins) : -1, chats.length ? await saveChats(id, chats) : 0, 0, chats.length];
-        }));
-        r.forEach(([p, c, m, n]) => { if (p >= 0) { found++; notes += p; } msgs += c; missing += m; if (n) withChats++; });
-      }
-      return res.json({ ok: true, pipe, page, got: leads.length, found, notes, msgs, withChats, missing, done: leads.length < lim });
+      return res.json(Object.assign({ ok: true }, await pipePage(pipe, page, lim, par)));
     }
     if (a === 'count') {
       // Подсчёт одного вида записей: укладывается в лимит времени функции, итог дописывается в разведку.
