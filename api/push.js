@@ -1,0 +1,88 @@
+// Push-уведомления: ключ для браузера, подписка устройства, проверка и напоминания по расписанию (tick).
+const crypto = require('crypto');
+const { SRV, sb, caller, getDoc, putDoc, isAdmin, body, configured } = require('./_sb');
+const { vapid, subId, sendPush } = require('./_push');
+
+// Подпись вызова по расписанию (pg_cron в Supabase): знает только сервер
+const tickToken = () => crypto.createHmac('sha256', SRV).update('broks-push-tick').digest('hex').slice(0, 40);
+
+// Раз в 5 минут: задачи со сроком через 15 минут и наступившим сроком, новые задачи от коллег, переданные сделки.
+async function tick() {
+  const now = Date.now(), iso = t => new Date(t).toISOString();
+  const log = (await getDoc('pushlog', 'sent')) || {}, sent = log.t || {}, out = [];
+  const mark = k => { sent[k] = now; };
+  const q = async path => { const r = await sb(path); return Array.isArray(r.body) ? r.body : []; };
+  const enc = encodeURIComponent;
+  // Срок задачи: за 15 минут и в момент срока
+  const due = await q('/rest/v1/docs?col=eq.tasks&select=id,data&data->>due=gte.' + enc(iso(now - 6 * 60000)) + '&data->>due=lte.' + enc(iso(now + 16 * 60000)) + '&limit=500');
+  for (const t of due) {
+    const d = t.data; if (!d || d.done || !d.owner) continue;
+    const ms = new Date(d.due).getTime() - now, k = (ms > 60000 ? 'soon:' : 'due:') + t.id + ':' + d.due;
+    if (sent[k]) continue; mark(k);
+    const mins = Math.max(1, Math.round(ms / 60000));
+    out.push([[d.owner], { title: ms > 60000 ? '⏰ Через ' + mins + ' мин: ' + (d.type || 'задача') : '⏰ Срок задачи: ' + (d.type || 'задача'), body: d.text || 'Задача',
+      url: d.deal ? '/#deals?o=deal:' + d.deal : '/#tasks', tag: 'task-' + t.id }]);
+  }
+  // Новые задачи от коллег и переданные сделки — по записям, изменённым за 10 минут
+  const since = enc(iso(now - 10 * 60000));
+  const tasks = await q('/rest/v1/docs?col=eq.tasks&select=id,data&updated_at=gte.' + since + '&limit=300');
+  for (const t of tasks) {
+    const d = t.data; if (!d || d.done || !d.owner || !d.by || d.by === d.owner || d.auto) continue;
+    if (now - new Date(d.createdAt || 0).getTime() > 15 * 60000) continue;
+    const k = 'new:' + t.id; if (sent[k]) continue; mark(k);
+    const m = await getDoc('members', d.by);
+    out.push([[d.owner], { title: '📋 Новая задача от ' + ((m && m.name) || 'коллеги'), body: (d.type ? d.type + ': ' : '') + (d.text || ''),
+      url: d.deal ? '/#deals?o=deal:' + d.deal : '/#tasks', tag: 'task-' + t.id }]);
+  }
+  const deals = await q('/rest/v1/docs?col=eq.deals&select=id,data->>title,data->>owner,data->notes&updated_at=gte.' + since + '&limit=300');
+  for (const x of deals) {
+    const n = (Array.isArray(x.notes) ? x.notes : []).filter(n => n && n.kind === 'owner' && n.to && n.to === x.owner && n.by !== n.to && now - new Date(n.at || 0).getTime() < 15 * 60000).pop();
+    if (!n) continue; const k = 'own:' + x.id + ':' + n.at; if (sent[k]) continue; mark(k);
+    out.push([[x.owner], { title: '👤 Вам передали сделку', body: x.title || 'Сделка', url: '/#deals?o=deal:' + x.id, tag: 'deal-' + x.id }]);
+  }
+  let ok = 0;
+  for (const [to, p] of out) ok += await sendPush(to, p).catch(() => 0);
+  Object.keys(sent).forEach(k => { if (now - sent[k] > 2 * 864e5) delete sent[k]; });
+  if (out.length) await putDoc('pushlog', 'sent', { t: sent, at: iso(now) });
+  return { events: out.length, delivered: ok };
+}
+
+module.exports = async (req, res) => {
+  if (!configured()) return res.status(500).json({ error: 'Сервер не настроен.' });
+  const a = (req.query && req.query.a) || '';
+  try {
+    if (a === 'key') return res.json({ key: vapid().publicKey });
+    if (a === 'tick') {
+      const k = String(req.query.k || ''), want = tickToken();
+      if (k.length !== want.length || !crypto.timingSafeEqual(Buffer.from(k), Buffer.from(want))) return res.status(403).json({ error: 'Нет доступа.' });
+      return res.json(Object.assign({ ok: true }, await tick()));
+    }
+    const user = await caller(req);
+    if (!user) return res.status(401).json({ error: 'Сессия истекла. Войдите заново.' });
+    const me = await getDoc('members', user.id);
+    if (!me || me.blocked) return res.status(403).json({ error: 'Нет доступа.' });
+    const b = req.method === 'POST' ? body(req) : {};
+    if (a === 'sub') {
+      const sub = b.sub || {};
+      if (!sub.endpoint || !/^https:\/\//.test(sub.endpoint) || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) return res.status(400).json({ error: 'Неверная подписка.' });
+      await putDoc('push', subId(sub.endpoint), { uid: user.id, sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, ua: String(b.ua || '').slice(0, 200), at: new Date().toISOString() });
+      return res.json({ ok: true });
+    }
+    if (a === 'unsub') {
+      if (b.endpoint) await sb('/rest/v1/docs?col=eq.push&id=eq.' + subId(b.endpoint) + '&data->>uid=eq.' + encodeURIComponent(user.id), { method: 'DELETE' });
+      return res.json({ ok: true });
+    }
+    if (a === 'test') {
+      const n = await sendPush([user.id], { title: 'Брокс', body: 'Уведомления работают ✅', url: '/#home', tag: 'test' });
+      return res.json({ ok: true, delivered: n });
+    }
+    if (a === 'tickurl') {
+      // Адрес для расписания в Supabase — только администратору
+      if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
+      return res.json({ url: 'https://' + req.headers.host + '/api/push?a=tick&k=' + tickToken() });
+    }
+    return res.status(400).json({ error: 'Неизвестное действие.' });
+  } catch (e) {
+    return res.status(500).json({ error: e.message || 'Ошибка сервера.' });
+  }
+};

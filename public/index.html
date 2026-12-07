@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="theme-color" content="#0E7F74">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Брокс">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 34 34%22%3E%3Crect width=%2234%22 height=%2234%22 rx=%229%22 fill=%22%230E7F74%22/%3E%3C/svg%3E">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 </head>
@@ -2584,10 +2590,11 @@ function renderBell(){ const b=$('#bell'); if(!b) return; b.hidden=!S.me; if(!S.
   b.setAttribute('aria-expanded',String(!!S.ntfOpen)); b.setAttribute('aria-label','Уведомления'+(n?': новых '+n:'')); b.title='Уведомления' }
 function drawNtf(){ const L=$('#ntfLayer'); if(!S.ntfOpen){ L.innerHTML=''; return }
   const items=notifications(), prev=S.ntfPrev||''; S.ntfItems=items;
-  const perm=('Notification' in window)&&Notification.permission==='default';
+  const perm=!S.pushOn&&(!('Notification' in window)||Notification.permission!=='granted'||PUSH_OK);
   L.innerHTML='<div class="ntf-scrim" data-a="ntf-close"></div><aside class="ntf" role="dialog" aria-label="Уведомления"><header><h2>Уведомления</h2><button type="button" class="btn sm ghost" data-a="ntf-close" aria-label="Закрыть">✕</button></header>'+
-    (perm?'<button type="button" class="ntf-perm" data-a="ntf-perm">🔔 Показывать уведомления на рабочем столе, даже когда вкладка свёрнута</button>':'')+
+    (S.pushOn?'<button type="button" class="ntf-perm" data-a="push-test">✅ Уведомления на этом устройстве включены · проверить</button>':perm?'<button type="button" class="ntf-perm" data-a="ntf-perm">🔔 '+(IS_IOS&&!IS_APP?'Как получать уведомления на iPhone':'Получать уведомления на это устройство, даже когда «Брокс» закрыт')+'</button>':'')+
     '<div class="ntf-list">'+(items.length?items.map((x,i)=>ntfItem(x,'data-a="ntf-go" data-i="'+i+'"',x.at>prev)).join(''):emptyBox('Уведомлений нет','Здесь появятся сообщения клиентов, переданные вам сделки, задачи и письма за последние '+NTF_DAYS+' дней.'))+'</div></aside>' }
+setTimeout(()=>pushSync(),4000);
 function ntfToggle(open){ if(open){ S.ntfPrev=ntfSeen(); S.ntfOpen=true; ntfMark() } else { S.ntfOpen=false; ntfMark() } drawNtf(); renderBell() }
 function ntfOpenItem(x){ if(!x) return; ntfToggle(false);
   if(x.deal&&S.deals[x.deal]) openOverlay({kind:'deal',id:x.deal});
@@ -2595,11 +2602,29 @@ function ntfOpenItem(x){ if(!x) return; ntfToggle(false);
   else if(x.mail&&S.mail[x.mail]){ if(S.overlay) closeOverlay(); S.mailFolder='in'; S.mailSel=x.mail; go('mail') } }
 // Всплывающее окно о новом событии внизу слева и уведомление Windows, если вкладка свёрнута.
 let popSeq=0; S.ntfPops={};
+// ---------- Push-уведомления на телефон и компьютер ----------
+const PUSH_OK=('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
+const IS_IOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+const IS_APP=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;
+let swReg=null;
+if('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').then(r=>{ swReg=r; pushSync() }).catch(()=>{});
+async function apiPush(a,payload){ const {data:{session}}=await sb.auth.getSession();
+  const r=await fetch('/api/push?a='+a,{method:payload?'POST':'GET',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:payload?JSON.stringify(payload):undefined});
+  let j={}; try{ j=await r.json() }catch(e){} if(!r.ok) throw new Error(j.error||'Сервер не ответил. Повторите.'); return j }
+const b64u=s=>{ const p='='.repeat((4-s.length%4)%4), b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from(b,c=>c.charCodeAt(0)) };
+// Уже разрешено — обновляем подписку на сервере при каждом входе (подписка браузера может смениться)
+async function pushSync(){ if(!PUSH_OK||!swReg||!sb||!S.me||Notification.permission!=='granted') return;
+  try{ let sub=await swReg.pushManager.getSubscription(); if(!sub){ const {key}=await apiPush('key'); sub=await swReg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(key)}) }
+    await apiPush('sub',{sub:sub.toJSON(),ua:navigator.userAgent}); S.pushOn=true; if(S.ntfOpen) drawNtf() }catch(e){ console.warn('push',e) } }
+async function pushEnable(){ if(!PUSH_OK){ toast(IS_IOS&&!IS_APP?'На iPhone: откройте «Брокс» в Safari → «Поделиться» → «На экран Домой» и включите уведомления из этой иконки':'Этот браузер не умеет push-уведомления'); return }
+  if(!swReg) swReg=await navigator.serviceWorker.ready;
+  const p=await Notification.requestPermission(); if(p!=='granted'){ toast('Уведомления запрещены. Разрешите их в настройках браузера для brocs-app.vercel.app'); drawNtf(); return }
+  await pushSync(); if(S.pushOn){ toast('Уведомления на этом устройстве включены'); try{ await apiPush('test',{}) }catch(e){} } }
 function ntfPopup(x){ const id='p'+(++popSeq); S.ntfPops[id]=x; const box=$('#ntfPop');
   box.insertAdjacentHTML('afterbegin',ntfItem(x,'data-a="ntf-pop" data-id="'+id+'" id="'+id+'"',true));
   while(box.children.length>3) box.lastElementChild.remove();
   setTimeout(()=>{ const el=document.getElementById(id); if(el) el.remove(); delete S.ntfPops[id] },10000);
-  if(document.visibilityState!=='visible'&&('Notification' in window)&&Notification.permission==='granted'){
+  if(!S.pushOn&&document.visibilityState!=='visible'&&('Notification' in window)&&Notification.permission==='granted'){
     try{ const n=new Notification(x.title,{body:x.text,tag:'broks-'+(x.deal||x.task||id)}); n.onclick=()=>{ window.focus(); ntfOpenItem(x); n.close() } }catch(e){} } }
 // Входящий звонок: карточка всплывает у менеджера с этим внутренним номером (или у всех, если номер неизвестен).
 function ringNtf(v){ if(!v.phone||Date.now()-new Date(v.at)>60000||(SIP.state==='on'&&SIP.session)) return; const mine=(S.members[S.me]||{}).ext;
@@ -2882,7 +2907,8 @@ const A={
   'ntf-close':()=>ntfToggle(false),
   'ntf-go':el=>ntfOpenItem((S.ntfItems||[])[+el.dataset.i]),
   'ntf-pop':el=>{ const x=S.ntfPops[el.dataset.id]; el.remove(); ntfOpenItem(x) },
-  'ntf-perm':()=>{ Notification.requestPermission().then(()=>drawNtf()) },
+  'ntf-perm':()=>{ if(IS_IOS&&!IS_APP){ modal('Уведомления на iPhone','<ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px"><li>Откройте brocs-app.vercel.app в <b>Safari</b>.</li><li>Нажмите «Поделиться» (квадрат со стрелкой) → <b>«На экран Домой»</b>.</li><li>Откройте «Брокс» с этой иконки, войдите и нажмите 🔔 «Получать уведомления».</li></ol><p class="set-hint" style="margin:10px 0 0">Нужен iOS 16.4 или новее. Ярлык из Chrome на iPhone уведомления не получает.</p>','<button class="btn primary" data-a="close">Понятно</button>'); return } pushEnable() },
+  'push-test':async()=>{ try{ const j=await apiPush('test',{}); toast(j.delivered?'Отправили проверочное уведомление':'Устройство не найдено — включите уведомления заново') }catch(e){ toast(e.message) } },
   'tag-del':el=>{ const v=el.dataset.v; setDealTags(dealTags().filter(t=>t!==v)) },
   'ph-edit':()=>{ phMenu(false); S.phEdit=true; const i=(S.phInp&&S.phInp.isConnected?S.phInp:null)||$('#d-cphone'); i.focus(); i.select() },
   'cpick':el=>{ const id=el.dataset.id, c=S.contacts[id]||{}, sel=$('#d-contact'); if(!sel) return;

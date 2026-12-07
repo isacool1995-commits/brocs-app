@@ -2,6 +2,7 @@
 // Каждый запрос проверяется по подписи X-Signature (HMAC-SHA256 с секретом из кабинета Profit Bot).
 const crypto = require('crypto');
 const { configured } = require('./_sb');
+const { notifyDeal } = require('./_push');
 const { CHANNELS, ourNumbers, isOur, normPhone, findContact, openDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc } = require('./_chat');
 
 const SECRET = process.env.PROFITBOT_WEBHOOK_SECRET || '';
@@ -74,6 +75,7 @@ async function onMessage(ev) {
     from: instancePhone, chatId, name: contactIn.name || ev.sender_name || '',
     source: ev.manager ? ev.manager.source : '', at: now
   });
+  if (dir === 'in') await notifyDeal(deal.id, ddata, { title: (contactIn.name || ev.sender_name || cdata.name || 'Клиент') + ' · ' + CHANNELS[channel], body: String(m.text || m.caption || '').slice(0, 200) || '📎 Файл' });
 }
 
 module.exports = async (req, res) => {

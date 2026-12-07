@@ -2,6 +2,7 @@
 // Документация API: https://api.onlinepbx.ru (сервер запросов api2.onlinepbx.ru, тело x-www-form-urlencoded).
 const { URL_, ANON, sb, caller, getDoc, putDoc, body, configured, isAdmin } = require('./_sb');
 const { normPhone, findContact, openDealFor, firstStage, newId } = require('./_chat');
+const { notifyDeal } = require('./_push');
 
 const API = 'https://api2.onlinepbx.ru/';
 const KEY = process.env.ONLINEPBX_API_KEY || '';
@@ -110,6 +111,7 @@ async function saveCall(c, exts, opt) {
     name: contact.data.name, at, by: exts[ext] || '',
     call: { uuid: c.uuid, phone, ext, dur: Number(c.duration) || 0, talk, missed, cause: c.hangup_cause || '' }
   });
+  if (missed && Date.now() - new Date(at).getTime() < 30 * 60000) await notifyDeal(deal.id, ddata, { title: '📞 Пропущенный звонок', body: contact.data.name + ' · +' + phone });
   return true;
 }
 
