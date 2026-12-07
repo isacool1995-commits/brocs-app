@@ -316,7 +316,8 @@ async function saveChats(id, items) {
   if (last && last !== deal.lastMsgAt) await putDoc('deals', id, Object.assign({}, await getDoc('deals', id), { lastMsgAt: last }));
   return rows.length;
 }
-async function pinsBatch(after, budgetMs) {
+async function pinsBatch(after, budgetMs, par) {
+  par = par || 8;
   const started = Date.now();
   // Порядок по id (по индексу базы), а не по data->amoId: тот запрос шёл 8 с и падал по таймауту.
   // Сначала сделки с 8-значным номером amoCRM, затем (after = 10 000 000) — с 7-значным.
@@ -325,9 +326,9 @@ async function pinsBatch(after, budgetMs) {
   if (!q.ok || !Array.isArray(q.body)) throw new Error('База не отдала список сделок: ' + q.status);
   const ids = q.body.map(r => r.id).filter(id => /^a\d+$/.test(id));
   let last = after, scanned = 0, found = 0, notes = 0, msgs = 0;
-  for (let i = 0; i < ids.length; i += 8) {
+  for (let i = 0; i < ids.length; i += par) {
     if (Date.now() - started > budgetMs) break;
-    const part = ids.slice(i, i + 8); // при превышении лимита amoCRM (429) запрос повторяется с паузой
+    const part = ids.slice(i, i + par); // при превышении лимита amoCRM (429) запрос повторяется с паузой
     const got = await Promise.all(part.map(id => timelineAll(id.slice(1)).then(items => [id, items])));
     const res = await Promise.all(got.map(async ([id, items]) => {
       const pins = items.filter(x => x && x.pinned), chats = items.filter(x => x && (x.type === 89 || x.type === 90)); chats.chats = items.chats;
@@ -675,14 +676,26 @@ module.exports = async (req, res) => {
       }
       return res.json({ ok: true, page, got: leads.length, multi: multi.length, saved, newC, done: leads.length < 250 });
     }
+    if (a === 'pins-step') {
+      // Медленный перенос без цепочки: одна пачка до 20 с, по 3 сделки одновременно. Работает и при stop (цепочка выключена).
+      const p = (await getDoc('config', 'amo_pins')) || {};
+      if (p.done) return res.json({ ok: true, done: true });
+      const r = await pinsBatch(Number(p.after) || 0, 20000, 3);
+      const cur = (await getDoc('config', 'amo_pins')) || {};
+      const n = Object.assign({}, cur, { after: r.after, scanned: (cur.scanned || 0) + r.scanned, deals: (cur.deals || 0) + r.found, notes: (cur.notes || 0) + r.notes, msgs: (cur.msgs || 0) + r.msgs, at: new Date().toISOString(), slow: true });
+      if (r.done) n.done = true;
+      await putDoc('config', 'amo_pins', n);
+      return res.json({ ok: true, batch: r, after: n.after, msgs: n.msgs, done: !!n.done });
+    }
     if (a === 'pins-pipe') {
       // Переписка и закреплённое всех сделок одной воронки amoCRM (в том числе закрытых) — страница по 32 сделки.
       const pipe = Number(req.query.pipe) || 0, page = Math.max(1, Number(req.query.page) || 1), lim = Math.min(32, Math.max(1, Number(req.query.limit) || 32));
       if (!pipe) return res.status(400).json({ error: 'Не указана воронка.' });
       const leads = list(await amo('leads?limit=' + lim + '&page=' + page + '&order[id]=desc&filter[pipeline_id]=' + pipe), 'leads');
       let found = 0, notes = 0, msgs = 0, missing = 0, withChats = 0;
-      for (let i = 0; i < leads.length; i += 8) {
-        const part = leads.slice(i, i + 8);
+      const par = Math.min(8, Math.max(1, Number(req.query.par) || 8));
+      for (let i = 0; i < leads.length; i += par) {
+        const part = leads.slice(i, i + par);
         const got = await Promise.all(part.map(l => timelineAll(l.id).then(items => ['a' + l.id, items])));
         const r = await Promise.all(got.map(async ([id, items]) => {
           if (!(await getDoc('deals', id))) return [-1, 0, 1];
