@@ -34,7 +34,8 @@ module.exports = async (req, res) => {
   const rows = r.ok ? await r.json() : [];
   if (!rows.length) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
   const deal = rows[0].data;
-  const contact = deal.contact ? await getDoc('contacts', deal.contact) : null;
+  const cid = b.to && (b.to === deal.contact || (deal.contacts || []).includes(b.to)) ? b.to : deal.contact;
+  const contact = cid ? await getDoc('contacts', cid) : null;
   if (!contact) return res.status(400).json({ error: 'У сделки нет контактного лица с телефоном.' });
 
   const to = contact['chat_' + channel] || normPhone(contact.phoneNorm || contact.phone);
@@ -70,7 +71,7 @@ module.exports = async (req, res) => {
     return res.status(400).json({ error: hint || (pj.error && pj.error.message) || 'Profit Bot не принял сообщение.' });
   }
 
-  const doc = { deal: rows[0].id, contact: deal.contact, owner: deal.owner || '', channel, dir: 'out', text, type: 'text',
+  const doc = { deal: rows[0].id, contact: cid, owner: deal.owner || '', channel, dir: 'out', text, type: 'text',
     from, chatId: to, source: 'crm', by: user.id, msgId: pj.id || '', status: pj.status || 'queued', at: now };
   const id = 'c_out_' + String(pj.id || Date.now().toString(36)).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
   await putDoc('chat', id, doc);

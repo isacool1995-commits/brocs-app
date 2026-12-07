@@ -120,7 +120,8 @@ module.exports = async (req, res) => {
       const channel = ['whatsapp', 'telegram', 'max', 'instagram'].includes(b.channel) ? b.channel : 'whatsapp';
       const row = await dealAs(token, b.deal);
       if (!row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
-      const contact = row.data.contact ? await getDoc('contacts', row.data.contact) : null;
+      const cid = b.to && (b.to === row.data.contact || (row.data.contacts || []).includes(b.to)) ? b.to : row.data.contact;
+      const contact = cid ? await getDoc('contacts', cid) : null;
       if (!contact) return res.status(400).json({ error: 'У сделки нет контактного лица.' });
       const st = await settings();
       const usable = st.channels.filter(c => c.transport === channel && (!st.use || !st.use.length || st.use.includes(c.id)));
@@ -148,7 +149,7 @@ module.exports = async (req, res) => {
       }
       const now = new Date().toISOString(), out = [];
       const save = async (resp, extra) => { const msgId = (resp.body && resp.body.messageId) || newId();
-        const doc = Object.assign({ deal: row.id, contact: row.data.contact, owner: row.data.owner || '', channel, dir: 'out', text: '', type: 'text',
+        const doc = Object.assign({ deal: row.id, contact: cid, owner: row.data.owner || '', channel, dir: 'out', text: '', type: 'text',
           from: ch.phone || '', chatId, source: 'crm', by: user.id, msgId, status: 'sent', provider: 'wazzup', at: now }, extra);
         const id = 'wz_' + String(msgId).replace(/[^A-Za-z0-9_.~:@+-]/g, ''); await putDoc('chat', id, doc); out.push({ id, data: doc }); };
       if (text) await save(r, { text });

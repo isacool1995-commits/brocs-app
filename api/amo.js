@@ -204,7 +204,7 @@ async function importLeads(query, st, users) {
     const stage = st.stageMap[l.status_id] || (l.status_id === 142 ? WON : l.status_id === 143 ? LOST : '');
     rows.push({ col: 'deals', id: 'a' + l.id, data: {
       title: l.name || 'Сделка #' + l.id, budget: Number(l.price) || 0, pipeline: st.pipeMap[l.pipeline_id] || 'main', stage: stage || 's' + l.status_id,
-      owner: own(l.responsible_user_id), amoOwner: uname(l.responsible_user_id), contact: mainC ? 'ac' + mainC.id : '', company: co ? 'aco' + co.id : '',
+      owner: own(l.responsible_user_id), amoOwner: uname(l.responsible_user_id), contact: mainC ? 'ac' + mainC.id : '', contacts: (l._embedded.contacts || []).filter(c => c !== mainC).map(c => 'ac' + c.id), company: co ? 'aco' + co.id : '',
       tags: ((l._embedded.tags || []).map(t => t.name)), f, notes: (notesBy['a' + l.id] || []).slice(-300),
       createdAt: iso(l.created_at), updatedAt: iso(l.updated_at), closedAt: l.closed_at ? iso(l.closed_at) : undefined, amoId: l.id } });
   });
@@ -636,6 +636,40 @@ module.exports = async (req, res) => {
       }
       if (rows.length) await bulk(rows);
       return res.json({ ok: true, mode, page, got: tasks.length, saved: rows.length, added: rows.filter(r => !had.has(r.id)).length, unmapped, done: tasks.length < 250 });
+    }
+    if (a === 'deal-contacts') {
+      // Дополнить уже перенесённые сделки остальными контактами из amoCRM (раньше переносился только основной)
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const leads = list(await amo('leads?limit=250&page=' + page + '&order[id]=asc&with=contacts'), 'leads');
+      if (!leads.length) return res.json({ ok: true, page, got: 0, done: true });
+      const multi = leads.filter(l => ((l._embedded && l._embedded.contacts) || []).length > 1);
+      let saved = 0, newC = 0;
+      if (multi.length) {
+        const ex = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=in.(' + multi.map(l => 'a' + l.id).join(',') + ')');
+        const byId = {}; (Array.isArray(ex.body) ? ex.body : []).forEach(x => { byId[x.id] = x.data; });
+        const rows = [], need = new Set();
+        for (const l of multi) {
+          const d = byId['a' + l.id]; if (!d) continue;
+          const cs = l._embedded.contacts, main = d.contact || ('ac' + ((cs.find(c => c.is_main) || cs[0]).id));
+          const extra = cs.map(c => 'ac' + c.id).filter(id => id !== main);
+          const have = Array.isArray(d.contacts) ? d.contacts : [];
+          const merged = have.concat(extra.filter(id => !have.includes(id)));
+          if (merged.length === have.length) continue;
+          extra.forEach(id => need.add(id));
+          rows.push({ col: 'deals', id: 'a' + l.id, data: Object.assign({}, d, { contacts: merged }) });
+        }
+        if (need.size) {
+          const ec = await sb('/rest/v1/docs?col=eq.contacts&select=id&id=in.(' + [...need].join(',') + ')');
+          const got = new Set((Array.isArray(ec.body) ? ec.body : []).map(x => x.id)), miss = [...need].filter(id => !got.has(id));
+          if (miss.length) {
+            const um = ((await getDoc('config', 'amo_users')) || {}).map || {};
+            const cs = await all('contacts?with=companies&' + miss.map(id => 'filter[id][]=' + id.slice(2)).join('&'), 'contacts', 2);
+            const cr = cs.map(c => contactRow(c, id => um[String(id)] || '', () => '')); newC = cr.length; if (cr.length) await bulk(cr);
+          }
+        }
+        if (rows.length) { await bulk(rows); saved = rows.length; }
+      }
+      return res.json({ ok: true, page, got: leads.length, multi: multi.length, saved, newC, done: leads.length < 250 });
     }
     if (a === 'count') {
       // Подсчёт одного вида записей: укладывается в лимит времени функции, итог дописывается в разведку.

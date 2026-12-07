@@ -28,7 +28,13 @@ async function findContact(channel, phone, chatId) {
 async function openDealFor(contactId) {
   const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&data->>contact=eq.' + encodeURIComponent(contactId));
   if (!r.ok) throw new Error('Поиск сделки не удался: ' + r.status);
-  const rows = (Array.isArray(r.body) ? r.body : []).filter(x => x.data && x.data.stage !== 'won' && x.data.stage !== 'lost');
+  let all = Array.isArray(r.body) ? r.body : [];
+  // Контакт может быть дополнительным в сделке (несколько контактов, как в amoCRM)
+  if (!all.some(x => x.data && x.data.stage !== 'won' && x.data.stage !== 'lost')) {
+    const r2 = await sb('/rest/v1/docs?col=eq.deals&select=id,data&data->contacts=cs.' + encodeURIComponent(JSON.stringify([contactId])));
+    if (r2.ok && Array.isArray(r2.body)) all = all.concat(r2.body);
+  }
+  const rows = all.filter(x => x.data && x.data.stage !== 'won' && x.data.stage !== 'lost');
   rows.sort((a, b) => String(b.data.updatedAt || '').localeCompare(String(a.data.updatedAt || '')));
   return rows[0] ? { id: rows[0].id, data: rows[0].data } : null;
 }
