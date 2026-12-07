@@ -318,7 +318,10 @@ async function saveChats(id, items) {
 }
 async function pinsBatch(after, budgetMs) {
   const started = Date.now();
-  const q = await sb('/rest/v1/docs?col=eq.deals&id=like.a*&select=id&order=data->amoId.desc&limit=400' + (after ? '&data->amoId=lt.' + after : ''));
+  // Порядок по id (по индексу базы), а не по data->amoId: тот запрос шёл 8 с и падал по таймауту.
+  // Сначала сделки с 8-значным номером amoCRM, затем (after = 10 000 000) — с 7-значным.
+  const d7 = after && after <= 1e7, lt = after && after < 1e7 ? after : (!d7 && after ? after : 0);
+  const q = await sb('/rest/v1/docs?col=eq.deals&select=id&order=id.desc&limit=400&id=like.a' + '_'.repeat(d7 ? 7 : 8) + (lt ? '&id=lt.a' + lt : ''));
   if (!q.ok || !Array.isArray(q.body)) throw new Error('База не отдала список сделок: ' + q.status);
   const ids = q.body.map(r => r.id).filter(id => /^a\d+$/.test(id));
   let last = after, scanned = 0, found = 0, notes = 0, msgs = 0;
@@ -333,7 +336,8 @@ async function pinsBatch(after, budgetMs) {
     res.forEach(([p, c]) => { if (p >= 0) { found++; notes += p; } msgs += c; });
     scanned += part.length; last = Number(part[part.length - 1].slice(1));
   }
-  return { after: last, scanned, found, notes, msgs, done: ids.length < 400 && scanned === ids.length };
+  const end = ids.length < 400 && scanned === ids.length;
+  return { after: end && !d7 ? 1e7 : last, scanned, found, notes, msgs, done: end && d7 };
 }
 // Подпись вызова цепочки: знает только сервер (выводится из секретного ключа Supabase).
 const chainSig = () => require('crypto').createHmac('sha256', SRV).update('amo-pins-chain').digest('hex');
