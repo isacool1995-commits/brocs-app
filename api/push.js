@@ -76,6 +76,12 @@ module.exports = async (req, res) => {
       const n = await sendPush([user.id], { title: 'Брокс', body: 'Уведомления работают ✅', url: '/#home', tag: 'test' });
       return res.json({ ok: true, delivered: n });
     }
+    if (a === 'cronsetup') {
+      // Расписание напоминаний в Supabase (pg_cron) — только администратору; адрес с подписью не уходит в браузер
+      if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
+      const r = await sb('/rest/v1/rpc/push_cron_setup', { method: 'POST', body: JSON.stringify({ p_url: 'https://' + req.headers.host + '/api/push?a=tick&k=' + tickToken() }) });
+      return res.status(r.ok ? 200 : 400).json(r.ok ? { ok: true } : { error: 'Supabase не принял расписание: ' + JSON.stringify(r.body).slice(0, 200) });
+    }
     if (a === 'tickurl') {
       // Адрес для расписания в Supabase — только администратору
       if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });

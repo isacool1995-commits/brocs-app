@@ -574,3 +574,19 @@ begin
   return query select null::text, null::jsonb, to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"');
 end $$;
 update public.docs set data = data || '{"imp":true}'::jsonb where col = 'chat' and id like 'c\_amo\_%' and not (data ? 'imp');
+
+-- Push-уведомления: подписки устройств (col='push') и журнал отправленного (col='pushlog') пишет только сервер.
+-- Напоминания о задачах раз в 5 минут: pg_cron вызывает /api/push?a=tick. Адрес с подписью передаёт сам сервер
+-- (действие cronsetup у администратора), поэтому секрет не проходит через браузер.
+create extension if not exists pg_cron with schema pg_catalog;
+create extension if not exists pg_net with schema extensions;
+create index if not exists docs_tasks_due on public.docs ((data->>'due')) where col = 'tasks';
+create or replace function public.push_cron_setup(p_url text) returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_url !~ '^https://[a-z0-9.-]+/api/push\?a=tick&k=[0-9a-f]+$' then raise exception 'bad url'; end if;
+  perform cron.unschedule(jobid) from cron.job where jobname = 'broks-push-tick';
+  perform cron.schedule('broks-push-tick', '*/5 * * * *', format('select net.http_get(%L)', p_url));
+  return 'ok';
+end $$;
+revoke all on function public.push_cron_setup(text) from public, anon, authenticated;
