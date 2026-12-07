@@ -186,6 +186,11 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .cf-more[open]>summary{margin-bottom:6px}
 .ph-wrap{position:relative}
 .ph-wrap #d-cphone[data-ph],.xc-row input[data-ph]{cursor:pointer;color:var(--accent);font-weight:700}
+.cfind-res{display:flex;flex-direction:column;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:4px}
+.cfind-res:empty{display:none}
+.cfind-res button{border:0;background:none;text-align:left;padding:7px 10px;font:inherit;cursor:pointer;display:flex;justify-content:space-between;gap:8px}
+.cfind-res button:hover{background:var(--accent-soft)}
+.cfind-res button span{color:var(--muted)}
 .xc-h{font-size:12.5px;color:var(--muted);margin:2px 0 -4px}
 .xc-row{position:relative;display:flex;gap:6px;align-items:center}
 .xc-row .inp{min-width:0}
@@ -783,6 +788,11 @@ function applyPerms(root){ if(!root) return; const m={'new-deal':'deals','new-ta
 async function ensureDepts(){ if(list('depts').length) return true; for(const [i,d] of DEFAULT_DEPTS.entries()){ if(!await put('depts',d.id,{name:d.name,order:i})) return false } return true }
 const isOpen=d=>d.stage!==WON&&d.stage!==LOST&&d.stage!==COLD;
 const list=col=>Object.entries(S[col]).map(([id,v])=>Object.assign({id},v));
+// Сообщения по сделкам: индекс пересобирается, когда меняется число сообщений; сами записи читаются из S.chat
+let CB=null, CBn=-1;
+function dealChat(dealId){ const n=Object.keys(S.chat).length;
+  if(!CB||n!==CBn){ CB={}; CBn=n; for(const id in S.chat){ const k=S.chat[id].deal||''; (CB[k]||(CB[k]=[])).push(id) } }
+  return (CB[dealId]||[]).filter(id=>S.chat[id]&&S.chat[id].deal===dealId).map(id=>Object.assign({id},S.chat[id])) }
 
 function tzOpt(){ const tz=gen().tz; try{ new Intl.DateTimeFormat('ru-RU',{timeZone:tz}); return {timeZone:tz} }catch(e){ return {} } }
 function fmtTime(iso){ const d=new Date(iso); if(isNaN(d)) return ''; const h12=!!gen().hour12;
@@ -1951,7 +1961,7 @@ function fillTpl(t,d){ const c=S.contacts[d.contact]; const nm=c&&c.name?c.name.
   let s=t.split('{сумма}').join(rub(d.budget)).split('{менеджер}').join(memberName(S.me)).split('{ответственный}').join(memberName(d.owner)); s=nm?s.split('{имя}').join(nm):s.replace(/\{имя\},?\s*/g,''); return s.charAt(0).toUpperCase()+s.slice(1) }
 
 // Виджеты сделки, как в amoCRM: каждый — сворачиваемый блок со своим цветом.
-function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), calls=list('chat').filter(c=>c.deal===o.id&&c.type==='call').length, msgs=list('chat').filter(c=>c.deal===o.id&&c.channel==='whatsapp'&&c.type!=='call').length;
+function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), calls=dealChat(o.id).filter(c=>c.type==='call').length, msgs=dealChat(o.id).filter(c=>c.channel==='whatsapp'&&c.type!=='call').length;
   let h='<aside class="dwid" aria-label="Виджеты"><h3>Виджеты</h3>';
   const wzN=wa.filter(n=>waVia(n)==='wazzup'), pbN=wa.filter(n=>waVia(n)==='profitbot');
   const waBlock=(name,bg,nums,extra)=>'<details class="wid" open><summary style="background:'+bg+'"><span style="font-size:19px;letter-spacing:.2px">'+name+'</span></summary><div class="wb">'+
@@ -1968,7 +1978,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   if(!d){ closeOverlay(); return }
   { const miss=(d.contacts||[]).filter(x=>!S.contacts[x]); if(miss.length&&sb&&!o.xcLoad){ o.xcLoad=true; loadByIds('contacts',miss).then(m=>{ Object.assign(S.contacts,m); if(S.overlay===o){ drawDeal(); renderDealLive() } }).catch(()=>{}) } }
   if(!o.pipe) o.pipe=dealPipe(d); const stOpts=stageOptions(o.pipe,d.stage);
-  const cOpts='<option value="">Без контакта</option>'+vis('contacts').sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')).map(c=>'<option value="'+esc(c.id)+'"'+(d.contact===c.id?' selected':'')+'>'+esc(c.name)+'</option>').join('')+'<option value="__new">+ Новый контакт…</option>';
+  const cOpts='<option value="">Без контакта</option>'+(d.contact?'<option value="'+esc(d.contact)+'" selected>'+esc((S.contacts[d.contact]||{}).name||'Контакт')+'</option>':'')+'<option value="__find">🔍 Найти другой контакт…</option><option value="__new">+ Новый контакт…</option>';
   const coOpts='<option value="">Клиент не выбран</option>'+vis('companies').sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')).map(c=>'<option value="'+esc(c.id)+'"'+(d.company===c.id?' selected':'')+'>'+esc(c.name)+(c.city?' · '+esc(c.city):'')+'</option>').join('')+'<option value="__new">+ Новый клиент…</option>';
   const composer=o.isNew?'<div class="composer"><p style="margin:0;color:var(--muted)">Переписка, примечания и задачи появятся после создания сделки.</p></div>':
    '<div class="composer">'+
@@ -1996,6 +2006,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
      '<label class="f">Клиент (бренд)<select class="inp" id="d-company" data-a="sel-new" data-t="d-newco">'+coOpts+'</select></label>'+
      '<div id="d-newco" hidden><label class="f">Название бренда<input class="inp" id="d-nco-name"></label></div>'+
      '<label class="f">Контактное лицо<select class="inp" id="d-contact" data-a="sel-new" data-t="d-newc">'+cOpts+'</select></label>'+
+     '<div class="f" id="d-cfind" hidden><input class="inp" id="d-cq" placeholder="Имя или телефон контакта" autocomplete="off" aria-label="Поиск контакта"><div class="cfind-res" id="d-cres"></div></div>'+
      '<div class="f ph-wrap" id="d-cph" data-cid="'+esc(d.contact||'')+'"><label for="d-cphone">Телефон контакта</label><div class="crow" style="flex-wrap:nowrap"><input class="inp num" id="d-cphone" type="tel" style="flex:1;min-width:0" value="'+esc((S.contacts[d.contact]||{}).phone||'')+'" placeholder="+7 7__ ___ __ __"'+(o.isNew?'':' data-ph="1" title="Нажмите, чтобы позвонить или написать"')+' autocomplete="off">'+(!o.isNew&&pbxOn()?'<button type="button" class="btn sm call-btn" data-a="pbx-call" title="Позвонить через onlinePBX" aria-label="Позвонить">📞</button>':'')+(!o.isNew&&waNumbers().length?'<button type="button" class="btn sm wa-btn" data-a="wa-open" title="Вся переписка WhatsApp с клиентом" aria-label="WhatsApp"><i class="wa-ic" style="background-color:#fff0" aria-hidden="true"></i>WhatsApp</button>':'')+'</div><div class="ph-menu" id="phMenu" role="menu" hidden></div></div>'+
      '<div id="d-newc" class="grid2" hidden><label class="f">Имя<input class="inp" id="d-nc-name"></label><label class="f">Телефон<input class="inp" id="d-nc-phone" type="tel" placeholder="+7 7__ ___ __ __"></label></div>'+
      '<div class="f" id="d-xc">'+((d.contacts||[]).length?'<div class="xc-h">Другие контакты</div>':'')+(d.contacts||[]).map(id=>xcRow(id,S.contacts[id]||{name:'Загружаем…'})).join('')+'</div>'+
@@ -2045,7 +2056,7 @@ function renderStageBar(cur){ const box=$('#stageBar'); if(!box) return;
   box.innerHTML='<div class="stagelbl">'+stageMenu(cur,pname,lbl)+(cur!==LOST?'<button type="button" class="btn sm ghost danger" data-a="stage-pick" data-v="'+LOST+'">Закрыть с отказом</button>':'')+(cur!==COLD?'<button type="button" class="btn sm ghost" style="color:#4F86C6" data-a="stage-pick" data-v="'+COLD+'">❄ В холодные</button>':'')+'</div>' }
 
 function normPhone(p){ let s=String(p||'').replace(/\D/g,''); if(s.length===11&&s[0]==='8') s='7'+s.slice(1); if(s.length===10) s='7'+s; return s.length>=10?s:'' }
-function lastChannel(dealId){ const cs=list('chat').filter(c=>c.deal===dealId&&c.channel!=='phone').sort((a,b)=>(b.at||'').localeCompare(a.at||'')); return (cs[0]&&cs[0].channel)||'whatsapp' }
+function lastChannel(dealId){ const cs=dealChat(dealId).filter(c=>c.channel!=='phone').sort((a,b)=>(b.at||'').localeCompare(a.at||'')); return (cs[0]&&cs[0].channel)||'whatsapp' }
 async function apiChat(payload){ const {data:{session}}=await sb.auth.getSession();
   const pb=(payload.channel||'whatsapp')==='whatsapp'?waVia(payload.from)==='profitbot':!wzOn();
   let r; try{ r=await fetch(pb?'/api/wa-send':'/api/wz?a=send',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(payload)}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
@@ -2082,7 +2093,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
   vis('tasks').filter(t=>t.deal===o.id).forEach(t=>items.push({at:t.createdAt||t.due||'',kind:'task',t}));
   const cEmail=String((S.contacts[d.contact]||{}).email||'').toLowerCase();
   vis('mail').filter(m=>m.deal===o.id||(cEmail&&String(mailPeer(m).email||'').toLowerCase()===cEmail)).forEach(m=>items.push({at:m.date||'',kind:'mail',m}));
-  list('chat').filter(c=>c.deal===o.id||(o.waOnly&&d.contact&&c.contact===d.contact)).forEach(c=>items.push({at:c.at||'',kind:'chat',c}));
+  (o.waOnly&&d.contact?list('chat').filter(c=>c.deal===o.id||c.contact===d.contact):dealChat(o.id)).forEach(c=>items.push({at:c.at||'',kind:'chat',c}));
   items.sort((a,b)=>a.at.localeCompare(b.at));
   // Окно WhatsApp: только переписка с клиентом, как в виджете amoCRM
   if(o.waOnly){ const keep=items.filter(it=>it.kind==='chat'&&it.c.channel==='whatsapp'&&it.c.type!=='call'); items.length=0; keep.forEach(x=>items.push(x)) }
@@ -2268,7 +2279,7 @@ function chatNtf(c){ const d=S.deals[c.deal];
   if(c.type==='call') return {at:c.at,icon:'📞',title:'Пропущенный звонок · '+(c.name||clientName(d)),text:fmtPhone((c.call||{}).phone||'')||'Перезвоните клиенту',deal:c.deal};
   return {at:c.at,icon:'💬',title:(c.name||clientName(d))+' · '+(CH_NAMES[c.channel]||c.channel),text:c.text||'📎 Файл',deal:c.deal} }
 function notifications(){ if(!S.me) return []; if(VIS._ntf) return VIS._ntf; const out=[], since=new Date(Date.now()-NTF_DAYS*864e5).toISOString(), nowIso=now();
-  list('chat').forEach(c=>{ if(c.dir==='in'&&(c.type!=='call'||(c.call||{}).missed)&&c.at&&c.at>=since&&myDeal(S.deals[c.deal])) out.push(chatNtf(c)) });
+  for(const id in S.chat){ const c=S.chat[id]; if(c.dir==='in'&&c.at&&c.at>=since&&(c.type!=='call'||(c.call||{}).missed)&&myDeal(S.deals[c.deal])) out.push(chatNtf(c)) }
   vis('deals').forEach(d=>(d.updatedAt||'')>=since&&(d.notes||[]).forEach(n=>{ if(n.kind==='owner'&&n.to===S.me&&n.by!==S.me&&(n.at||'')>=since) out.push({at:n.at,icon:'👤',title:'Вам передали сделку',text:(d.title||'Без названия')+' · от '+memberName(n.by),deal:d.id}) }));
   vis('tasks').forEach(t=>{ if(t.owner!==S.me||t.done) return;
     if(t.by&&t.by!==S.me&&(t.createdAt||'')>=since) out.push({at:t.createdAt,icon:'📋',title:'Новая задача от '+memberName(t.by),text:t.text,task:t.id});
@@ -2573,6 +2584,9 @@ const A={
   'ntf-perm':()=>{ Notification.requestPermission().then(()=>drawNtf()) },
   'tag-del':el=>{ const v=el.dataset.v; setDealTags(dealTags().filter(t=>t!==v)) },
   'ph-edit':()=>{ phMenu(false); S.phEdit=true; const i=(S.phInp&&S.phInp.isConnected?S.phInp:null)||$('#d-cphone'); i.focus(); i.select() },
+  'cpick':el=>{ const id=el.dataset.id, c=S.contacts[id]||{}, sel=$('#d-contact'); if(!sel) return;
+    if(![...sel.options].some(o=>o.value===id)) sel.insertAdjacentHTML('afterbegin','<option value="'+esc(id)+'">'+esc(c.name||'Контакт')+'</option>'), sel.insertBefore(sel.querySelector('option[value=""]'),sel.firstChild);
+    sel.value=id; sel.dataset.prev=id; $('#d-cfind').hidden=true; $('#d-cph').hidden=false; $('#d-cphone').value=c.phone||''; toast('Контакт выбран. Нажмите «Сохранить»') },
   'xc-add':()=>{ const b=$('#d-xc'); if(!b) return; if(!b.querySelector('.xc-h')) b.insertAdjacentHTML('afterbegin','<div class="xc-h">Другие контакты</div>'); b.insertAdjacentHTML('beforeend',xcRow('',{})); const r=b.lastElementChild; r.querySelector('[data-xc="name"]').focus() },
   'xc-del':el=>{ const r=el.closest('.xc-row'), c=S.contacts[r.dataset.cid]; const go=()=>{ r.remove(); toast('Нажмите «Сохранить», чтобы убрать контакт из сделки') };
     if(r.dataset.cid&&c) confirmBox('Убрать контакт «'+(c.name||'')+'» из сделки? Сам контакт останется в базе.','Убрать',go); else go() },
@@ -2644,10 +2658,15 @@ document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ if(S.dfOpen) dfTo
   if(e.target.id==='tagInp'){
     if(e.key==='Enter'||e.key===','){ e.preventDefault(); addDealTag(e.target.value) }
     else if(e.key==='Backspace'&&!e.target.value){ const t=dealTags(); if(t.length) setDealTags(t.slice(0,-1)) } } });
+document.addEventListener('input',e=>{ if(e.target.id!=='d-cq') return; const q=e.target.value.trim().toLowerCase(), qd=q.replace(/\D/g,''), out=$('#d-cres'); if(!out) return;
+  if(q.length<2){ out.innerHTML=''; return } const res=[];
+  for(const id in S.contacts){ const c=S.contacts[id]; if((c.name||'').toLowerCase().includes(q)||(qd.length>=3&&String(c.phoneNorm||c.phone||'').replace(/\D/g,'').includes(qd))){ res.push([id,c]); if(res.length>=30) break } }
+  out.innerHTML=res.length?res.map(([id,c])=>'<button type="button" data-a="cpick" data-id="'+esc(id)+'">'+esc(c.name||'Без имени')+'<span class="num">'+esc(c.phone||'')+'</span></button>').join(''):'<div style="padding:8px 10px;color:var(--muted)">Не найдено</div>' });
 document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&el.dataset.a;
   if(el.closest&&el.closest('#dfForm')){ if(el.id==='df-created') $('#df-crange').hidden=el.value!=='custom'; dfCount(); return }
   if(a==='deals-owner'){ S.dealsOwner=el.value; el.blur(); render(true) }
-  else if(a==='sel-new'){ $('#'+el.dataset.t).hidden=el.value!=='__new';
+  else if(a==='sel-new'&&el.id==='d-contact'&&el.value==='__find'){ el.value=el.dataset.prev||((S.deals[(S.overlay||{}).id]||{}).contact)||''; $('#d-cfind').hidden=false; const q=$('#d-cq'); q.value=''; $('#d-cres').innerHTML=''; q.focus() }
+  else if(a==='sel-new'){ $('#'+el.dataset.t).hidden=el.value!=='__new'; if(el.id==='d-contact'){ el.dataset.prev=el.value; $('#d-cfind').hidden=true }
     if(el.id==='d-contact'){ $('#d-cph').hidden=el.value==='__new'; $('#d-cphone').value=(S.contacts[el.value]||{}).phone||'' } }
   else if(a==='stage-sel'){ const o=S.overlay; renderStageBar(el.value); if(o&&o.kind==='deal'&&!o.isNew) moveDeal(o.id,el.value,$('#d-pipe').value) }
   else if(a==='fe-type'){ feCollect(); drawFieldsEditor() }
