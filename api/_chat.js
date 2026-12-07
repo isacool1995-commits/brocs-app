@@ -39,6 +39,11 @@ async function openDealFor(contactId) {
   return rows[0] ? { id: rows[0].id, data: rows[0].data } : null;
 }
 
+// Ответственный за новые сделки из мессенджеров («Настройки → Мессенджеры»)
+async function newDealOwner() {
+  const m = await getDoc('config', 'messaging');
+  return (m && m.newOwner) || '';
+}
 async function firstStage() {
   const p = await getDoc('pipelines', 'main');
   return p && Array.isArray(p.stages) && p.stages[0] ? p.stages[0].id : 's_new';
@@ -55,4 +60,4 @@ async function ourNumbers() {
 }
 const isOur = (list, phone) => !list.length || list.includes(normPhone(phone));
 
-module.exports = { CHANNELS, ourNumbers, isOur, digits, normPhone, findContact, openDealFor, firstStage, newId, sb, getDoc, putDoc };
+module.exports = { CHANNELS, ourNumbers, isOur, digits, normPhone, findContact, openDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc };

@@ -2,7 +2,7 @@
 // Каждый запрос проверяется по подписи X-Signature (HMAC-SHA256 с секретом из кабинета Profit Bot).
 const crypto = require('crypto');
 const { configured } = require('./_sb');
-const { CHANNELS, ourNumbers, isOur, normPhone, findContact, openDealFor, firstStage, newId, sb, getDoc, putDoc } = require('./_chat');
+const { CHANNELS, ourNumbers, isOur, normPhone, findContact, openDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc } = require('./_chat');
 
 const SECRET = process.env.PROFITBOT_WEBHOOK_SECRET || '';
 
@@ -54,11 +54,12 @@ async function onMessage(ev) {
 
   let deal = await openDealFor(contact.id);
   if (!deal) {
+    const owner = await newDealOwner();
     deal = { id: newId(), data: {
       title: CHANNELS[channel] + ': ' + cdata.name, budget: 0, pipeline: 'main', stage: await firstStage(),
-      owner: '', contact: contact.id, company: cdata.company || '', tags: [CHANNELS[channel]], f: {},
+      owner, contact: contact.id, company: cdata.company || '', tags: [CHANNELS[channel]], f: {},
       createdAt: now, updatedAt: now,
-      notes: [{ sys: true, by: '', at: now, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' сообщения ' + CHANNELS[channel] }]
+      notes: [{ sys: true, by: '', at: now, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' сообщения ' + CHANNELS[channel] }].concat(owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
     } };
   }
   const ddata = Object.assign({}, deal.data, { updatedAt: now, lastMsgAt: now });

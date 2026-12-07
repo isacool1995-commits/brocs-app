@@ -1541,7 +1541,11 @@ function waStatus(){ if(msgProvider()==='wazzup'){ const chs=wzChannels('whatsap
   if(days>7) return {cls:'warn',icon:'!',text:'WhatsApp: тишина '+days+' дн.',hint:when};
   return {cls:'ok',icon:'✓',text:'WhatsApp подключён',hint:when} }
 function waBadge(){ const s=waStatus(); return '<a class="pill '+s.cls+' wa-st" href="#settings" data-a="wa-status" title="'+esc(s.hint)+'" aria-label="'+esc(s.text+'. '+s.hint)+'"><b aria-hidden="true">'+s.icon+'</b><em>'+esc(s.text)+'</em></a>' }
-function vSetMessaging(){ return '<div class="vh"><h1>Мессенджеры</h1></div>'+vSetWazzup()+vSetProfitbot() }
+function vSetMessaging(){ const m=(S.config&&S.config.messaging)||{};
+  return '<div class="vh"><h1>Мессенджеры</h1></div>'+
+    '<section class="panel"><header><h2>Новые клиенты</h2></header><div class="set-grid"><label class="set-row"><span>Ответственный за новые сделки</span><select class="inp" data-a="msg-owner"><option value="">Не назначать</option>'+team().map(x=>'<option value="'+esc(x.id)+'"'+(m.newOwner===x.id?' selected':'')+'>'+esc(memberName(x.id))+'</option>').join('')+'</select></label></div>'+
+    '<p class="set-hint" style="padding:0 16px 12px;margin:0">Когда пишет номер, которого нет в «Брокс», создаётся сделка, и её ответственным становится этот сотрудник.</p></section>'+
+    vSetWazzup()+vSetProfitbot() }
 function vSetWazzup(){ const m=(S.config&&S.config.messaging)||{}, all=(((S.config&&S.config.messaging_wz)||{}).channels)||[], use=Array.isArray(m.wzChannels)?m.wzChannels:[], last=S.config&&S.config.messaging_last, w=S.wzSetup;
   const NM={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX',instagram:'Instagram',vk:'ВКонтакте',avito:'Авито',viber:'Viber'};
   let h='<section class="panel"><header><h2>Wazzup</h2>'+waBadge()+'</header><div class="permx" style="border-top:0">'+
@@ -2649,6 +2653,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='fe-type'){ feCollect(); drawFieldsEditor() }
   else if(a==='msg-numbers'){ const v=el.value.split(/[,;\s]+/).map(normPhone).filter(Boolean).join(', '); el.value=v;
     saveConfig('messaging',{numbers:v}).then(ok=>{ if(ok) toast(v?'Номер сохранён':'Номер очищен') }) }
+  else if(a==='msg-owner'){ saveConfig('messaging',{newOwner:el.value}).then(ok=>{ if(ok) toast(el.value?'Новые сделки из мессенджеров: '+memberName(el.value):'Ответственный за новые сделки не назначается') }) }
   else if(a==='pbx-owner'){ saveConfig('pbx',{owner:el.value}).then(ok=>{ if(ok) toast(el.value?'Ответственный по умолчанию: '+memberName(el.value):'Ответственный по умолчанию не назначается') }) }
   else if(a==='pbx-missed'){ const v=el.checked; saveConfig('pbx',{missedTask:v}).then(ok=>{ if(ok) toast(v?'Задачи по пропущенным включены':'Задачи по пропущенным выключены') }) }
   else if(a==='pbx-domain'){ const v=el.value.trim().replace(/^https?:\/\//,'').replace(/\/.*$/,'').toLowerCase(); el.value=v;

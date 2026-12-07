@@ -2,7 +2,7 @@
 // hook — вебхук Wazzup (сообщения и статусы), send — отправка из сделки, setup — каналы и адрес вебхука (администратор).
 const crypto = require('crypto');
 const { URL_, ANON, caller, getDoc, putDoc, body, configured, isAdmin, sb } = require('./_sb');
-const { normPhone, findContact, openDealFor, firstStage, newId } = require('./_chat');
+const { normPhone, findContact, openDealFor, firstStage, newDealOwner, newId } = require('./_chat');
 
 const API = 'https://api.wazzup24.com/v3/';
 const KEY = process.env.WAZZUP_API_KEY || '';
@@ -48,10 +48,11 @@ async function onMessage(m, st) {
   await putDoc('contacts', contact.id, cdata);
   let deal = await openDealFor(contact.id);
   if (!deal) {
+    const owner = await newDealOwner();
     deal = { id: newId(), data: {
       title: (NAMES[channel] || channel) + ': ' + cdata.name, budget: 0, pipeline: 'main', stage: await firstStage(),
-      owner: '', contact: contact.id, company: cdata.company || '', tags: [NAMES[channel] || channel], f: {}, createdAt: now, updatedAt: now,
-      notes: [{ sys: true, by: '', at: now, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' сообщения ' + (NAMES[channel] || channel) }]
+      owner, contact: contact.id, company: cdata.company || '', tags: [NAMES[channel] || channel], f: {}, createdAt: now, updatedAt: now,
+      notes: [{ sys: true, by: '', at: now, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' сообщения ' + (NAMES[channel] || channel) }].concat(owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
     } };
   }
   const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: now });
