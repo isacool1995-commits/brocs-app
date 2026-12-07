@@ -337,6 +337,32 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 
 /* Воронка */
 .tk-vh{flex-wrap:wrap;gap:8px}
+.dial{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) minmax(0,300px);gap:14px;align-items:start}
+.dial-q .body,.dial-found{max-height:calc(100vh - 230px);overflow-y:auto}
+.dq-row{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);min-width:0}
+.dq-row .grow{min-width:0}
+.dq-row .tdeal,.dial-cur .tdeal{border:0;background:none;padding:0;font:inherit;font-weight:700;color:var(--accent);cursor:pointer;text-align:left;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.dq-row .m,.dial .m{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dq-row.done{opacity:.45}
+.dq-row.cur{background:var(--accent-soft)}
+.dq-n{color:var(--muted);font-size:12px;width:22px;flex:0 0 22px}
+.dial-f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px 16px}
+.dial-ph{font-size:26px;font-weight:800;letter-spacing:.02em}
+.dial-notes{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.dial-res .btn{flex:1 1 auto}
+.dial-tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:12px}
+.dial-tiles div{background:var(--surface-2);border-radius:8px;padding:10px;display:flex;flex-direction:column}
+.dial-tiles b{font-size:22px}
+.dial-tiles span{font-size:12px;color:var(--muted)}
+.dial-s{overflow:hidden}
+.dial-top{font-size:13px;padding-bottom:6px}
+.dt-r{display:grid;grid-template-columns:minmax(0,1fr) 58px 64px 44px;gap:6px;padding:7px 12px;border-bottom:1px solid var(--line);align-items:center}
+.dt-r span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dt-r span:not(:first-child){text-align:right}
+.dt-r.dt-h{font-size:11px;color:var(--muted);text-transform:uppercase;font-weight:700}
+.dt-r.me{font-weight:700}
+.dt-r.tot{color:var(--muted);text-transform:uppercase;font-size:12px;border-bottom:0}
+@media (max-width:1100px){ .dial{grid-template-columns:minmax(0,1fr)} .dial-q{order:2} .dial-s{order:3} .dial-q .body{max-height:320px} }
 .tcard .ct{display:flex;justify-content:space-between;align-items:center;gap:6px}
 .tcard .ct time{font-size:12px;color:var(--muted);white-space:nowrap}
 .tcard .ct time.bad,td.bad{color:var(--bad);font-weight:600}
@@ -797,6 +823,7 @@ table.perm select{font-weight:700;height:32px}
 const ICONS={
   bell:'<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   phone:'<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+  dialer:'<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/><path d="M15 3h6v6M21 3l-6 6"/>',
   home:'<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/>',
   deals:'<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
   tasks:'<path d="M9 6h11M9 12h11M9 18h11"/><path d="m3 6 1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"/>',
@@ -807,9 +834,11 @@ const ICONS={
   mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>'
 };
-const VIEWS=[['home','Рабочий стол'],['deals','Сделки'],['tasks','Задачи'],['contacts','Клиенты'],['reports','Аналитика'],['mail','Почта'],['setup','Воронки'],['settings','Настройки']];
+const VIEWS=[['home','Рабочий стол'],['deals','Сделки'],['dialer','Обзвон'],['tasks','Задачи'],['contacts','Клиенты'],['reports','Аналитика'],['mail','Почта'],['setup','Воронки'],['settings','Настройки']];
 const ADMIN_VIEWS=['setup','settings'];
-function roleMenu(r){ return Array.isArray(r.menu)?r.menu:['home','deals','tasks','contacts'].concat(r.reports?['reports']:[]) }
+function roleMenu(r){ const m=Array.isArray(r.menu)?r.menu.slice():['home','deals','tasks','contacts'].concat(r.reports?['reports']:[]);
+  // «Обзвон» появился позже: у кого есть «Сделки», тому виден, пока руководитель не снимет галочку
+  if(!r.dialerSet&&m.includes('deals')&&!m.includes('dialer')) m.push('dialer'); return m }
 function allowedViews(){ if(isBoss()) return VIEWS.map(v=>v[0]); const m=roleMenu(myRole()); return VIEWS.map(v=>v[0]).filter(k=>!ADMIN_VIEWS.includes(k)&&(k==='home'||m.includes(k))) }
 const DEFAULT_STAGES=[
   {id:'s_new',name:'Новая заявка',color:'#5B7CE6'},
@@ -1184,7 +1213,7 @@ function render(force){ dataChanged(); setTimeout(()=>drawAi(),0); if(S.view!=='
   if(S.mode==='live'&&S.searching) html+='<div class="notice">Ищем по всей базе…</div>';
   if(S.mode==='live'&&S.loading&&S.loading.length) html+='<div class="notice">Загружаем '+S.loading.map(c=>({deals:'сделки',contacts:'контакты',tasks:'задачи',chat:'переписку'})[c]).join(', ')+'… CRM уже работает, данные появятся через несколько секунд.</div>';
   if(S.mode==='slow') html+='<div class="notice warn">База пока не отвечает. Данные появятся, как только восстановится связь.</div>';
-  html+=({home:vHome,deals:vDeals,tasks:vTasks,contacts:vContacts,reports:vReports,team:vTeam,setup:vSetup,settings:vSettings,mail:vMail}[S.view])();
+  html+=({home:vHome,deals:vDeals,dialer:vDialer,tasks:vTasks,contacts:vContacts,reports:vReports,team:vTeam,setup:vSetup,settings:vSettings,mail:vMail}[S.view])();
   main.innerHTML=html; applyPerms(main);
   if(S.overlay&&S.overlay.kind==='deal'&&!S.overlay.isNew){ renderDealLive(); updateWa() }
   renderBell(); renderSip(); if(S.ntfOpen) drawNtf();
@@ -1587,6 +1616,92 @@ function vTasks(){
     (g.length?'':'<p class="more-note">На этот день задач нет.</p>');
   return h }
 
+// ---------- Обзвон ----------
+const DIAL_KEY=()=>'broks.dial.'+S.me;
+function dialState(){ if(S.dial) return S.dial; let sv={}; try{ sv=JSON.parse(localStorage.getItem(DIAL_KEY())||'{}') }catch(e){}
+  return S.dial={q:Array.isArray(sv.q)?sv.q:[],i:+sv.i||0,f:Object.assign({pipe:'',stages:[],owner:'me',task:'all',tag:''},sv.f||{}),found:null,running:false,phase:'idle'} }
+function dialSave(){ const D=S.dial; try{ localStorage.setItem(DIAL_KEY(),JSON.stringify({q:D.q,i:D.i,f:D.f})) }catch(e){} }
+function dialFind(){ const D=dialState(), F=D.f, pid=F.pipe||dealPipe({pipeline:S.pipe})||MAIN, nowIso=now();
+  return vis('deals').filter(d=>isOpen(d)&&dealPipe(d)===pid&&(!F.stages.length||F.stages.includes(d.stage))
+    &&(F.owner==='all'||(F.owner==='me'?d.owner===S.me:F.owner==='none'?!d.owner:d.owner===F.owner))
+    &&(!F.tag||(d.tags||[]).some(t=>String(t).toLowerCase().includes(F.tag.toLowerCase())))
+    &&(()=>{ const t=nextTask(d.id); if(F.task==='none') return !t; if(F.task==='overdue') return t&&t.due&&t.due<nowIso; if(F.task==='today') return t&&t.due&&t.due<dayStart(1).toISOString(); return true })()
+    &&!!dealPhone(d)).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))) }
+// Звонки за сегодня по сотрудникам: исходящие из onlinePBX (свои и из обзвона), дозвон — был разговор
+function dialStats(){ const from=dayStart(0).toISOString(), byExt={}; team().forEach(m=>{ if(m.ext) byExt[String(m.ext)]=m.id }); const st={};
+  for(const id in S.chat){ const c=S.chat[id]; if(c.type!=='call'||c.dir!=='out'||!c.at||c.at<from) continue; const k=c.call||{}, who=c.by||byExt[String(k.ext||'')]||'';
+    const x=st[who]=st[who]||{calls:0,ok:0}; x.calls++; if(+k.talk>0) x.ok++ }
+  return st }
+const pct=(a,b)=>b?Math.round(a*100/b)+'%':'0%';
+function vDialer(){ const D=dialState(), F=D.f, pid=F.pipe||dealPipe({pipeline:S.pipe})||MAIN, sts=stagesOf(pid);
+  const st=dialStats(), me=st[S.me]||{calls:0,ok:0}, tot=Object.values(st).reduce((a,x)=>({calls:a.calls+x.calls,ok:a.ok+x.ok}),{calls:0,ok:0});
+  // Сделки очереди могут ещё грузиться: очередь не чистим, недоступные пропускаем при звонке
+  const q=D.q;
+  const left=q.length-D.i;
+  let h='<div class="vh"><h1>Обзвон</h1><span class="dh-sum num">В очереди: '+Math.max(0,left)+'</span>'+
+    (D.running?'<button class="btn danger" data-a="dial-stop">⏸ Пауза</button>':'<button class="btn primary" data-a="dial-start"'+(left>0?'':' disabled')+'>▶ Запустить</button>')+
+    (!pbxOn()?'<span class="pill warn">Телефония не подключена: «Настройки → Телефония»</span>':SIP.state!=='on'&&!(S.members[S.me]||{}).mob&&!myExt()?'<span class="pill warn">Вам не назначен номер для звонков</span>':'')+'</div>';
+  h+='<div class="dial">';
+  // очередь
+  h+='<section class="panel dial-q"><header><h2>Моя очередь</h2><span class="num" style="color:var(--muted)">'+q.length+'</span>'+(q.length?'<button type="button" class="btn sm ghost danger" data-a="dial-clear">Очистить</button>':'')+'</header><div class="body">'+
+    (q.length?q.map((id,i)=>{ const d=S.deals[id]; if(!d) return '<div class="dq-row done"><span class="num dq-n">'+(i+1)+'</span><div class="grow m">Сделка недоступна или ещё загружается</div></div>'; const c=S.contacts[d.contact]; return '<div class="dq-row'+(i<D.i?' done':'')+(i===D.i?' cur':'')+'"><span class="num dq-n">'+(i+1)+'</span><div class="grow"><button type="button" class="tdeal" data-a="open-deal" data-id="'+esc(id)+'">'+esc(d.title||'Сделка')+'</button><div class="m">'+esc([c&&c.name,fmtPhone(dealPhone(d))].filter(Boolean).join(' · '))+'</div></div>'+(i>=D.i?'<button type="button" class="xc-del" data-a="dial-rm" data-i="'+i+'" aria-label="Убрать из очереди">×</button>':'')+'</div>' }).join('')
+      :emptyBox('Очередь пуста','Выберите воронку и этапы справа, нажмите «Найти» и «Добавить в очередь».'))+'</div></section>';
+  // центр: текущий звонок или поиск
+  h+='<div class="dial-c">';
+  const curId=q[D.i], cur=D.phase!=='idle'&&S.deals[curId]?S.deals[curId]:null;
+  if(cur){ const c=S.contacts[cur.contact], nt=nextTask(curId), ph=dealPhone(cur), lastN=(cur.notes||[]).filter(n=>!n.sys).slice(-2);
+    h+='<section class="panel dial-cur"><header><h2>'+(D.phase==='calling'?'📞 Звоним…':D.phase==='wait'?'Следующий звонок через <span id="dlCount" class="num">5</span> с':'Как прошёл звонок?')+'</h2><span class="num" style="color:var(--muted)">'+(D.i+1)+' из '+q.length+'</span></header><div class="body" style="padding:14px 16px;display:flex;flex-direction:column;gap:10px">'+
+      '<div><button type="button" class="tdeal" data-a="open-deal" data-id="'+esc(curId)+'" style="font-size:18px">'+esc(cur.title)+'</button><div class="m">'+esc([c&&c.name,stageOf(cur.stage).name,rub(cur.budget)].filter(Boolean).join(' · '))+'</div></div>'+
+      '<div class="dial-ph num">'+esc(fmtPhone(ph))+'</div>'+
+      (nt?'<div class="m">Задача: '+esc(nt.text||'')+' · '+esc(nt.due?fmtDate(nt.due,true):'без срока')+'</div>':'')+
+      (lastN.length?'<div class="dial-notes">'+lastN.map(n=>'<div>📝 '+esc(String(n.text||'').slice(0,200))+'</div>').join('')+'</div>':'')+
+      (D.phase==='result'||D.phase==='wait'?'<textarea class="inp" id="dlNote" rows="2" placeholder="Комментарий к звонку (попадёт в примечание)"></textarea>'+
+        '<div class="crow dial-res">'+[['ok','✅ Дозвонился'],['no','📵 Не взял'],['later','🕑 Перезвонить завтра'],['bad','⛔ Неверный номер'],['skip','Пропустить']].map(([k,l])=>'<button type="button" class="btn'+(D.sug===k?' primary':'')+'" data-a="dial-res" data-v="'+k+'">'+l+'</button>').join('')+'</div>'+
+        '<label class="f" style="max-width:320px">Перевести на этап<select class="inp" id="dlStage">'+stagesOf(dealPipe(cur)).map(x=>'<option value="'+esc(x.id)+'"'+(x.id===cur.stage?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select></label>'
+      :'<div class="crow"><button type="button" class="btn" data-a="dial-hang">Звонок завершён</button><span class="m">Если плашка звонка не исчезла сама, нажмите после разговора.</span></div>')+
+      '</div></section>' }
+  else {
+    const res=D.found||[];
+    h+='<section class="panel"><header><h2>Найти сделки для обзвона</h2></header><div class="dial-f">'+
+      '<label class="f">Воронка<select class="inp" data-a="dial-f" data-k="pipe">'+pipelines().filter(p=>pipeOk(p.id)).map(p=>'<option value="'+esc(p.id)+'"'+(p.id===pid?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label>'+
+      '<label class="f">Ответственный<select class="inp" data-a="dial-f" data-k="owner"><option value="me"'+(F.owner==='me'?' selected':'')+'>Мои сделки</option><option value="all"'+(F.owner==='all'?' selected':'')+'>Все</option><option value="none"'+(F.owner==='none'?' selected':'')+'>Без ответственного</option>'+team().map(m=>'<option value="'+esc(m.id)+'"'+(F.owner===m.id?' selected':'')+'>'+esc(memberName(m.id))+'</option>').join('')+'</select></label>'+
+      '<label class="f">Задачи<select class="inp" data-a="dial-f" data-k="task">'+[['all','Все'],['none','Без задач'],['overdue','С просроченными'],['today','На сегодня и просроченные']].map(([k,l])=>'<option value="'+k+'"'+(F.task===k?' selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
+      '<label class="f">Тег<input class="inp" data-a="dial-f" data-k="tag" value="'+esc(F.tag)+'" placeholder="Например, Каспи"></label>'+
+      '<div class="f" style="grid-column:1/-1"><span>Этапы <small style="color:var(--muted)">(не выбрано — все)</small></span><div class="df-chips">'+sts.filter(x=>x.id!==WON&&x.id!==LOST).map(x=>'<label class="chk-l"><input type="checkbox" data-a="dial-st" value="'+esc(x.id)+'"'+(F.stages.includes(x.id)?' checked':'')+'> '+esc(x.name)+'</label>').join('')+'</div></div>'+
+      '<div class="crow" style="grid-column:1/-1"><button type="button" class="btn primary" data-a="dial-find">Найти</button>'+(D.found?'<span class="num">Найдено: '+res.length+'</span>'+(res.length?'<button type="button" class="btn" data-a="dial-add">Добавить '+res.length+' в очередь</button>':''):'')+'<span class="m">Берутся открытые сделки с телефоном.</span></div></div>'+
+      (D.found&&res.length?'<div class="body dial-found">'+res.slice(0,100).map(d=>{ const c=S.contacts[d.contact]; return '<div class="dq-row"><div class="grow"><button type="button" class="tdeal" data-a="open-deal" data-id="'+esc(d.id)+'">'+esc(d.title)+'</button><div class="m">'+esc([c&&c.name,fmtPhone(dealPhone(d)),stageOf(d.stage).name,memberName(d.owner)].filter(Boolean).join(' · '))+'</div></div></div>' }).join('')+(res.length>100?'<p class="more-note">и ещё '+(res.length-100)+'</p>':'')+'</div>':'')+'</section>' }
+  h+='</div>';
+  // статистика
+  const top=Object.entries(st).filter(([k])=>k).sort((a,b)=>b[1].ok-a[1].ok||b[1].calls-a[1].calls);
+  h+='<section class="panel dial-s"><div class="dial-tiles"><div><b class="num">'+me.calls+'</b><span>звонков</span></div><div><b class="num">'+me.ok+'</b><span>дозвонов</span></div><div><b class="num">'+pct(me.ok,me.calls)+'</b><span>дозвон</span></div></div>'+
+    '<header><h2>Топ менеджеров сегодня</h2></header><div class="dial-top"><div class="dt-r dt-h"><span></span><span>Звонки</span><span>Дозвоны</span><span>%</span></div>'+
+    top.map(([id,x])=>'<div class="dt-r'+(id===S.me?' me':'')+'"><span>'+esc(memberName(id))+'</span><span class="num">'+x.calls+'</span><span class="num">'+x.ok+'</span><span class="num">'+pct(x.ok,x.calls)+'</span></div>').join('')+
+    '<div class="dt-r tot"><span>Команда</span><span class="num">'+tot.calls+'</span><span class="num">'+tot.ok+'</span><span class="num">'+pct(tot.ok,tot.calls)+'</span></div></div></section>';
+  return h+'</div>' }
+// Звонок текущей сделке очереди
+async function dialCall(){ const D=S.dial, id=D.q[D.i], d=S.deals[id]; if(!d){ if(D.i>=D.q.length){ D.running=false; D.phase='idle'; render(true); return } D.i++; dialSave(); return dialNext() }
+  const ph=dealPhone(d); if(!ph){ D.i++; dialSave(); return dialNext() }
+  D.phase='calling'; D.seen=false; D.t0=Date.now(); D.sug=''; render(true);
+  if(SIP.state==='on'){ if(!sipCall(ph,id)){ D.phase='result'; render(true) } return }
+  if(!pbxOn()){ toast('Телефония не подключена'); D.running=false; D.phase='idle'; render(true); return }
+  try{ const j=await apiPbx('call',{deal:id,phone:ph}); callBar({dir:'out',phone:j.to,uuid:j.uuid||'',ext:j.ext,deal:id}) }
+  catch(e){ toast(e.message); D.running=false; D.phase='result'; render(true) } }
+function dialNext(){ const D=S.dial; if(!D.running) { D.phase='idle'; render(true); return } if(D.i>=D.q.length){ D.running=false; D.phase='idle'; toast('Очередь обзвона закончилась'); render(true); return } dialCall() }
+// Следим за звонком: исчезла плашка — разговор закончен, просим результат
+setInterval(()=>{ const D=S.dial; if(!D) return;
+  if(D.phase==='calling'){ if(S.call) { D.seen=true; if(S.call.state==='talk') D.talked=true; return }
+    if(D.seen||Date.now()-D.t0>45000){ D.phase='result'; D.sug=(D.talked||S.lastState==='talk')?'ok':D.seen&&SIP.state==='on'?'no':''; D.talked=false; if(S.view==='dialer') render(true) } }
+  else if(D.phase==='wait'){ D.left=(D.left||5)-1; const el=$('#dlCount'); if(el) el.textContent=Math.max(0,D.left); if(D.left<=0){ D.phase='idle'; dialNext() } } },1000);
+async function dialResult(k){ const D=S.dial, id=D.q[D.i], d0=S.deals[id]; if(!d0) return;
+  const note=(($('#dlNote')||{}).value||'').trim(), stage=($('#dlStage')||{}).value, d=JSON.parse(JSON.stringify(d0));
+  const label={ok:'дозвонились',no:'не взял трубку',later:'попросил перезвонить',bad:'неверный номер',skip:'пропущен'}[k];
+  if(k!=='skip'){ d.notes=(d.notes||[]).concat([{kind:'note',by:S.me,at:now(),text:'Обзвон: '+label+(note?'. '+note:'')}]).slice(-300);
+    d.dialTries=(+d.dialTries||0)+1; d.dialAt=now(); if(k==='bad'&&!(d.tags||[]).includes('Неверный номер')) d.tags=(d.tags||[]).concat(['Неверный номер']); d.updatedAt=now();
+    if(!await put('deals',id,d)) return;
+    if((k==='no'||k==='later')&&!nextTask(id)) await put('tasks',newId(),{text:k==='no'?'Перезвонить: не взял трубку (обзвон)':'Перезвонить по просьбе клиента',type:'Связаться',due:followDue('tomorrow'),owner:d.owner||S.me,deal:id,done:false,createdAt:now(),by:S.me});
+    if(stage&&stage!==d0.stage) await moveDeal(id,stage,dealPipe(d0)) }
+  D.i++; dialSave();
+  if(D.running&&D.i<D.q.length){ D.phase='wait'; D.left=5; render(true) } else { D.phase='idle'; if(D.i>=D.q.length){ D.running=false; toast('Очередь обзвона закончилась') } render(true) } }
 function vContacts(){
   const tab=S.contactTab;
   let h='<div class="vh"><h1>Клиенты</h1><div class="seg"><button data-a="contact-tab" data-v="companies" aria-pressed="'+(tab==='companies')+'">Бренды</button><button data-a="contact-tab" data-v="contacts" aria-pressed="'+(tab==='contacts')+'">Контактные лица</button></div><button class="btn primary" data-a="'+(tab==='contacts'?'new-contact':'new-company')+'">+ '+(tab==='contacts'?'Контакт':'Клиент')+'</button></div>';
@@ -1921,7 +2036,7 @@ function dealByPhone(ph){ const c=list('contacts').find(x=>normPhone(x.phoneNorm
 const BYE_TEXT={USER_BUSY:'Номер занят.',CALL_REJECTED:'Звонок отклонён.',NO_ANSWER:'Абонент не ответил.',NO_USER_RESPONSE:'Абонент не ответил.',UNALLOCATED_NUMBER:'Такого номера нет.',INVALID_NUMBER_FORMAT:'Ошибка в номере.',SUBSCRIBER_ABSENT:'Абонент не в сети.',USER_NOT_REGISTERED:'Абонент не в сети.',NORMAL_TEMPORARY_FAILURE:'Временная ошибка связи.',OUTGOING_CALL_BARRED:'Исходящие звонки запрещены в настройках АТС.'};
 function sipCall(phone,dealId){ if(!SIP.ws||SIP.state!=='on'){ toast('Телефон в браузере не подключён'); return false }
   if(SIP.session){ toast('Сначала завершите текущий звонок'); return false }
-  SIP.nextDeal=dealId||''; if(dealId&&/^d{10,}$/.test(phone)) apiPbx('dial',{deal:dealId,phone}).catch(()=>{});
+  SIP.nextDeal=dealId||''; if(dealId&&/^\d{10,}$/.test(phone)) apiPbx('dial',{deal:dealId,phone}).catch(()=>{});
   const vc=new VCall(uuid(),'out',phone,''); sipSession(vc); vc.start(); return true }
 function sipSession(vc){ const remote=vc.dir==='in'; SIP.session=vc;
   const ph=normPhone(vc.num)||vc.num, d=dealByPhone(ph);
@@ -2733,6 +2848,14 @@ const A={
   'lg-mode':el=>showLogin(el.dataset.v),
   'deals-mode':el=>{ S.dealsMode=el.dataset.v; render(true); syncHash() },
   'deals-status':el=>{ S.dealsStatus=el.dataset.v; render(true) },
+  'dial-find':()=>{ const D=dialState(); D.found=dialFind(); render(true) },
+  'dial-add':()=>{ const D=dialState(); const have=new Set(D.q); (D.found||[]).forEach(d=>{ if(!have.has(d.id)) D.q.push(d.id) }); D.found=null; dialSave(); toast('Добавлено в очередь'); render(true) },
+  'dial-clear':()=>confirmBox('Очистить очередь обзвона?','Очистить',()=>{ const D=dialState(); D.q=[]; D.i=0; D.running=false; D.phase='idle'; dialSave(); render(true) }),
+  'dial-rm':el=>{ const D=dialState(), i=+el.dataset.i; D.q.splice(i,1); dialSave(); render(true) },
+  'dial-start':()=>{ const D=dialState(); if(D.i>=D.q.length) return; D.running=true; dialCall() },
+  'dial-stop':()=>{ const D=dialState(); D.running=false; if(D.phase==='wait') D.phase='idle'; render(true); toast('Обзвон на паузе: текущий звонок можно завершить') },
+  'dial-hang':()=>{ const D=dialState(); if(SIP.session) try{ SIP.session.terminate() }catch(e){} else endCall(); D.phase='result'; render(true) },
+  'dial-res':el=>dialResult(el.dataset.v),
   'task-filter':el=>{ S.taskFilter=el.dataset.v; if(el.dataset.v==='mine') S.taskOwner=''; render(true) },
   'task-mode':el=>{ S.taskMode=el.dataset.v; try{ localStorage.setItem('broks.tm',S.taskMode) }catch(e){} syncHash(); render(true) },
   'task-nav':el=>{ const v=+el.dataset.v, m=S.taskMode, d=new Date(S.taskDate||Date.now());
@@ -2861,6 +2984,8 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
     saveConfig('messaging',{wzChannels:vals}).then(ok=>{ if(ok) toast('Каналы сохранены') }) }
   else if(el.id==='imp-file'&&el.files&&el.files[0]){ const o=S.overlay; o.progress='Читаем файл…'; drawImport(); readImport(el.files[0]).then(p=>{ o.parsed=p; o.progress=''; drawImport() }).catch(e=>{ o.progress=''; drawImport(); toast(e.message) }) }
   else if(a==='tk-next'){ const o=S.overlay; o.tkNext=o.tkNext||{}; o.tkNext.on=el.checked; if(el.checked&&!o.tkNext.when) o.tkNext.when='tomorrow'; o.tkNext.type=($('#tk-type')||{}).value||'Связаться' }
+  else if(a==='dial-f'){ const D=dialState(); D.f[el.dataset.k]=el.value; if(el.dataset.k==='pipe') D.f.stages=[]; D.found=null; dialSave(); if(el.dataset.k!=='tag') render(true) }
+  else if(a==='dial-st'){ const D=dialState(); D.f.stages=[...document.querySelectorAll('input[data-a="dial-st"]:checked')].map(x=>x.value); D.found=null; dialSave() }
   else if(a==='task-owner'){ S.taskOwner=el.value; render(true) }
   else if(a==='task-done-show'){ S.taskDone=el.checked; render(true) }
   else if(a==='wa-to'){ const o=S.overlay; if(o){ o.waTo=el.value; updateWa() } }
@@ -2878,7 +3003,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='gen-set'){ const k=el.dataset.k; let v=el.value; if(k==='hour12') v=v==='true'; if(k==='account') v=v.trim().slice(0,60);
     saveConfig('general',{[k]:v}).then(ok=>{ if(ok){ toast('Сохранено'); el.blur(); render(true) } }) }
   else if(a==='menu-set'){ const rid=el.dataset.r, v=el.dataset.v, on=el.checked;
-    saveRole(rid,r=>{ const m=roleMenu(r).filter(x=>x!==v); if(on) m.push(v); r.menu=m; r.reports=m.includes('reports'); r.mail=m.includes('mail') }).then(()=>toast('Меню обновлено')) }
+    saveRole(rid,r=>{ const m=roleMenu(r).filter(x=>x!==v); if(on) m.push(v); r.menu=m; if(v==='dialer') r.dialerSet=true; r.reports=m.includes('reports'); r.mail=m.includes('mail') }).then(()=>toast('Меню обновлено')) }
   else if(a==='sec-ip'){ const s=secCfg(), on=el.checked; const patch={ipEnabled:on};
     if(on&&!s.ips.length&&S.myIp&&/[.:]/.test(S.myIp)) patch.ips=[S.myIp];
     saveConfig('security',patch).then(ok=>{ if(ok) toast(on?(patch.ips?'Белый список включён, ваш IP добавлен':'Белый список включён'):'Белый список выключен') }) }
