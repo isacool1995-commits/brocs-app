@@ -109,6 +109,12 @@ body.rail-min .ntf-pop{left:80px}
 .ntf-tx{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .ntf-it time{font-size:12px;color:var(--muted);white-space:nowrap}
 .ntf-ic{font-size:17px;line-height:1.2}
+.ntf-sw{margin:10px 16px 0;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:none;font:inherit;font-size:13px;color:inherit;cursor:pointer;text-align:left;width:calc(100% - 32px);box-sizing:border-box}
+.ntf-sw b{display:block;font-size:14px}.ntf-sw small{color:var(--muted);font-size:12px}.ntf-sw>span:first-child{flex:1}
+.sw{flex:none;width:44px;height:26px;border-radius:13px;background:#b8bfc9;position:relative;transition:background .15s}
+.sw::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:left .15s}
+.sw.on{background:var(--accent)}.sw.on::after{left:21px}
+.ntf-test{margin:4px 16px 0;background:none;border:0;padding:2px 0;font:inherit;font-size:12px;color:var(--accent);cursor:pointer}
 .ntf-perm{margin:10px 16px 0;border:1px dashed var(--line);background:none;border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;color:var(--accent);cursor:pointer;text-align:left}
 .ntf-pop{position:fixed;left:236px;bottom:16px;z-index:46;display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100vw - 32px))}
 .ntf-pop .ntf-it{border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 8px 24px rgba(0,0,0,.18)}
@@ -2592,7 +2598,7 @@ function drawNtf(){ const L=$('#ntfLayer'); if(!S.ntfOpen){ L.innerHTML=''; retu
   const items=notifications(), prev=S.ntfPrev||''; S.ntfItems=items;
   const perm=!S.pushOn&&(!('Notification' in window)||Notification.permission!=='granted'||PUSH_OK);
   L.innerHTML='<div class="ntf-scrim" data-a="ntf-close"></div><aside class="ntf" role="dialog" aria-label="Уведомления"><header><h2>Уведомления</h2><button type="button" class="btn sm ghost" data-a="ntf-close" aria-label="Закрыть">✕</button></header>'+
-    (S.pushOn?'<button type="button" class="ntf-perm" data-a="push-test">✅ Уведомления на этом устройстве включены · проверить</button>':perm?'<button type="button" class="ntf-perm" data-a="ntf-perm">🔔 '+(IS_IOS&&!IS_APP?'Как получать уведомления на iPhone':'Получать уведомления на это устройство, даже когда «Брокс» закрыт')+'</button>':'')+
+    (S.pushOn||pushOff()||(perm&&!(IS_IOS&&!IS_APP))?'<button type="button" class="ntf-sw" data-a="push-toggle" role="switch" aria-checked="'+!!S.pushOn+'"><span><b>📱 Уведомления на этом устройстве</b><small>'+(S.pushOn?'Включены: приходят, даже когда «Брокс» закрыт':'Выключены')+'</small></span><span class="sw'+(S.pushOn?' on':'')+'"></span></button>'+(S.pushOn?'<button type="button" class="ntf-test" data-a="push-test">Прислать проверочное уведомление</button>':''):perm?'<button type="button" class="ntf-perm" data-a="ntf-perm">🔔 Как получать уведомления на iPhone</button>':'')+
     '<div class="ntf-list">'+(items.length?items.map((x,i)=>ntfItem(x,'data-a="ntf-go" data-i="'+i+'"',x.at>prev)).join(''):emptyBox('Уведомлений нет','Здесь появятся сообщения клиентов, переданные вам сделки, задачи и письма за последние '+NTF_DAYS+' дней.'))+'</div></aside>' }
 setTimeout(()=>pushSync(),4000);
 function ntfToggle(open){ if(open){ S.ntfPrev=ntfSeen(); S.ntfOpen=true; ntfMark() } else { S.ntfOpen=false; ntfMark() } drawNtf(); renderBell() }
@@ -2613,18 +2619,25 @@ async function apiPush(a,payload){ const {data:{session}}=await sb.auth.getSessi
   let j={}; try{ j=await r.json() }catch(e){} if(!r.ok) throw new Error(j.error||'Сервер не ответил. Повторите.'); return j }
 const b64u=s=>{ const p='='.repeat((4-s.length%4)%4), b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from(b,c=>c.charCodeAt(0)) };
 // Уже разрешено — обновляем подписку на сервере при каждом входе (подписка браузера может смениться)
-async function pushSync(){ if(!PUSH_OK||!swReg||!sb||!S.me||Notification.permission!=='granted') return;
+const pushOff=()=>{ try{ return localStorage.getItem('broks.pushOff')==='1' }catch(e){ return false } };
+async function pushSync(){ if(!PUSH_OK||!swReg||!sb||!S.me||Notification.permission!=='granted'||pushOff()) return;
   try{ let sub=await swReg.pushManager.getSubscription(); if(!sub){ const {key}=await apiPush('key'); sub=await swReg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(key)}) }
     await apiPush('sub',{sub:sub.toJSON(),ua:navigator.userAgent}); S.pushOn=true; if(S.ntfOpen) drawNtf() }catch(e){ console.warn('push',e) } }
 async function pushEnable(){ if(!PUSH_OK){ toast(IS_IOS&&!IS_APP?'На iPhone: откройте «Брокс» в Safari → «Поделиться» → «На экран Домой» и включите уведомления из этой иконки':'Этот браузер не умеет push-уведомления'); return }
   if(!swReg) swReg=await navigator.serviceWorker.ready;
+  try{ localStorage.removeItem('broks.pushOff') }catch(e){}
   const p=await Notification.requestPermission(); if(p!=='granted'){ toast('Уведомления запрещены. Разрешите их в настройках браузера для brocs-app.vercel.app'); drawNtf(); return }
   await pushSync(); if(S.pushOn){ toast('Уведомления на этом устройстве включены'); try{ await apiPush('test',{}) }catch(e){} } }
+async function pushDisable(){ try{ localStorage.setItem('broks.pushOff','1') }catch(e){}
+  S.pushOn=false; drawNtf();
+  try{ const r=swReg||await navigator.serviceWorker.ready, sub=r&&await r.pushManager.getSubscription();
+    if(sub){ await apiPush('unsub',{endpoint:sub.endpoint}).catch(()=>{}); await sub.unsubscribe() } }catch(e){ console.warn('push',e) }
+  toast('Уведомления на этом устройстве выключены') }
 function ntfPopup(x){ const id='p'+(++popSeq); S.ntfPops[id]=x; const box=$('#ntfPop');
   box.insertAdjacentHTML('afterbegin',ntfItem(x,'data-a="ntf-pop" data-id="'+id+'" id="'+id+'"',true));
   while(box.children.length>3) box.lastElementChild.remove();
   setTimeout(()=>{ const el=document.getElementById(id); if(el) el.remove(); delete S.ntfPops[id] },10000);
-  if(!S.pushOn&&document.visibilityState!=='visible'&&('Notification' in window)&&Notification.permission==='granted'){
+  if(!S.pushOn&&!pushOff()&&document.visibilityState!=='visible'&&('Notification' in window)&&Notification.permission==='granted'){
     try{ const n=new Notification(x.title,{body:x.text,tag:'broks-'+(x.deal||x.task||id)}); n.onclick=()=>{ window.focus(); ntfOpenItem(x); n.close() } }catch(e){} } }
 // Входящий звонок: карточка всплывает у менеджера с этим внутренним номером (или у всех, если номер неизвестен).
 function ringNtf(v){ if(!v.phone||Date.now()-new Date(v.at)>60000||(SIP.state==='on'&&SIP.session)) return; const mine=(S.members[S.me]||{}).ext;
@@ -2908,6 +2921,7 @@ const A={
   'ntf-go':el=>ntfOpenItem((S.ntfItems||[])[+el.dataset.i]),
   'ntf-pop':el=>{ const x=S.ntfPops[el.dataset.id]; el.remove(); ntfOpenItem(x) },
   'ntf-perm':()=>{ if(IS_IOS&&!IS_APP){ modal('Уведомления на iPhone','<ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px"><li>Откройте brocs-app.vercel.app в <b>Safari</b>.</li><li>Нажмите «Поделиться» (квадрат со стрелкой) → <b>«На экран Домой»</b>.</li><li>Откройте «Брокс» с этой иконки, войдите и нажмите 🔔 «Получать уведомления».</li></ol><p class="set-hint" style="margin:10px 0 0">Нужен iOS 16.4 или новее. Ярлык из Chrome на iPhone уведомления не получает.</p>','<button class="btn primary" data-a="close">Понятно</button>'); return } pushEnable() },
+  'push-toggle':()=>{ if(S.pushOn) pushDisable(); else pushEnable() },
   'push-test':async()=>{ try{ const j=await apiPush('test',{}); toast(j.delivered?'Отправили проверочное уведомление':'Устройство не найдено — включите уведомления заново') }catch(e){ toast(e.message) } },
   'tag-del':el=>{ const v=el.dataset.v; setDealTags(dealTags().filter(t=>t!==v)) },
   'ph-edit':()=>{ phMenu(false); S.phEdit=true; const i=(S.phInp&&S.phInp.isConnected?S.phInp:null)||$('#d-cphone'); i.focus(); i.select() },
