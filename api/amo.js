@@ -451,6 +451,128 @@ async function auditPage(page, lim, chats) {
   return { got: leads.length, done: leads.length < lim, deals: out };
 }
 
+// Новые для «Брокс» сделки amoCRM: переносим целиком (контакты, примечания, звонки, задачи, переписка, закреплённое).
+// Если клиент уже написал в «Брокс» через Wazzup или ProfitBot и у него есть своя сделка — не дублируем.
+async function importFresh(got, st, um, names) {
+  const ex = await sb('/rest/v1/docs?col=eq.deals&select=id&id=in.(' + got.map(l => 'a' + l.id).join(',') + ')');
+  const have = new Set((Array.isArray(ex.body) ? ex.body : []).map(x => x.id));
+  let fresh = got.filter(l => !have.has('a' + l.id));
+  const mainC = l => { const cs = (l._embedded && l._embedded.contacts) || []; return (cs.find(c => c.is_main) || cs[0] || {}).id; };
+  const cids = [...new Set(fresh.map(mainC).filter(Boolean))], phoneOf = {};
+  if (cids.length) list(await amo('contacts?limit=250&' + cids.map(id => 'filter[id][]=' + id).join('&')), 'contacts').forEach(c => {
+    const f = (c.custom_fields_values || []).find(x => x.field_code === 'PHONE'); phoneOf[c.id] = normPhone(f && f.values && f.values[0] && f.values[0].value); });
+  const dup = [];
+  for (const l of fresh) {
+    const ph = phoneOf[mainC(l)]; if (!ph) continue;
+    const c = await sb('/rest/v1/docs?col=eq.contacts&select=id&data->>phoneNorm=eq.' + ph + '&limit=5');
+    const own = (Array.isArray(c.body) ? c.body : []).map(x => x.id).filter(id => !/^ac\d/.test(id));
+    if (own.length) { const d = await sb('/rest/v1/docs?col=eq.deals&select=id&data->>contact=in.(' + own.join(',') + ')&limit=1'); if (Array.isArray(d.body) && d.body.length) dup.push(l.id); }
+  }
+  fresh = fresh.filter(l => !dup.includes(l.id));
+  let r = { leads: 0 };
+  if (fresh.length) {
+    const df = ((await getDoc('config', 'dealfields')) || {}).list || [];
+    st.lostField = (df.find(x => norm(x.name) === 'причина отказа') || {}).id || '';
+    r = await importLeads('limit=50&' + fresh.map(l => 'filter[id][]=' + l.id).join('&'), st, { map: um, names });
+  }
+  let msgs = 0, pins = 0;
+  for (let i = 0; i < fresh.length; i += 4) {
+    const tl = await Promise.all(fresh.slice(i, i + 4).map(l => timelineAll(l.id).then(items => ['a' + l.id, items])));
+    for (const [id, items] of tl) {
+      const p = items.filter(x => x && x.pinned), ch = items.filter(x => x && (x.type === 89 || x.type === 90)); ch.chats = items.chats;
+      if (p.length) pins += await savePins(id, p);
+      if (ch.length) msgs += await saveChats(id, ch);
+    }
+  }
+  return { existed: have.size, dup: dup.length, imported: r.leads || 0, msgs, pins };
+}
+
+// Догрузка изменений amoCRM в уже перенесённые сделки. Правило: где правка свежее, та и остаётся.
+// Поля сделки берём из amoCRM, только если там её меняли позже, чем в «Брокс». Примечания, звонки и задачи,
+// которых нет в «Брокс», добавляем; то, что сотрудники добавили в «Брокс», не трогаем.
+async function resyncPage(from, page, lim) {
+  const leads = list(await amo('leads?with=contacts,loss_reason&limit=' + lim + '&page=' + page + '&order[id]=asc&filter[updated_at][from]=' + from), 'leads');
+  if (!leads.length) return { got: 0, done: true };
+  const st = (await getDoc('config', 'amo_struct')) || await importStructure(), um = ((await getDoc('config', 'amo_users')) || {}).map || {};
+  const u = list(await amo('users?limit=250'), 'users'); const names = {}; u.forEach(x => { names[String(x.id)] = x.name; });
+  const own = id => um[String(id)] || '', uname = id => names[String(id)] || '';
+  const dr = await sb('/rest/v1/docs?col=eq.deals&select=id,data,updated_at&id=in.(' + leads.map(l => 'a' + l.id).join(',') + ')');
+  const cur = {}; (Array.isArray(dr.body) ? dr.body : []).forEach(x => { cur[x.id] = x; });
+  const fresh = leads.filter(l => !cur['a' + l.id]), old = leads.filter(l => cur['a' + l.id]);
+  const out = { got: leads.length, done: leads.length < lim, fields: 0, notes: 0, calls: 0, tasks: 0, contacts: 0 };
+  if (fresh.length) Object.assign(out, { newDeals: await importFresh(fresh, st, um, names) });
+  if (!old.length) return out;
+  const ids = old.map(l => l.id), rows = [];
+  const exist = async (col, list_, sel) => { const got = {};
+    for (let i = 0; i < list_.length; i += 150) { const r = await sb('/rest/v1/docs?col=eq.' + col + '&select=' + (sel || 'id') + '&id=in.(' + list_.slice(i, i + 150).join(',') + ')'); (Array.isArray(r.body) ? r.body : []).forEach(x => { got[x.id] = x; }); }
+    return got; };
+  // Контакты сделок: новые — добавляем, изменённые в amoCRM позже — обновляем, не теряя полей «Брокс»
+  const cIds = [...new Set(old.flatMap(l => ((l._embedded && l._embedded.contacts) || []).map(c => c.id)))];
+  if (cIds.length) {
+    const cs = await all('contacts?with=companies&' + cIds.map(id => 'filter[id][]=' + id).join('&'), 'contacts', 4);
+    const hc = await exist('contacts', cs.map(c => 'ac' + c.id), 'id,data,updated_at');
+    cs.forEach(c => { const row = contactRow(c, own, uname), h = hc[row.id];
+      if (!h) { rows.push(row); out.contacts++; }
+      else if (c.updated_at * 1000 > new Date(h.updated_at).getTime()) { rows.push({ col: 'contacts', id: row.id, data: Object.assign({}, h.data, row.data) }); out.contacts++; } });
+  }
+  // Примечания и звонки
+  const notes = await all('leads/notes?' + ids.map(id => 'filter[entity_id][]=' + id).join('&'), 'notes', 60);
+  const calls = notes.filter(n => n.note_type === 'call_in' || n.note_type === 'call_out');
+  const hCalls = await exist('chat', calls.map(n => 'acall_' + n.id));
+  const addNotes = {};
+  notes.sort((a, b) => a.created_at - b.created_at).forEach(n => {
+    const p = n.params || {}, at = iso(n.created_at), by = own(n.created_by), dealId = 'a' + n.entity_id, d = cur[dealId].data;
+    if (n.note_type === 'call_in' || n.note_type === 'call_out') {
+      if (hCalls['acall_' + n.id]) return;
+      const talk = Number(p.duration) || 0; out.calls++;
+      rows.push({ col: 'chat', id: 'acall_' + n.id, data: { deal: dealId, contact: d.contact || '', owner: d.owner || '', channel: 'phone', dir: n.note_type === 'call_in' ? 'in' : 'out', type: 'call', text: '',
+        at, by, name: '', call: { uuid: '', phone: normPhone(p.phone), talk, missed: n.note_type === 'call_in' && !talk, link: p.link || '', amo: true } } });
+      return;
+    }
+    let text = p.text || '', sys = false;
+    if (n.note_type === 'service_message' || n.note_type === 'extended_service_message') { sys = true; text = [p.service, p.text].filter(Boolean).join(': '); }
+    else if (n.note_type === 'attachment') text = '📎 ' + (p.original_name || 'файл');
+    else if (n.note_type === 'sms_in' || n.note_type === 'sms_out') text = 'SMS: ' + (p.text || '');
+    else if (n.note_type === 'geolocation') text = '📍 ' + (p.address || p.text || 'геопозиция');
+    if (!text) return;
+    (addNotes[dealId] = addNotes[dealId] || []).push(Object.assign({ by, amoBy: by ? '' : uname(n.created_by), at, text: String(text).slice(0, 4000) }, sys ? { sys: true } : { kind: 'note' }));
+  });
+  // Задачи: новые добавляем; изменённые в amoCRM позже — обновляем (выполненную в «Брокс» не открываем заново)
+  const tasks = await all('tasks?filter[entity_type]=leads&' + ids.map(id => 'filter[entity_id][]=' + id).join('&'), 'tasks', 20);
+  const ht = await exist('tasks', tasks.map(t => 'at' + t.id), 'id,data,updated_at');
+  const TT = Object.assign({ 1: 'Связаться', 2: 'Встреча' }, await taskTypes());
+  tasks.forEach(t => { const id = 'at' + t.id, h = ht[id];
+    if (h && (h.data.done && !t.is_completed || new Date(h.updated_at).getTime() >= t.updated_at * 1000)) return;
+    out.tasks++;
+    rows.push({ col: 'tasks', id, data: Object.assign({}, h ? h.data : {}, { text: (t.text || 'Задача') + (t.result && t.result.text ? ' — ' + t.result.text : ''), type: TT[t.task_type_id] || 'Дело',
+      due: iso(t.complete_till), owner: own(t.responsible_user_id), amoOwner: uname(t.responsible_user_id), deal: 'a' + t.entity_id, done: !!t.is_completed,
+      createdAt: iso(t.created_at), by: own(t.created_by), amoId: t.id }) }); });
+  // Сделки
+  const df = ((await getDoc('config', 'dealfields')) || {}).list || [], lostField = (df.find(x => norm(x.name) === 'причина отказа') || {}).id || '';
+  for (const l of old) {
+    const id = 'a' + l.id, h = cur[id], d = Object.assign({}, h.data);
+    let changed = false;
+    const key = n => String(n.at || '') + '|' + String(n.text || '').slice(0, 80);
+    const haveN = new Set((d.notes || []).map(key)), add = (addNotes[id] || []).filter(n => !haveN.has(key(n)));
+    if (add.length) { d.notes = (d.notes || []).concat(add).sort((a, b) => String(a.at).localeCompare(String(b.at))); out.notes += add.length; changed = true; }
+    if (l.updated_at * 1000 > new Date(h.data.updatedAt || h.updated_at).getTime() + 1000) {
+      const { f } = cfValues(l, st.fieldMap);
+      const lr = l._embedded.loss_reason && l._embedded.loss_reason[0]; if (lr && lostField && !f[lostField]) f[lostField] = lr.name;
+      const cs = l._embedded.contacts || [], mainC = cs.find(c => c.is_main) || cs[0], co = (l._embedded.companies || [])[0];
+      const stage = st.stageMap[l.status_id] || (l.status_id === 142 ? WON : l.status_id === 143 ? LOST : 's' + l.status_id);
+      const extra = cs.filter(c => c !== mainC).map(c => 'ac' + c.id), keep = (d.contacts || []).filter(c => !extra.includes(c) && c !== (mainC && 'ac' + mainC.id));
+      Object.assign(d, { title: l.name || 'Сделка #' + l.id, budget: Number(l.price) || 0, pipeline: st.pipeMap[l.pipeline_id] || d.pipeline, stage,
+        owner: own(l.responsible_user_id) || d.owner, amoOwner: uname(l.responsible_user_id), contact: mainC ? 'ac' + mainC.id : d.contact, contacts: extra.concat(keep),
+        company: co ? 'aco' + co.id : d.company, tags: (l._embedded.tags || []).map(t => t.name), f: Object.assign({}, d.f, f),
+        updatedAt: iso(l.updated_at), closedAt: l.closed_at ? iso(l.closed_at) : d.closedAt });
+      out.fields++; changed = true;
+    }
+    if (changed) rows.push({ col: 'deals', id, data: d });
+  }
+  if (rows.length) await bulk(rows);
+  return out;
+}
+
 module.exports = async (req, res) => {
   // Звено цепочки переноса закреплённого: проверяем подпись вместо входа сотрудника.
   if (req.query && req.query.a === 'pins-chain') {
@@ -674,36 +796,12 @@ module.exports = async (req, res) => {
       const from = Number(req.query.from) || 1796410800, page = Math.max(1, Number(req.query.page) || 1);
       const got = list(await amo('leads?limit=40&page=' + page + '&order[id]=asc&with=contacts&filter[created_at][from]=' + from), 'leads');
       if (!got.length) return res.json({ ok: true, page, got: 0, done: true });
-      // Уже есть в «Брокс»
-      const ex = await sb('/rest/v1/docs?col=eq.deals&select=id&id=in.(' + got.map(l => 'a' + l.id).join(',') + ')');
-      const have = new Set((Array.isArray(ex.body) ? ex.body : []).map(x => x.id));
-      let fresh = got.filter(l => !have.has('a' + l.id));
-      // Клиент уже написал в «Брокс» через Wazzup или ProfitBot и у него есть сделка — не дублируем
-      const mainC = l => { const cs = (l._embedded && l._embedded.contacts) || []; return (cs.find(c => c.is_main) || cs[0] || {}).id; };
-      const cids = [...new Set(fresh.map(mainC).filter(Boolean))], phoneOf = {};
-      if (cids.length) list(await amo('contacts?limit=250&' + cids.map(id => 'filter[id][]=' + id).join('&')), 'contacts').forEach(c => {
-        const f = (c.custom_fields_values || []).find(x => x.field_code === 'PHONE'); phoneOf[c.id] = normPhone(f && f.values && f.values[0] && f.values[0].value); });
-      const dup = [];
-      for (const l of fresh) {
-        const ph = phoneOf[mainC(l)]; if (!ph) continue;
-        const c = await sb('/rest/v1/docs?col=eq.contacts&select=id&data->>phoneNorm=eq.' + ph + '&limit=5');
-        const own = (Array.isArray(c.body) ? c.body : []).map(x => x.id).filter(id => !/^ac\d/.test(id));
-        if (own.length) { const d = await sb('/rest/v1/docs?col=eq.deals&select=id&data->>contact=in.(' + own.join(',') + ')&limit=1'); if (Array.isArray(d.body) && d.body.length) dup.push(l.id); }
-      }
-      fresh = fresh.filter(l => !dup.includes(l.id));
-      let r = { leads: 0 };
-      if (fresh.length) r = await importLeads('limit=50&' + fresh.map(l => 'filter[id][]=' + l.id).join('&'), st, { map: um, names });
-      let msgs = 0, pins = 0;
-      for (let i = 0; i < fresh.length; i += 8) {
-        const part = fresh.slice(i, i + 8);
-        const tl = await Promise.all(part.map(l => timelineAll(l.id).then(items => ['a' + l.id, items])));
-        for (const [id, items] of tl) {
-          const p = items.filter(x => x && x.pinned), ch = items.filter(x => x && (x.type === 89 || x.type === 90)); ch.chats = items.chats;
-          if (p.length) pins += await savePins(id, p);
-          if (ch.length) msgs += await saveChats(id, ch);
-        }
-      }
-      return res.json({ ok: true, page, got: got.length, existed: have.size, dup: dup.length, imported: r.leads || 0, msgs, pins, done: got.length < 40 });
+      return res.json(Object.assign({ ok: true, page, got: got.length, done: got.length < 40 }, await importFresh(got, st, um, names)));
+    }
+    if (a === 'resync') {
+      // Изменения в amoCRM после переноса: сделки, изменённые с from (по умолчанию — конец переноса), страница по 50.
+      const from = Number(req.query.from) || 1796564953, page = Math.max(1, Number(req.query.page) || 1);
+      return res.json(Object.assign({ ok: true, page }, await resyncPage(from, page, 50)));
     }
     if (a === 'tasks-sync') {
       const um = ((await getDoc('config', 'amo_users')) || {}).map || {};
