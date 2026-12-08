@@ -590,3 +590,14 @@ begin
   return 'ok';
 end $$;
 revoke all on function public.push_cron_setup(text) from public, anon, authenticated;
+
+-- Перенос переписки из amoCRM без открытой CRM: раз в минуту продолжаем оборвавшуюся цепочку (POST /api/amo?a=pins-cronsetup)
+create or replace function public.amo_cron_setup(p_url text) returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_url !~ '^https://[a-z0-9.-]+/api/amo\?a=pins-cron&k=[0-9a-f]+$' then raise exception 'bad url'; end if;
+  perform cron.unschedule(jobid) from cron.job where jobname = 'broks-amo-pins';
+  perform cron.schedule('broks-amo-pins', '* * * * *', format('select net.http_get(%L, timeout_milliseconds := 60000)', p_url));
+  return 'ok';
+end $$;
+revoke all on function public.amo_cron_setup(text) from public, anon, authenticated;

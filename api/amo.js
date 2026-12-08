@@ -342,6 +342,8 @@ async function pinsBatch(after, budgetMs, par) {
 }
 // Подпись вызова цепочки: знает только сервер (выводится из секретного ключа Supabase).
 const chainSig = () => require('crypto').createHmac('sha256', SRV).update('amo-pins-chain').digest('hex');
+// Подпись вызова по расписанию (pg_cron в Supabase): знает только сервер
+const cronToken = () => require('crypto').createHmac('sha256', SRV).update('amo-pins-cron').digest('hex').slice(0, 40);
 function nextLink(req, run) {
   // Запускаем следующую пачку и не ждём её ответа.
   return fetch('https://' + req.headers.host + '/api/amo?a=pins-chain&run=' + encodeURIComponent(run), { method: 'POST', headers: { 'x-chain': chainSig() }, signal: AbortSignal.timeout(8000) }).catch(() => {});
@@ -581,6 +583,16 @@ module.exports = async (req, res) => {
     if (!TOKEN) return res.status(400).json({ error: 'Нет AMO_TOKEN.' });
     return pinsChain(req, res);
   }
+  // Раз в минуту из Supabase: если цепочка переноса оборвалась (пачки нет дольше 75 с), запускаем следующую.
+  if (req.query && req.query.a === 'pins-cron') {
+    const k = String(req.query.k || ''), want = cronToken();
+    if (k.length !== want.length || !require('crypto').timingSafeEqual(Buffer.from(k), Buffer.from(want))) return res.status(403).json({ error: 'Нет доступа.' });
+    const p = (await getDoc('config', 'amo_pins')) || {};
+    if (!TOKEN || !p.run || p.stop || p.done) return res.json({ ok: true, idle: true });
+    const last = Math.max(new Date(p.at || 0).getTime(), new Date(p.lockAt || 0).getTime(), new Date(p.startedAt || 0).getTime());
+    if (Date.now() - last < 75000) return res.json({ ok: true, fresh: true });
+    req.query.run = p.run; return pinsChain(req, res);
+  }
   res.setHeader('Cache-Control', 'no-store');
   if (!configured()) return res.status(500).json({ error: 'Сервер не настроен: нет ключей Supabase.' });
   const user = await caller(req);
@@ -665,6 +677,11 @@ module.exports = async (req, res) => {
       const last = Math.max(new Date(p.at || 0).getTime(), new Date(p.lockAt || 0).getTime(), new Date(p.startedAt || 0).getTime());
       if (Date.now() - last < 20000) return res.json({ ok: true, fresh: true });
       req.query.run = p.run; return pinsChain(req, res);
+    }
+    if (a === 'pins-cronsetup') {
+      // Расписание в Supabase; адрес с подписью не уходит в браузер
+      const r = await sb('/rest/v1/rpc/amo_cron_setup', { method: 'POST', body: JSON.stringify({ p_url: 'https://' + req.headers.host + '/api/amo?a=pins-cron&k=' + cronToken() }) });
+      return res.status(r.ok ? 200 : 400).json(r.ok ? { ok: true } : { error: 'Supabase не принял расписание: ' + JSON.stringify(r.body).slice(0, 200) });
     }
     if (a === 'pins-stop') {
       const p = (await getDoc('config', 'amo_pins')) || {};
