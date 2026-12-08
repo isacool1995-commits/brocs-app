@@ -681,6 +681,7 @@ module.exports = async (req, res) => {
     if (a === 'pins-cronsetup') {
       // Расписание в Supabase; адрес с подписью не уходит в браузер
       const r = await sb('/rest/v1/rpc/amo_cron_setup', { method: 'POST', body: JSON.stringify({ p_url: 'https://' + req.headers.host + '/api/amo?a=pins-cron&k=' + cronToken() }) });
+      if (r.ok) { const p = (await getDoc('config', 'amo_pins')) || {}; await putDoc('config', 'amo_pins', Object.assign({}, p, { cron: true })); }
       return res.status(r.ok ? 200 : 400).json(r.ok ? { ok: true } : { error: 'Supabase не принял расписание: ' + JSON.stringify(r.body).slice(0, 200) });
     }
     if (a === 'pins-stop') {
