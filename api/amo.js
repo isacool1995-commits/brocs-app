@@ -400,6 +400,57 @@ async function pinsChain(req, res) {
   return res.json({ ok: true, batch: r });
 }
 
+// Сверка страницы сделок amoCRM с «Брокс»: только читает обе стороны.
+// По каждой сделке — есть ли она, совпадают ли название, бюджет, воронка, этап, ответственный, контакты, поля;
+// сколько примечаний, звонков и задач в amoCRM и сколько из них есть в «Брокс». chats=1 — ещё и переписка из ленты.
+async function auditPage(page, lim, chats) {
+  const leads = list(await amo('leads?with=contacts,loss_reason&limit=' + lim + '&page=' + page + '&order[id]=asc'), 'leads');
+  if (!leads.length) return { got: 0, done: true, deals: [] };
+  const st = (await getDoc('config', 'amo_struct')) || {}, um = ((await getDoc('config', 'amo_users')) || {}).map || {};
+  const ids = leads.map(l => l.id);
+  const dr = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=in.(' + ids.map(i => 'a' + i).join(',') + ')');
+  const have = {}; (Array.isArray(dr.body) ? dr.body : []).forEach(x => { have[x.id] = x.data; });
+  const notes = await all('leads/notes?' + ids.map(id => 'filter[entity_id][]=' + id).join('&'), 'notes', 60);
+  const tasks = await all('tasks?filter[entity_type]=leads&' + ids.map(id => 'filter[entity_id][]=' + id).join('&'), 'tasks', 20);
+  // Что из звонков и задач amoCRM есть в «Брокс» — по id записей
+  const exist = async (col, rows) => { const got = new Set();
+    for (let i = 0; i < rows.length; i += 150) { const r = await sb('/rest/v1/docs?col=eq.' + col + '&select=id&id=in.(' + rows.slice(i, i + 150).join(',') + ')'); (Array.isArray(r.body) ? r.body : []).forEach(x => got.add(x.id)); }
+    return got; };
+  const callIds = notes.filter(n => n.note_type === 'call_in' || n.note_type === 'call_out').map(n => 'acall_' + n.id);
+  const gotCalls = await exist('chat', callIds), gotTasks = await exist('tasks', tasks.map(t => 'at' + t.id));
+  const by = {}; const B = id => (by[id] = by[id] || { notes: 0, calls: 0, callsHave: 0, tasks: 0, tasksHave: 0 });
+  notes.forEach(n => { const b = B('a' + n.entity_id), p = n.params || {};
+    if (n.note_type === 'call_in' || n.note_type === 'call_out') { b.calls++; if (gotCalls.has('acall_' + n.id)) b.callsHave++; return; }
+    const text = (n.note_type === 'service_message' || n.note_type === 'extended_service_message') ? [p.service, p.text].filter(Boolean).join('') : n.note_type === 'attachment' || n.note_type === 'geolocation' || /^sms_/.test(n.note_type) ? 'x' : (p.text || '');
+    if (text) b.notes++; });
+  tasks.forEach(t => { const b = B('a' + t.entity_id); b.tasks++; if (gotTasks.has('at' + t.id)) b.tasksHave++; });
+  const out = [];
+  for (const l of leads) {
+    const id = 'a' + l.id, d = have[id], b = B(id), diff = [];
+    if (!d) { out.push({ id, name: l.name, missing: true, created: iso(l.created_at), amoNotes: b.notes, amoCalls: b.calls, amoTasks: b.tasks }); continue; }
+    const changed = d.updatedAt && l.updated_at * 1000 > new Date(d.updatedAt).getTime() + 1000;
+    if ((l.name || 'Сделка #' + l.id) !== d.title) diff.push('название');
+    if ((Number(l.price) || 0) !== (Number(d.budget) || 0)) diff.push('бюджет');
+    if ((st.pipeMap || {})[l.pipeline_id] && st.pipeMap[l.pipeline_id] !== d.pipeline) diff.push('воронка');
+    const stage = (st.stageMap || {})[l.status_id] || (l.status_id === 142 ? WON : l.status_id === 143 ? LOST : 's' + l.status_id);
+    if (stage !== d.stage) diff.push('этап');
+    const ow = um[String(l.responsible_user_id)] || '';
+    if (ow && ow !== d.owner) diff.push('ответственный');
+    const cs = (l._embedded.contacts || []).map(c => 'ac' + c.id), mine = [d.contact].concat(d.contacts || []).filter(Boolean);
+    if (cs.some(c => !mine.includes(c))) diff.push('контакты');
+    const { f } = cfValues(l, st.fieldMap || {}), df = d.f || {};
+    const fd = Object.keys(f).filter(k => JSON.stringify(f[k]) !== JSON.stringify(df[k]) && !(k === st.lostField));
+    if (fd.length) diff.push('поля:' + fd.length);
+    const hn = (d.notes || []).filter(n => !n.pin).length;
+    const row = { id, diff, changed: !!changed, notes: [b.notes, hn], calls: [b.calls, b.callsHave], tasks: [b.tasks, b.tasksHave] };
+    if (chats) { try { const items = await timelineAll(l.id); const ch = items.filter(x => x && (x.type === 89 || x.type === 90));
+      const r = await sb('/rest/v1/docs?col=eq.chat&select=id&data->>deal=eq.' + id + '&id=like.c_amo_*&limit=2000');
+      row.chats = [ch.length, Array.isArray(r.body) ? r.body.length : -1]; row.pins = [items.filter(x => x && x.pinned).length, (d.pinned || []).length]; } catch (e) { row.chats = ['err', e.message.slice(0, 60)]; } }
+    out.push(row);
+  }
+  return { got: leads.length, done: leads.length < lim, deals: out };
+}
+
 module.exports = async (req, res) => {
   // Звено цепочки переноса закреплённого: проверяем подпись вместо входа сотрудника.
   if (req.query && req.query.a === 'pins-chain') {
@@ -729,6 +780,10 @@ module.exports = async (req, res) => {
       if (!pipe) return res.status(400).json({ error: 'Не указана воронка.' });
       const par = Math.min(8, Math.max(1, Number(req.query.par) || 8));
       return res.json(Object.assign({ ok: true }, await pipePage(pipe, page, lim, par)));
+    }
+    if (a === 'audit') {
+      const page = Math.max(1, Number(req.query.page) || 1), lim = Math.min(250, Math.max(1, Number(req.query.limit) || 100));
+      return res.json(Object.assign({ ok: true, page }, await auditPage(page, lim, req.query.chats === '1')));
     }
     if (a === 'count') {
       // Подсчёт одного вида записей: укладывается в лимит времени функции, итог дописывается в разведку.
