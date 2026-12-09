@@ -2896,7 +2896,10 @@ const A={
     o.taskOpen=null; o.tkNext=null; toast(nextOn?'Задача выполнена, следующая поставлена':'Задача выполнена'); renderDealLive(true) },
   'tk-del':el=>{ const id=el.dataset.id; if(!can('tasks','del',S.tasks[id])){ toast('Нет прав на удаление задачи'); return }
     confirmBox('Удалить задачу?','Удалить',async()=>{ if(await del('tasks',id)){ S.overlay.taskOpen=null; toast('Задача удалена'); renderDealLive() } }) },
-  'open-task':el=>{ const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id:S.overlay.id}:null; openOverlay({kind:'task',id:el.dataset.id,back}) },
+  // Задача сделки открывает саму сделку (задача видна в её ленте); внутри сделки — окно задачи
+  'open-task':async el=>{ const t=S.tasks[el.dataset.id];
+    if(t&&t.deal&&!(S.overlay&&S.overlay.kind==='deal')){ if(!S.deals[t.deal]&&sb) await loadDealFull(t.deal); if(S.deals[t.deal]){ openOverlay({kind:'deal',id:t.deal}); return } }
+    const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id:S.overlay.id}:null; openOverlay({kind:'task',id:el.dataset.id,back}) },
   'toggle-task':async(el,e)=>{ e.stopPropagation(); const id=el.dataset.id; if(!can('tasks','edit',S.tasks[id])){ toast('Нет прав на изменение этой задачи'); return } const t=Object.assign({},S.tasks[id]); t.done=!t.done; if(t.done) t.doneAt=now(); else delete t.doneAt; if(await put('tasks',id,t)){ toast(t.done?'Задача выполнена':'Задача снова в работе'); renderDealLive() } },
   'task-type':el=>{ $('#t-type').value=el.dataset.v; document.querySelectorAll('[data-a="task-type"]').forEach(b=>b.classList.toggle('primary',b===el)) },
   'task-save':()=>saveTask(),
