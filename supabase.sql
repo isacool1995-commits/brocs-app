@@ -601,3 +601,62 @@ begin
   return 'ok';
 end $$;
 revoke all on function public.amo_cron_setup(text) from public, anon, authenticated;
+
+-- Быстрый вход сотрудников: сделки и задачи сразу отбираются по ответственному (индекс), а не перебором всех 43 тыс. записей.
+-- docs_visible_owners: чьи записи коллекции видит текущий сотрудник; null — все (администратор или право «все»).
+create index if not exists docs_deals_owner on public.docs ((data->>'owner'), id) where col = 'deals';
+create index if not exists docs_tasks_owner on public.docs ((data->>'owner'), id) where col = 'tasks';
+create or replace function public.docs_visible_owners(p_col text) returns text[]
+language plpgsql stable security definer set search_path = public as $$
+declare r jsonb; lvl text; mydept text; o text[];
+begin
+  if p_col not in ('deals', 'tasks') then return null; end if;
+  r := public.my_role();
+  if r is null then return '{}'; end if;
+  if coalesce((r->>'manage')::boolean, false) then return null; end if;
+  lvl := coalesce(r->'perms'->p_col->>'view', 'none');
+  if lvl = 'all' then return null; end if;
+  if lvl = 'own' then return array[auth.uid()::text]; end if;
+  if lvl = 'dept' then
+    mydept := public.me()->>'dept';
+    if coalesce(mydept, '') <> '' then select array_agg(d.id) into o from docs d where d.col = 'members' and d.data->>'dept' = mydept; end if;
+    return coalesce(o, '{}') || auth.uid()::text;
+  end if;
+  return '{}';
+end $$;
+revoke all on function public.docs_visible_owners(text) from public, anon;
+
+create or replace function public.docs_page(p_col text, p_after text default '', p_limit int default 1000, p_mode text default '', p_since text default '', p_before text default null)
+returns table(id text, data jsonb, last_id text)
+language plpgsql stable security definer set search_path = public as $$
+declare lim int := least(greatest(p_limit, 1), 2000); aft text := coalesce(p_after, ''); bef text := coalesce(p_before, chr(1114111)); ids text[]; datas jsonb[];
+  own text[] := public.docs_visible_owners(p_col);
+begin
+  if own is not null and cardinality(own) = 0 then return query select null::text, null::jsonb, null::text; return; end if;
+  if p_mode = 'open' and p_col = 'tasks' then
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = 'tasks' and coalesce(d.data->>'done', 'false') <> 'true' and d.id > aft and d.id < bef
+        and (own is null or d.data->>'owner' = any(own)) order by d.id limit lim) x;
+  elsif p_mode = 'recent' and p_col = 'chat' then
+    execute format('select array_agg(q.id order by q.id) from (select z.id from (select d.id from public.docs d where d.col = %L and (d.data->>%L) >= %L offset 0) z where z.id > %L and z.id < %L order by z.id limit %s) q', 'chat', 'at', coalesce(p_since, ''), aft, bef, lim) into ids;
+    if ids is not null then
+      select array_agg(d.data order by d.id) into datas from public.docs d where d.col = 'chat' and d.id = any(ids);
+    end if;
+  elsif p_mode = 'active' and p_col = 'deals' then
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = 'deals' and d.id > aft and d.id < bef
+        and (own is null or d.data->>'owner' = any(own))
+        and (coalesce(d.data->>'stage', '') not in ('won','lost','cold') or coalesce(d.data->>'closedAt', d.data->>'updatedAt', '') >= coalesce(p_since, ''))
+      order by d.id limit lim) x;
+  else
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = p_col and d.id > aft and d.id < bef and (own is null or d.data->>'owner' = any(own)) order by d.id limit lim) x;
+  end if;
+  if ids is not null then
+    return query select u.i, public.docs_lite(p_col, case when p_mode = 'active' then 'lite' else p_mode end, u.dd), null::text
+      from unnest(ids, datas) as u(i, dd) where public.docs_can_view(p_col, u.dd);
+  end if;
+  return query select null::text, null::jsonb, (case when ids is null then null else ids[array_length(ids, 1)] end);
+end $$;
+analyze public.docs;
+select 'ok' as result;
