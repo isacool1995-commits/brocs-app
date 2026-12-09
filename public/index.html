@@ -202,6 +202,13 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .wz-box{width:min(960px,100%);height:min(760px,100%);background:var(--surface);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)}
 .wz-box header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line)}
 .wz-box iframe{flex:1;border:0;width:100%}
+/* Окно всех чатов Wazzup: отдельный слой поверх рабочей области, чтобы перерисовка экрана не перезагружала чаты */
+.wz-layer{position:fixed;z-index:15;background:var(--surface);display:flex;flex-direction:column;border-left:1px solid var(--line)}
+.wz-layer[hidden]{display:none}
+.wz-layer header{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--line)}
+.wz-layer header b{flex:1}
+.wz-layer iframe{flex:1;border:0;width:100%}
+.wz-layer .wz-msg{margin:auto;max-width:460px;text-align:center;color:var(--muted);padding:24px}
 .amo-prog{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2)}
 .cf-more>summary{cursor:pointer;color:var(--muted);font-weight:700;padding:6px 0}
 .cf-more[open]>summary{margin-bottom:6px}
@@ -878,13 +885,16 @@ const ICONS={
   team:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   setup:'<path d="M3 5h18l-7 8v6l-4-2v-4Z"/>',
   mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
+  wazzup:'<path d="M4 19.5 5.3 16A8 8 0 1 1 8 18.7Z"/><path d="M9 10h6M9 13.5h4"/>',
   settings:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>'
 };
-const VIEWS=[['home','Рабочий стол'],['deals','Сделки'],['dialer','Обзвон'],['tasks','Задачи'],['contacts','Клиенты'],['reports','Аналитика'],['mail','Почта'],['setup','Воронки'],['settings','Настройки']];
+const VIEWS=[['home','Рабочий стол'],['deals','Сделки'],['dialer','Обзвон'],['tasks','Задачи'],['contacts','Клиенты'],['reports','Аналитика'],['mail','Почта'],['wazzup','Wazzup'],['setup','Воронки'],['settings','Настройки']];
 const ADMIN_VIEWS=['setup','settings'];
 function roleMenu(r){ const m=Array.isArray(r.menu)?r.menu.slice():['home','deals','tasks','contacts'].concat(r.reports?['reports']:[]);
   // «Обзвон» появился позже: у кого есть «Сделки», тому виден, пока руководитель не снимет галочку
-  if(!r.dialerSet&&m.includes('deals')&&!m.includes('dialer')) m.push('dialer'); return m }
+  if(!r.dialerSet&&m.includes('deals')&&!m.includes('dialer')) m.push('dialer');
+  // «Wazzup» тоже: виден всем, у кого есть «Сделки», пока руководитель не снимет галочку
+  if(!r.wzSet&&m.includes('deals')&&!m.includes('wazzup')) m.push('wazzup'); return m }
 function allowedViews(){ if(isBoss()) return VIEWS.map(v=>v[0]); const m=roleMenu(myRole()); return VIEWS.map(v=>v[0]).filter(k=>!ADMIN_VIEWS.includes(k)&&(k==='home'||m.includes(k))) }
 const DEFAULT_STAGES=[
   {id:'s_new',name:'Новая заявка',color:'#5B7CE6'},
@@ -1265,8 +1275,8 @@ function render(force){ dataChanged(); setTimeout(()=>drawAi(),0); if(S.view!=='
   if(S.mode==='live'&&S.searching) html+='<div class="notice">Ищем по всей базе…</div>';
   if(S.mode==='live'&&S.loading&&S.loading.length) html+='<div class="notice">Загружаем '+S.loading.map(c=>({deals:'сделки',contacts:'контакты',tasks:'задачи',chat:'переписку'})[c]).join(', ')+'… CRM уже работает, данные появятся через несколько секунд.</div>';
   if(S.mode==='slow') html+='<div class="notice warn">База пока не отвечает. Данные появятся, как только восстановится связь.</div>';
-  html+=({home:vHome,deals:vDeals,dialer:vDialer,tasks:vTasks,contacts:vContacts,reports:vReports,team:vTeam,setup:vSetup,settings:vSettings,mail:vMail}[S.view])();
-  main.innerHTML=html; applyPerms(main);
+  html+=({home:vHome,deals:vDeals,dialer:vDialer,tasks:vTasks,contacts:vContacts,reports:vReports,team:vTeam,setup:vSetup,settings:vSettings,mail:vMail,wazzup:()=>''}[S.view])();
+  main.innerHTML=html; applyPerms(main); wzShow();
   if(keep&&S.keepKey===keepKey){ const bw=main.querySelector('.boardwrap'); if(bw) bw.scrollLeft=keep.x; main.querySelectorAll('.col-b').forEach((c,i)=>{ if(keep.cols[i]) c.scrollTop=keep.cols[i] }) }
   S.keepKey=keepKey;
   if(S.overlay&&S.overlay.kind==='deal'&&!S.overlay.isNew){ renderDealLive(); updateWa() }
@@ -1835,6 +1845,23 @@ async function loadBoxes(force){ if(!sb||(S.boxes&&!force)||S.boxesLoading) retu
 async function syncMail(manual){ if(!sb||S.mailSyncing) return; S.mailSyncing=true; S.mailSyncedAt=Date.now(); if(manual) render();
   try{ const j=await apiMail('sync'); S.mailSyncedAt=Date.now(); if(j.errors&&j.errors.length) toast(j.errors[0]); else if(manual) toast(j.added?'Новых писем: '+j.added:'Новых писем нет'); if(j.added) await loadAll() }
   catch(e){ if(manual) toast(e.message) } S.mailSyncing=false; render() }
+// ---------- Wazzup: все чаты в окне Wazzup ----------
+// Окно живёт в своём слое (#wzLayer) и только скрывается при уходе из раздела: так переписка не перезагружается.
+function wzLayer(){ let L=document.getElementById('wzLayer'); if(!L){ L=document.createElement('section'); L.id='wzLayer'; L.className='wz-layer'; L.hidden=true; L.setAttribute('aria-label','Wazzup'); document.body.appendChild(L) } return L }
+function wzPlace(){ const L=document.getElementById('wzLayer'), m=$('#main'); if(!L||L.hidden||!m) return;
+  const top=document.querySelector('.top'), rail=document.querySelector('.rail'), r=m.getBoundingClientRect();
+  const railBottom=rail&&getComputedStyle(rail).position==='fixed'?Math.max(0,innerHeight-rail.getBoundingClientRect().top):0;
+  Object.assign(L.style,{top:(top?Math.max(0,top.getBoundingClientRect().bottom):0)+'px',left:Math.max(0,r.left)+'px',right:'0px',bottom:railBottom+'px'}) }
+window.addEventListener('resize',wzPlace);
+async function wzLoad(){ const L=wzLayer(); S.wz={loading:true};
+  L.innerHTML='<header><b>Wazzup</b></header><div class="wz-msg">Открываем чаты Wazzup…</div>';
+  try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a=iframe-all',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:'{}'}); const j=await r.json().catch(()=>({}));
+    if(!r.ok) throw new Error(j.error||'Сервер не ответил');
+    S.wz={url:j.url};
+    L.innerHTML='<header><b>Wazzup</b><button type="button" class="btn sm ghost" data-a="wz-reload">Обновить</button></header><iframe src="'+esc(j.url)+'" allow="microphone *; clipboard-write *" referrerpolicy="no-referrer" title="Чаты Wazzup"></iframe>' }
+  catch(e){ S.wz={err:e.message}; L.innerHTML='<header><b>Wazzup</b><button type="button" class="btn sm ghost" data-a="wz-reload">Повторить</button></header><div class="wz-msg">'+esc(e.message)+'</div>' } }
+function wzShow(){ const on=S.view==='wazzup'&&!!sb; const L=on?wzLayer():document.getElementById('wzLayer'); if(!L) return;
+  L.hidden=!on; if(!on) return; wzPlace(); if(!S.wz) wzLoad() }
 function vMail(){
   if(!sb) return '<div class="vh"><h1>Почта</h1></div><div class="panel">'+emptyBox('Почта работает только на сайте','Откройте CRM по адресу сайта и войдите.')+'</div>';
   loadBoxes(); if(S.boxes&&S.boxes.length&&(!S.mailSyncedAt||Date.now()-S.mailSyncedAt>60000)) setTimeout(()=>syncMail(false),0);
@@ -3028,6 +3055,7 @@ const A={
   'wid-add':()=>{ closeOverlay(); S.setTab='messaging'; go('settings') },
   'pins-goto':()=>{ const p=document.querySelector('.pins'); if(p){ p.open=true; p.scrollIntoView({block:'start'}) } },
   'wa-close':()=>{ const o=S.overlay; if(o){ o.waOnly=false; renderDealLive(true) } },
+  'wz-reload':()=>{ S.wz=null; wzShow() },
   'wz-history':async (el,e,quiet)=>{ const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
     try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a=iframe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({deal:o.id})}); const j=await r.json().catch(()=>({}));
       if(!r.ok) throw new Error(j.error||'Сервер не ответил');
@@ -3118,7 +3146,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='gen-set'){ const k=el.dataset.k; let v=el.value; if(k==='hour12') v=v==='true'; if(k==='account') v=v.trim().slice(0,60);
     saveConfig('general',{[k]:v}).then(ok=>{ if(ok){ toast('Сохранено'); el.blur(); render(true) } }) }
   else if(a==='menu-set'){ const rid=el.dataset.r, v=el.dataset.v, on=el.checked;
-    saveRole(rid,r=>{ const m=roleMenu(r).filter(x=>x!==v); if(on) m.push(v); r.menu=m; if(v==='dialer') r.dialerSet=true; r.reports=m.includes('reports'); r.mail=m.includes('mail') }).then(()=>toast('Меню обновлено')) }
+    saveRole(rid,r=>{ const m=roleMenu(r).filter(x=>x!==v); if(on) m.push(v); r.menu=m; if(v==='dialer') r.dialerSet=true; if(v==='wazzup') r.wzSet=true; r.reports=m.includes('reports'); r.mail=m.includes('mail') }).then(()=>toast('Меню обновлено')) }
   else if(a==='sec-ip'){ const s=secCfg(), on=el.checked; const patch={ipEnabled:on};
     if(on&&!s.ips.length&&S.myIp&&/[.:]/.test(S.myIp)) patch.ips=[S.myIp];
     saveConfig('security',patch).then(ok=>{ if(ok) toast(on?(patch.ips?'Белый список включён, ваш IP добавлен':'Белый список включён'):'Белый список выключен') }) }
