@@ -186,6 +186,7 @@ module.exports = async (req, res) => {
       const open = () => wz('POST', 'iframe', { user: { id: wid, name }, scope: 'global' });
       let r = await open();
       if (!r.ok) { await wz('POST', 'users', [{ id: wid, name }]); r = await open(); }
+      if (r.status === 403) return res.status(400).json({ error: 'Wazzup не разрешил открыть окно чатов по этому API-ключу (FORBIDDEN). Скорее всего, аккаунт Wazzup ещё подключён к amoCRM, а окно чатов Wazzup даёт только одной CRM. Нужно отключить интеграцию с amoCRM в кабинете Wazzup или спросить поддержку Wazzup, как включить окно чатов для интеграции по API.' });
       if (!r.ok || !r.body || !r.body.url) return res.status(400).json({ error: 'Wazzup не открыл чаты: ' + wzError(r) });
       return res.json({ ok: true, url: r.body.url });
     }
