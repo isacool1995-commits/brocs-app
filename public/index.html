@@ -361,6 +361,17 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 
 /* Воронка */
 .tk-vh{flex-wrap:wrap;gap:8px}
+/* Столбики задач шире, чем столбцы сделок; карточка как в amoCRM */
+@media (min-width:641px){.tk-board .col{flex:1 0 330px;width:auto;max-width:440px}}
+.card.tcard{gap:4px}
+.tcard .tk-top{display:flex;align-items:flex-start;gap:8px}
+.card.tcard .tk-top .tdeal{flex:1;min-width:0;color:var(--accent);font-weight:700;font-size:14px;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
+.tcard .tk-top .tk-nodeal{flex:1;color:var(--muted);font-size:12.5px}
+.tcard .tk-meta{display:flex;flex-wrap:wrap;gap:2px 6px;font-size:12px;color:var(--muted)}
+.tcard .tk-meta time.bad{color:var(--bad);font-weight:600}
+.tcard .tk-meta b{font-weight:600}
+.tcard .tk-do{font-size:13.5px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.tcard .tk-do .tk-ty{margin-right:5px;vertical-align:1px}
 .dial{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) minmax(0,300px);gap:14px;align-items:start}
 .dial-q .body,.dial-found{max-height:calc(100vh - 230px);overflow-y:auto}
 .dq-row{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line);min-width:0}
@@ -1582,11 +1593,12 @@ function taskCol(t){ if(!t.due) return 'nodue'; const d=new Date(t.due); if(d<ne
 function taskObj(t){ const d=S.deals[t.deal], c=S.contacts[t.contact], co=S.companies[t.company];
   return d?{id:t.deal,a:'open-deal',name:d.title||'Сделка'}:c?{id:t.contact,a:'open-contact',name:c.name||'Контакт'}:co?{id:t.company,a:'open-company',name:co.name||'Компания'}:null }
 function tcard(t){ const k=taskCol(t), ob=taskObj(t), col=TT_COLOR[t.type]||'var(--muted)';
+  const due=t.due?(k==='today'||k==='overdue'&&dayKey(t.due)===dayKey(new Date())?'Сегодня, '+fmtTime(t.due):fmtDate(t.due,true)):'Без срока';
   return '<article class="card tcard'+(t.done?' done':'')+'" draggable="'+(!t.done&&can('tasks','edit',t))+'" data-id="'+esc(t.id)+'" data-a="open-task" title="'+esc(t.text||'')+'">'+
-    '<div class="ct"><span class="tk-ty" style="--tc:'+col+'">'+esc(t.type||'Дело')+'</span><time class="num'+(k==='overdue'?' bad':'')+'">'+esc(t.due?(k==='today'||k==='overdue'&&dayKey(t.due)===dayKey(new Date())?fmtTime(t.due):fmtDate(t.due,true)):'Без срока')+'</time></div>'+
-    '<div class="t">'+esc(t.text||'Без названия')+'</div>'+
-    (ob?'<button type="button" class="tdeal" data-a="'+ob.a+'" data-id="'+esc(ob.id)+'">'+esc(ob.name)+'</button>':'')+
-    '<div class="bt"><span class="m">'+esc(memberName(t.owner))+'</span><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button></div></article>' }
+    '<div class="tk-top">'+(ob?'<button type="button" class="tdeal" data-a="'+ob.a+'" data-id="'+esc(ob.id)+'">'+esc(ob.name)+'</button>':'<span class="tk-nodeal">Без сделки</span>')+
+      '<button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button></div>'+
+    '<div class="tk-meta"><time class="num'+(k==='overdue'?' bad':'')+'">'+esc(due)+'</time>'+(t.by&&t.by!==t.owner?'<span>от '+esc(memberName(t.by))+'</span>':'')+'<span>для <b>'+esc(memberName(t.owner))+'</b></span></div>'+
+    '<div class="tk-do"><span class="tk-ty" style="--tc:'+col+'">'+esc(t.type||'Дело')+'</span>'+esc(t.text||'')+'</div></article>' }
 // чип задачи в календаре
 function tchip(t){ const col=TT_COLOR[t.type]||'var(--muted)', late=!t.done&&t.due&&new Date(t.due)<new Date();
   return '<button type="button" class="tchip'+(t.done?' done':'')+(late?' late':'')+'" style="--tc:'+col+'" data-a="open-task" data-id="'+esc(t.id)+'" title="'+esc((t.type||'')+': '+(t.text||'')+(taskObj(t)?' · '+taskObj(t).name:'')+' · '+memberName(t.owner))+'"><span class="num">'+esc(t.due?fmtTime(t.due):'')+'</span> '+esc(t.text||t.type||'Задача')+'</button>' }
@@ -1604,7 +1616,7 @@ function vTasks(){
   if(mode==='board'){
     const cols=[['overdue','Просроченные','var(--bad)'],['today','На сегодня','#2F9E44'],['tomorrow','На завтра','#2E7DD7'],['week','На этой неделе','#7048E8'],['later','Позже','#868E96'],['nodue','Без срока','#ADB5BD']];
     const by={}; open.forEach(t=>{ const k=taskCol(t); (by[k]=by[k]||[]).push(t) });
-    h+='<div class="boardwrap"><div class="board">'+cols.map(([k,l,c])=>{ const g=(by[k]||[]).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
+    h+='<div class="boardwrap"><div class="board tk-board">'+cols.map(([k,l,c])=>{ const g=(by[k]||[]).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
       return '<section class="col" style="--c:'+c+'"'+(k==='today'||k==='tomorrow'?' data-drop="t:'+k+'"':'')+'><div class="col-h"><b>'+l+'</b><span class="num">'+g.length+' '+plural(g.length,'задача','задачи','задач')+'</span></div><div class="col-b">'+g.slice(0,60).map(tcard).join('')+(g.length>60?'<p class="more-note">и ещё '+(g.length-60)+' — откройте список</p>':'')+'</div></section>' }).join('')+'</div></div>';
     return h }
   if(mode==='list'){
