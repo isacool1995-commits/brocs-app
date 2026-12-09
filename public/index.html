@@ -1017,8 +1017,11 @@ async function refreshNames(){ if(!users) return; const ids=Object.values(S.memb
   ids.forEach(i=>{ const p=ps[i]||{}; if(names[i]!==(p.name||'')){names[i]=p.name||'';ch=true} if(avatars[i]!==p.avatarUrl){avatars[i]=p.avatarUrl;ch=true} });
   if(ch) render() }
 const team=()=>list('members').filter(m=>!m.pending&&!m.blocked);
+// Сотрудники в выпадающем списке — по отделам (группами), внутри отдела по имени
 function memberOptions(sel,allowNone){ const ms=team().sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru'));
-  return (allowNone?'<option value="">Не назначен</option>':'')+ms.map(m=>'<option value="'+esc(m.id)+'"'+(m.id===sel?' selected':'')+'>'+esc(memberName(m.id))+(m.id===S.me?' (вы)':'')+'</option>').join('') }
+  const opt=m=>'<option value="'+esc(m.id)+'"'+(m.id===sel?' selected':'')+'>'+esc(memberName(m.id))+(m.id===S.me?' (вы)':'')+'</option>';
+  const ds=departments(), known=new Set(ds.map(d=>d.id)), groups=ds.map(d=>[d.name,ms.filter(m=>m.dept===d.id)]).concat([['Без отдела',ms.filter(m=>!known.has(m.dept))]]).filter(g=>g[1].length);
+  return (allowNone?'<option value="">Не назначен</option>':'')+(groups.length>1?groups.map(([n,g])=>'<optgroup label="'+esc(n)+'">'+g.map(opt).join('')+'</optgroup>').join(''):ms.map(opt).join('')) }
 
 // ---------- хранилище (Supabase) ----------
 let sb=null, live=null;
