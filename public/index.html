@@ -364,13 +364,14 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 /* Столбики задач шире, чем столбцы сделок; карточка как в amoCRM */
 @media (min-width:641px){.tk-board .col{flex:1 0 330px;width:auto;max-width:440px}}
 .card.tcard{gap:4px}
-.tcard .tk-top{display:flex;align-items:flex-start;gap:8px}
-.card.tcard .tk-top .tdeal{flex:1;min-width:0;color:var(--accent);font-weight:700;font-size:14px;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
+.tcard .tk-top{display:flex;align-items:center;gap:8px;min-width:0}
+.card.tcard .tk-top .tdeal{flex:1;min-width:0;color:var(--accent);font-weight:700;font-size:14px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tcard .tk-top .tk-nodeal{flex:1;color:var(--muted);font-size:12.5px}
-.tcard .tk-meta{display:flex;flex-wrap:wrap;gap:2px 6px;font-size:12px;color:var(--muted)}
+.tcard .tk-meta{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tcard .tk-meta>*+*{margin-left:6px}
 .tcard .tk-meta time.bad{color:var(--bad);font-weight:600}
 .tcard .tk-meta b{font-weight:600}
-.tcard .tk-do{font-size:13.5px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.tcard .tk-do{font-size:13.5px;line-height:1.35;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tcard .tk-do .tk-ty{margin-right:5px;vertical-align:1px}
 .dial{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr) minmax(0,300px);gap:14px;align-items:start}
 .dial-q .body,.dial-found{max-height:calc(100vh - 230px);overflow-y:auto}
@@ -1595,7 +1596,7 @@ function taskObj(t){ const d=S.deals[t.deal], c=S.contacts[t.contact], co=S.comp
 function tcard(t){ const k=taskCol(t), ob=taskObj(t), col=TT_COLOR[t.type]||'var(--muted)';
   const due=t.due?(k==='today'||k==='overdue'&&dayKey(t.due)===dayKey(new Date())?'Сегодня, '+fmtTime(t.due):fmtDate(t.due,true)):'Без срока';
   return '<article class="card tcard'+(t.done?' done':'')+'" draggable="'+(!t.done&&can('tasks','edit',t))+'" data-id="'+esc(t.id)+'" data-a="open-task" title="'+esc(t.text||'')+'">'+
-    '<div class="tk-top">'+(ob?'<button type="button" class="tdeal" data-a="'+ob.a+'" data-id="'+esc(ob.id)+'">'+esc(ob.name)+'</button>':'<span class="tk-nodeal">Без сделки</span>')+
+    '<div class="tk-top">'+(ob?'<button type="button" class="tdeal" data-a="'+ob.a+'" data-id="'+esc(ob.id)+'" title="'+esc(ob.name)+'">'+esc(ob.name)+'</button>':'<span class="tk-nodeal">Без сделки</span>')+
       '<button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button></div>'+
     '<div class="tk-meta"><time class="num'+(k==='overdue'?' bad':'')+'">'+esc(due)+'</time>'+(t.by&&t.by!==t.owner?'<span>от '+esc(memberName(t.by))+'</span>':'')+'<span>для <b>'+esc(memberName(t.owner))+'</b></span></div>'+
     '<div class="tk-do"><span class="tk-ty" style="--tc:'+col+'">'+esc(t.type||'Дело')+'</span>'+esc(t.text||'')+'</div></article>' }
