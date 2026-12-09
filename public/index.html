@@ -1237,7 +1237,12 @@ function go(v){ if(S.overlay&&S.overlay.kind==='deal'){ S.overlay=null; $('#over
 function render(force){ dataChanged(); setTimeout(()=>drawAi(),0); if(S.view!=='deals'&&S.bulk) S.bulk=null; setTimeout(bulkBar,0);
   const main=$('#main'); const a=document.activeElement;
   if(!force&&a&&main.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){ pendingRender=true; return }
+  // Доску тянут мышью — перерисуем, когда отпустят
+  const bw0=main.querySelector('.boardwrap');
+  if(bw0&&bw0.classList.contains('grabbing')){ pendingRender=true; return }
   pendingRender=false;
+  // Прокрутка доски и столбцов: после перерисовки возвращаем её на место
+  const keepKey=S.view+'|'+S.pipe+'|'+S.taskMode, keep=bw0?{x:bw0.scrollLeft,cols:[...main.querySelectorAll('.col-b')].map(c=>c.scrollTop)}:null;
   const overdue=vis('tasks').filter(t=>t.owner===S.me&&bucket(t)==='overdue').length;
   const av=allowedViews(); if(S.mode==='live'&&!av.includes(S.view)) S.view=av[0]||'home';
   const g=gen(); const bs=document.querySelector('.brand small'); if(bs) bs.textContent=g.account||'CRM команды'; document.title=(g.account?g.account+' · ':'')+'Брокс CRM';
@@ -1258,6 +1263,8 @@ function render(force){ dataChanged(); setTimeout(()=>drawAi(),0); if(S.view!=='
   if(S.mode==='slow') html+='<div class="notice warn">База пока не отвечает. Данные появятся, как только восстановится связь.</div>';
   html+=({home:vHome,deals:vDeals,dialer:vDialer,tasks:vTasks,contacts:vContacts,reports:vReports,team:vTeam,setup:vSetup,settings:vSettings,mail:vMail}[S.view])();
   main.innerHTML=html; applyPerms(main);
+  if(keep&&S.keepKey===keepKey){ const bw=main.querySelector('.boardwrap'); if(bw) bw.scrollLeft=keep.x; main.querySelectorAll('.col-b').forEach((c,i)=>{ if(keep.cols[i]) c.scrollTop=keep.cols[i] }) }
+  S.keepKey=keepKey;
   if(S.overlay&&S.overlay.kind==='deal'&&!S.overlay.isNew){ renderDealLive(); updateWa() }
   renderBell(); renderSip(); if(S.ntfOpen) drawNtf();
   renderDfBtn(); if(S.dfOpen&&S.view!=='deals') dfToggle(false)
@@ -2422,7 +2429,7 @@ document.addEventListener('mousedown',e=>{ const bw=e.target.closest&&e.target.c
   if(e.target.closest('.card,button,a,input,select,textarea,summary,label')) return;
   const x0=e.clientX, s0=bw.scrollLeft; bw.classList.add('grabbing'); e.preventDefault();
   const mv=ev=>{ bw.scrollLeft=s0-(ev.clientX-x0) };
-  const up=()=>{ bw.classList.remove('grabbing'); document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up) };
+  const up=()=>{ bw.classList.remove('grabbing'); document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); if(pendingRender) render() };
   document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up) });
 // Раскрытая задача в ленте: результат, выполнить, следующая задача, удалить
 function taskEditHtml(t){ const o=S.overlay, f=o.tkNext||{on:false,type:'Связаться',when:''};
