@@ -457,6 +457,9 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .col-add{margin:0 10px 8px;height:30px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-weight:600;font-size:12.5px;text-align:left;padding:0 6px;cursor:pointer}
 .col-add:hover{background:var(--surface);color:var(--accent)}
 .col-b{overflow-y:auto;overflow-x:hidden;min-width:0;padding:0 10px 10px;display:flex;flex-direction:column;gap:8px}
+/* Столбцы досок растут вниз, прокручивается вся страница */
+.board .col{height:auto;min-height:calc(100vh - 196px)}
+.board .col-b{overflow:visible}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:3px;cursor:grab;box-shadow:var(--shadow);min-width:0;overflow:hidden;flex-shrink:0}
 .card:hover{border-color:var(--muted)}
 .card.drag{opacity:.45}
@@ -1255,6 +1258,7 @@ function render(force){ dataChanged(); setTimeout(()=>drawAi(),0); if(S.view!=='
     $('#nav').innerHTML=''; if(S.overlay) closeOverlay();
     main.innerHTML='<div class="panel" style="max-width:560px;width:100%;margin:40px auto">'+emptyBox('Нет доступа к Брокс','Ваш аккаунт не добавлен в команду или доступ закрыт. Обратитесь к руководителю.')+'<div style="display:flex;justify-content:center;padding:0 16px 18px"><button class="btn" data-a="logout">Выйти</button></div></div>';
     return }
+  if(S.keepKey!==keepKey) S.colLim={};
   let html='';
   if(S.mode==='local') html+='<div class="notice warn">Пробный режим: сервер не подключён к базе, изменения не сохраняются. Проверьте ключи Supabase в настройках Vercel.</div>';
   if(S.mode==='live'&&S.syncing) html+='<div class="notice">Обновляем данные…</div>';
@@ -1562,7 +1566,7 @@ function vDeals(){
     const byStage={}; open.forEach(d=>{ (byStage[d.stage]=byStage[d.stage]||[]).push(d) });
     h+='<div class="boardwrap"><div class="board">'+stagesOf(pid).map(st=>{ const ds=dsSort(byStage[st.id]||[]);
       const sum=ds.reduce((s,d)=>s+(+d.budget||0),0);
-      return '<section class="col" style="--c:'+st.color+'" data-drop="'+esc(st.id)+'"><div class="col-h"><b title="'+esc(st.name)+'">'+esc(st.name)+'</b><span class="num">'+ds.length+' '+plural(ds.length,'сделка','сделки','сделок')+': '+rub(sum)+'</span></div><button class="col-add" data-a="new-deal" data-stage="'+esc(st.id)+'">+ Быстрое добавление</button><div class="col-b">'+ds.slice(0,50).map(card).join('')+(ds.length>50?'<p class="more-note">и ещё '+(ds.length-50)+' — найдите через поиск или список</p>':'')+'</div></section>' }).join('')+'</div></div>';
+      return '<section class="col" style="--c:'+st.color+'" data-drop="'+esc(st.id)+'"><div class="col-h"><b title="'+esc(st.name)+'">'+esc(st.name)+'</b><span class="num">'+ds.length+' '+plural(ds.length,'сделка','сделки','сделок')+': '+rub(sum)+'</span></div><button class="col-add" data-a="new-deal" data-stage="'+esc(st.id)+'">+ Быстрое добавление</button><div class="col-b">'+ds.slice(0,colLim()).map(card).join('')+colMore(ds.length-colLim())+'</div></section>' }).join('')+'</div></div>';
     h+='<div class="dropbar"><div class="drop ok" data-drop="'+WON+'">Успешно реализовано</div><div class="drop bad" data-drop="'+LOST+'">Закрыто: отказ</div><div class="drop cold" data-drop="'+COLD+'">❄ Холодная</div><div class="drop" data-drop="__delete">🗑 Удалить</div></div>';
   } else {
     h+=dealsList(deals,pid);
@@ -1600,6 +1604,13 @@ function taskCol(t){ if(!t.due) return 'nodue'; const d=new Date(t.due); if(d<ne
   const nm=mondayOf(new Date()); nm.setDate(nm.getDate()+7); return d<nm?'week':'later' }
 function taskObj(t){ const d=S.deals[t.deal], c=S.contacts[t.contact], co=S.companies[t.company];
   return d?{id:t.deal,a:'open-deal',name:d.title||'Сделка'}:c?{id:t.contact,a:'open-contact',name:c.name||'Контакт'}:co?{id:t.company,a:'open-company',name:co.name||'Компания'}:null }
+// Сколько карточек показывать в каждом столбце доски; при прокрутке вниз добавляем ещё
+const COL_STEP=40;
+function colLim(){ return (S.colLim||{})[S.view]||COL_STEP }
+const colMore=n=>n>0?'<p class="more-note">Ещё '+n+' — прокрутите ниже</p>':'';
+window.addEventListener('scroll',()=>{ if(S.view!=='deals'&&S.view!=='tasks') return; if(!document.querySelector('.board .more-note')||S.colMoreT) return;
+  if(window.innerHeight+window.scrollY<document.documentElement.scrollHeight-500) return;
+  S.colMoreT=setTimeout(()=>{ S.colMoreT=null; S.colLim=S.colLim||{}; S.colLim[S.view]=colLim()+COL_STEP; render() },60) },{passive:true});
 function tcard(t){ const k=taskCol(t), ob=taskObj(t), col=TT_COLOR[t.type]||'var(--muted)';
   const due=t.due?(k==='today'||k==='overdue'&&dayKey(t.due)===dayKey(new Date())?'Сегодня, '+fmtTime(t.due):fmtDate(t.due,true)):'Без срока';
   return '<article class="card tcard'+(t.done?' done':'')+'" draggable="'+(!t.done&&can('tasks','edit',t))+'" data-id="'+esc(t.id)+'" data-a="open-task" title="'+esc(t.text||'')+'">'+
@@ -1625,7 +1636,7 @@ function vTasks(){
     const cols=[['overdue','Просроченные','var(--bad)'],['today','На сегодня','#2F9E44'],['tomorrow','На завтра','#2E7DD7'],['week','На этой неделе','#7048E8'],['later','Позже','#868E96'],['nodue','Без срока','#ADB5BD']];
     const by={}; open.forEach(t=>{ const k=taskCol(t); (by[k]=by[k]||[]).push(t) });
     h+='<div class="boardwrap"><div class="board tk-board">'+cols.map(([k,l,c])=>{ const g=(by[k]||[]).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
-      return '<section class="col" style="--c:'+c+'"'+(k==='today'||k==='tomorrow'?' data-drop="t:'+k+'"':'')+'><div class="col-h"><b>'+l+'</b><span class="num">'+g.length+' '+plural(g.length,'задача','задачи','задач')+'</span></div><div class="col-b">'+g.slice(0,60).map(tcard).join('')+(g.length>60?'<p class="more-note">и ещё '+(g.length-60)+' — откройте список</p>':'')+'</div></section>' }).join('')+'</div></div>';
+      return '<section class="col" style="--c:'+c+'"'+(k==='today'||k==='tomorrow'?' data-drop="t:'+k+'"':'')+'><div class="col-h"><b>'+l+'</b><span class="num">'+g.length+' '+plural(g.length,'задача','задачи','задач')+'</span></div><div class="col-b">'+g.slice(0,colLim()).map(tcard).join('')+colMore(g.length-colLim())+'</div></section>' }).join('')+'</div></div>';
     return h }
   if(mode==='list'){
     const rows=(S.taskDone?ts:open).slice().sort((a,b)=>S.taskDone?(b.doneAt||b.due||'').localeCompare(a.doneAt||a.due||''):(a.due||'9').localeCompare(b.due||'9'));
