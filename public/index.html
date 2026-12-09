@@ -2221,7 +2221,9 @@ function aiMic(){ const A=S.ai; if(A.rec){ A.rec.stop(); return } const SR=speec
   r.onerror=e=>{ toast(e.error==='not-allowed'||e.error==='service-not-allowed'?'Разрешите доступ к микрофону в настройках браузера':e.error==='no-speech'?'Не слышно речи. Попробуйте ещё раз':'Не удалось распознать речь: '+e.error) };
   r.onend=()=>{ A.rec=null; drawAi(true) };
   try{ r.start(); A.rec=r; drawAi() }catch(e){ toast('Микрофон недоступен') } }
-async function aiAsk(){ const A=S.ai, q=($('#aiQ')||{}).value.trim(); if(A.rec) A.rec.stop(); if(!q||A.busy) return; const history=A.log.slice(-10);
+async function aiAsk(){ const A=S.ai, q=($('#aiQ')||{}).value.trim();
+  // Отправили во время записи: обрываем распознавание, чтобы его последний кусок не вернулся в очищенное поле
+  if(A.rec){ const r=A.rec; A.rec=null; r.onresult=r.onend=r.onerror=null; try{ r.abort() }catch(e){} } if(!q||A.busy) return; const history=A.log.slice(-10);
   A.log.push({role:'user',text:q}); A.busy=true; $('#aiQ').value=''; drawAi();
   try{ const j=await apiAi('ask',{question:q,history}); A.log.push({role:'assistant',text:j.answer}) }catch(e){ A.log.push({role:'assistant',text:'⚠ '+e.message}) }
   A.busy=false; drawAi(true) }
