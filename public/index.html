@@ -147,6 +147,15 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .df-pair .inp{width:150px}
 .df-pair select.inp{width:auto;min-width:200px}
 .df-chips{display:flex;flex-wrap:wrap;gap:6px}
+.df-head{display:flex;align-items:center;gap:6px}
+.df-head>span{flex:1}
+.df-list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;max-height:320px;overflow-y:auto;background:var(--surface)}
+.df-st{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);cursor:pointer;font-weight:600;font-size:13.5px}
+.df-st:last-child{border-bottom:0}
+.df-st:hover{background:var(--line)}
+.df-st i{width:10px;height:10px;border-radius:50%;flex:0 0 auto}
+.df-st b{flex:1;min-width:0;font-weight:600}
+.df-st .num{color:var(--muted);font-weight:500}
 .df-chk{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:4px 10px;font-size:12.5px;font-weight:600;cursor:pointer;user-select:none}
 .df-chk:has(input:checked){border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
 .df-chk input{margin:0}
@@ -1636,9 +1645,10 @@ const DIAL_KEY=()=>'broks.dial.'+S.me;
 function dialState(){ if(S.dial) return S.dial; let sv={}; try{ sv=JSON.parse(localStorage.getItem(DIAL_KEY())||'{}') }catch(e){}
   return S.dial={q:Array.isArray(sv.q)?sv.q:[],i:+sv.i||0,f:Object.assign({pipe:'',stages:[],owner:'me',task:'all',tag:''},sv.f||{}),found:null,running:false,phase:'idle'} }
 function dialSave(){ const D=S.dial; try{ localStorage.setItem(DIAL_KEY(),JSON.stringify({q:D.q,i:D.i,f:D.f})) }catch(e){} }
+const dialOwnerOk=(d,F)=>F.owner==='all'||(F.owner==='me'?d.owner===S.me:F.owner==='none'?!d.owner:d.owner===F.owner);
 function dialFind(){ const D=dialState(), F=D.f, pid=F.pipe||dealPipe({pipeline:S.pipe})||MAIN, nowIso=now();
   return vis('deals').filter(d=>isOpen(d)&&dealPipe(d)===pid&&(!F.stages.length||F.stages.includes(d.stage))
-    &&(F.owner==='all'||(F.owner==='me'?d.owner===S.me:F.owner==='none'?!d.owner:d.owner===F.owner))
+    &&dialOwnerOk(d,F)
     &&(!F.tag||(d.tags||[]).some(t=>String(t).toLowerCase().includes(F.tag.toLowerCase())))
     &&(()=>{ const t=nextTask(d.id); if(F.task==='none') return !t; if(F.task==='overdue') return t&&t.due&&t.due<nowIso; if(F.task==='today') return t&&t.due&&t.due<dayStart(1).toISOString(); return true })()
     &&!!dealPhone(d)).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))) }
@@ -1682,7 +1692,10 @@ function vDialer(){ const D=dialState(), F=D.f, pid=F.pipe||dealPipe({pipeline:S
       '<label class="f">Ответственный<select class="inp" data-a="dial-f" data-k="owner"><option value="me"'+(F.owner==='me'?' selected':'')+'>Мои сделки</option><option value="all"'+(F.owner==='all'?' selected':'')+'>Все</option><option value="none"'+(F.owner==='none'?' selected':'')+'>Без ответственного</option>'+team().map(m=>'<option value="'+esc(m.id)+'"'+(F.owner===m.id?' selected':'')+'>'+esc(memberName(m.id))+'</option>').join('')+'</select></label>'+
       '<label class="f">Задачи<select class="inp" data-a="dial-f" data-k="task">'+[['all','Все'],['none','Без задач'],['overdue','С просроченными'],['today','На сегодня и просроченные']].map(([k,l])=>'<option value="'+k+'"'+(F.task===k?' selected':'')+'>'+l+'</option>').join('')+'</select></label>'+
       '<label class="f">Тег<input class="inp" data-a="dial-f" data-k="tag" value="'+esc(F.tag)+'" placeholder="Например, Каспи"></label>'+
-      '<div class="f" style="grid-column:1/-1"><span>Этапы <small style="color:var(--muted)">(не выбрано — все)</small></span><div class="df-chips">'+sts.filter(x=>x.id!==WON&&x.id!==LOST).map(x=>'<label class="chk-l"><input type="checkbox" data-a="dial-st" value="'+esc(x.id)+'"'+(F.stages.includes(x.id)?' checked':'')+'> '+esc(x.name)+'</label>').join('')+'</div></div>'+
+      (()=>{ // Этапы списком: сколько открытых сделок на этапе (с учётом ответственного)
+        const cnt={}; vis('deals').forEach(d=>{ if(isOpen(d)&&dealPipe(d)===pid&&dialOwnerOk(d,F)) cnt[d.stage]=(cnt[d.stage]||0)+1 });
+        return '<div class="f" style="grid-column:1/-1"><div class="df-head"><span>Этапы <small style="color:var(--muted)">(не выбрано — все)</small></span><button type="button" class="btn sm ghost" data-a="dial-st-all">Выбрать все</button><button type="button" class="btn sm ghost" data-a="dial-st-none">Снять</button></div><div class="df-list">'+
+          sts.filter(x=>x.id!==WON&&x.id!==LOST).map(x=>'<label class="df-st"><input type="checkbox" data-a="dial-st" value="'+esc(x.id)+'"'+(F.stages.includes(x.id)?' checked':'')+'><i style="background:'+esc(x.color||'var(--muted)')+'"></i><b>'+esc(x.name)+'</b><span class="num">'+(cnt[x.id]||0)+'</span></label>').join('')+'</div></div>' })()+
       '<div class="crow" style="grid-column:1/-1"><button type="button" class="btn primary" data-a="dial-find">Найти</button>'+(D.found?'<span class="num">Найдено: '+res.length+'</span>'+(res.length?'<button type="button" class="btn" data-a="dial-add">Добавить '+res.length+' в очередь</button>':''):'')+'<span class="m">Берутся открытые сделки с телефоном.</span></div></div>'+
       (D.found&&res.length?'<div class="body dial-found">'+res.slice(0,100).map(d=>{ const c=S.contacts[d.contact]; return '<div class="dq-row"><div class="grow"><button type="button" class="tdeal" data-a="open-deal" data-id="'+esc(d.id)+'">'+esc(d.title)+'</button><div class="m">'+esc([c&&c.name,fmtPhone(dealPhone(d)),stageOf(d.stage).name,memberName(d.owner)].filter(Boolean).join(' · '))+'</div></div></div>' }).join('')+(res.length>100?'<p class="more-note">и ещё '+(res.length-100)+'</p>':'')+'</div>':'')+'</section>' }
   h+='</div>';
@@ -2907,6 +2920,8 @@ const A={
   'lg-mode':el=>showLogin(el.dataset.v),
   'deals-mode':el=>{ S.dealsMode=el.dataset.v; render(true); syncHash() },
   'deals-status':el=>{ S.dealsStatus=el.dataset.v; render(true) },
+  'dial-st-all':()=>{ const D=dialState(), pid=D.f.pipe||dealPipe({pipeline:S.pipe})||MAIN; D.f.stages=stagesOf(pid).filter(x=>x.id!==WON&&x.id!==LOST).map(x=>x.id); D.found=null; dialSave(); render(true) },
+  'dial-st-none':()=>{ const D=dialState(); D.f.stages=[]; D.found=null; dialSave(); render(true) },
   'dial-find':()=>{ const D=dialState(); D.found=dialFind(); render(true) },
   'dial-add':()=>{ const D=dialState(); const have=new Set(D.q); (D.found||[]).forEach(d=>{ if(!have.has(d.id)) D.q.push(d.id) }); D.found=null; dialSave(); toast('Добавлено в очередь'); render(true) },
   'dial-clear':()=>confirmBox('Очистить очередь обзвона?','Очистить',()=>{ const D=dialState(); D.q=[]; D.i=0; D.running=false; D.phase='idle'; dialSave(); render(true) }),
