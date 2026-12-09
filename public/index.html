@@ -147,6 +147,10 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .df-pair .inp{width:150px}
 .df-pair select.inp{width:auto;min-width:200px}
 .df-chips{display:flex;flex-wrap:wrap;gap:6px}
+.df-dd{max-width:420px}
+.df-dd .ms-pop{position:static;margin-top:4px;box-shadow:none}
+.df-dd .ms-list{max-height:280px}
+.df-dd .ms-opt .dot{flex:none}
 .df-head{display:flex;align-items:center;gap:6px}
 .df-head>span{flex:1}
 .df-list{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;max-height:320px;overflow-y:auto;background:var(--surface)}
@@ -1486,15 +1490,20 @@ function dfDraw(){ const L=$('#dfLayer'); if(!S.dfOpen||S.view!=='deals'){ L.inn
   const chk=(name,v,l,on)=>'<label class="df-chk"><input type="checkbox" name="'+name+'" value="'+esc(v)+'"'+(on?' checked':'')+'>'+l+'</label>';
   const per=(id,cur)=>'<select class="inp" id="'+id+'">'+DF_PERIODS.map(([k,l])=>o(k,l,cur)).join('')+'</select>';
   const others=team().filter(m=>m.id!==S.me).sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru'));
+  // Раскрывающийся список с галочками: в свёрнутом виде — выбранное через запятую
+  const dd=(name,items,empty)=>{ const sel=items.filter(x=>x.on);
+    return '<details class="ms df-dd" data-empty="'+esc(empty)+'"><summary class="inp ms-sum"><span class="ms-text'+(sel.length?'':' ms-empty')+'">'+esc(sel.length?sel.map(x=>x.l).join(', '):empty)+'</span></summary><div class="ms-pop">'+
+      (items.length>8?'<input class="inp ms-search" type="search" placeholder="Поиск…" aria-label="Поиск">':'')+'<div class="ms-list">'+
+      items.map(x=>'<label class="ms-opt"><input type="checkbox" name="'+name+'" data-cf="df" data-l="'+esc(x.l)+'" value="'+esc(x.v)+'"'+(x.on?' checked':'')+'>'+(x.dot?'<i class="dot" style="background:'+esc(x.dot)+'"></i>':'')+'<span>'+esc(x.l)+'</span></label>').join('')+'</div></div></details>' };
   $('#dfLayer').innerHTML='<div class="df-scrim" data-a="df-close"></div><div class="df" role="dialog" aria-label="Фильтр сделок">'+
    '<nav class="df-pre" aria-label="Готовые фильтры">'+DF_PRESETS.map(([k,l])=>'<button type="button" data-a="df-preset" data-v="'+k+'" aria-current="'+(f.preset===k)+'">'+esc(l)+'</button>').join('')+'</nav>'+
    '<form class="df-form" id="dfForm">'+
     row('Создана','<div class="df-pair">'+per('df-created',f.created)+'<span class="df-pair" id="df-crange"'+(f.created==='custom'?'':' hidden')+'><input class="inp" type="date" id="df-cfrom" value="'+esc(f.cFrom)+'" aria-label="Создана с"> — <input class="inp" type="date" id="df-cto" value="'+esc(f.cTo)+'" aria-label="Создана по"></span></div>')+
     row('Изменена',per('df-updated',f.updated))+
-    row('Этапы','<div class="df-chips">'+sts.map(s=>chk('st',s.id,'<i class="dot" style="background:'+s.color+'"></i>'+esc(s.name),f.stages.includes(s.id))).join('')+chk('st',WON,'Успешно реализовано',f.stages.includes(WON))+chk('st',LOST,'Закрыто: отказ',f.stages.includes(LOST))+chk('st',COLD,'Холодная',f.stages.includes(COLD))+'</div>')+
-    row('Ответственные','<div class="df-chips">'+chk('ow',S.me,'Я',f.owners.includes(S.me))+others.map(m=>chk('ow',m.id,esc(memberName(m.id)),f.owners.includes(m.id))).join('')+chk('ow','none','Без ответственного',f.owners.includes('none'))+'</div>')+
+    row('Этапы',dd('st',sts.map(x=>({v:x.id,l:x.name,dot:x.color})).concat([{v:WON,l:'Успешно реализовано',dot:'var(--ok)'},{v:LOST,l:'Закрыто: отказ',dot:'var(--bad)'},{v:COLD,l:'Холодная',dot:'#4DABF7'}]).map(x=>Object.assign(x,{on:f.stages.includes(x.v)})),'Все этапы'))+
+    row('Ответственные',dd('ow',[{v:S.me,l:'Я'}].concat(others.map(m=>({v:m.id,l:memberName(m.id)})),[{v:'none',l:'Без ответственного'}]).map(x=>Object.assign(x,{on:f.owners.includes(x.v)})),'Все'))+
     row('Задачи','<select class="inp" id="df-tasks">'+DF_TASKS.map(([k,l])=>o(k,l,f.tasks)).join('')+'</select>')+
-    (tags.length?row('Теги','<div class="df-chips">'+tags.map(t=>chk('tg',t,esc(t),f.tags.includes(t))).join('')+'</div>'):'')+
+    (tags.length?row('Теги',dd('tg',tags.map(t=>({v:t,l:t,on:f.tags.includes(t)})),'Любые')):'')+
     row('Бюджет, '+curSym(),'<div class="df-pair"><input class="inp num" type="number" min="0" id="df-bmin" value="'+esc(f.bmin)+'" placeholder="от" aria-label="Бюджет от"> — <input class="inp num" type="number" min="0" id="df-bmax" value="'+esc(f.bmax)+'" placeholder="до" aria-label="Бюджет до"></div>')+
     fs.map(x=>row(esc(x.name),'<select class="inp" data-df-field="'+esc(x.id)+'">'+o('','Любое',(f.f||{})[x.id]||'')+o('__empty','Не заполнено',(f.f||{})[x.id]||'')+(x.options||[]).map(v=>o(v,v,(f.f||{})[x.id]||'')).join('')+'</select>')).join('')+
    '</form><footer class="df-foot"><span class="df-cnt num" id="dfCnt"></span><button type="button" class="btn" data-a="df-reset">Сбросить</button><button type="button" class="btn primary" data-a="df-apply">Применить</button></footer></div>';
@@ -3175,8 +3184,8 @@ document.addEventListener('input',e=>{ if(e.target.id==='waText') updateWa();
     box.querySelectorAll('.ms-opt').forEach(l=>{ l.hidden=!!q&&!l.textContent.toLowerCase().includes(q) }) } });
 // Раскрывающиеся списки с несколькими вариантами: подпись показывает выбранное, клик снаружи закрывает список.
 document.addEventListener('change',e=>{ const ms=e.target.closest&&e.target.closest('.ms'); if(!ms||!e.target.dataset.cf) return;
-  const vals=[...ms.querySelectorAll('input[data-cf]:checked')].map(x=>x.value), t=ms.querySelector('.ms-text');
-  t.textContent=vals.length?vals.join(', '):'Не выбрано'; t.classList.toggle('ms-empty',!vals.length) });
+  const vals=[...ms.querySelectorAll('input[data-cf]:checked')].map(x=>x.dataset.l||x.value), t=ms.querySelector('.ms-text');
+  t.textContent=vals.length?vals.join(', '):(ms.dataset.empty||'Не выбрано'); t.classList.toggle('ms-empty',!vals.length) });
 document.addEventListener('click',e=>{ const pi=e.target.closest&&e.target.closest('.ph-wrap input[data-ph]');
   if(pi&&S.phEdit&&S.phInp!==pi) S.phEdit=false;
   if(pi&&!S.phEdit&&normPhone(pi.value)){ S.phInp=pi; pi.blur(); phMenu(true); return } if(e.target.isConnected&&!e.target.closest('.ph-wrap')) document.querySelectorAll('.ph-menu').forEach(m=>{ m.hidden=true }); if(!e.target.closest('.ph-wrap')) S.phEdit=false });
