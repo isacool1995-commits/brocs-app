@@ -588,6 +588,13 @@ body.rail-min .drawer.page{left:0}
 .stg-pop button[aria-current="true"]{background:var(--accent-soft);font-weight:700}
 .stagelbl{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}
 .dform{display:flex;flex-direction:column;gap:12px}
+/* Поле карточки строкой: название слева, значение справа */
+.f.fr{display:grid;grid-template-columns:minmax(96px,38%) minmax(0,1fr);align-items:center;column-gap:10px;row-gap:4px}
+.fr>*{grid-column:2}
+.fr>.fl{grid-column:1;font-size:13px;font-weight:600;color:var(--muted);letter-spacing:0;overflow-wrap:anywhere}
+.fr:has(textarea){align-items:start}
+.fr:has(textarea)>.fl{padding-top:8px}
+.fr-pair{display:flex;flex-direction:column;gap:12px}
 .fk{font-size:11.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.06em}
 .dright{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--chat)}
 .feedwrap{flex:1;min-height:0;overflow-y:auto;padding:16px 20px}
@@ -1266,7 +1273,7 @@ function fieldInput(f,v){ const id='cf-'+esc(f.id);
   return '<input class="inp'+(f.type==='number'?' num':'')+'" id="'+id+'" type="'+type+'" value="'+esc(v==null?'':v)+'">' }
 function fieldsBlock(d){ const fs=dealFields(); if(!fs.length) return isBoss()?'<p class="set-hint" style="margin:0">Дополнительных полей пока нет. Нажмите ⚙ вверху карточки, чтобы добавить.</p>':'';
   const vals=d.f||{};
-  const one=f=>'<'+(f.type==='multiselect'||f.type==='checkbox'?'div':'label')+' class="f">'+esc(f.name)+(f.required?' <span style="color:var(--bad)">*</span>':'')+fieldInput(f,vals[f.id])+'</'+(f.type==='multiselect'||f.type==='checkbox'?'div':'label')+'>';
+  const one=f=>'<'+(f.type==='multiselect'||f.type==='checkbox'?'div':'label')+' class="f fr"><span class="fl">'+esc(f.name)+(f.required?' <span style="color:var(--bad)">*</span>':'')+'</span>'+fieldInput(f,vals[f.id])+'</'+(f.type==='multiselect'||f.type==='checkbox'?'div':'label')+'>';
   const main=fs.filter(f=>!f.hidden), more=fs.filter(f=>f.hidden), filled=more.filter(f=>vals[f.id]!=null&&vals[f.id]!=='').length;
   return '<div class="cf-block">'+main.map(one).join('')+(more.length?'<details class="cf-more"><summary>Ещё поля ('+more.length+(filled?', заполнено '+filled:'')+')</summary>'+more.map(one).join('')+'</details>':'')+'</div>' }
 function readFields(){ const out={}, miss=[];
@@ -2330,14 +2337,14 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
     '<div class="tags-row" id="dTags"></div>'+
     '<div id="stageBar"></div>'+
     '<form class="dform" id="dealForm">'+
-     '<label class="f">Ответственный<select class="inp" id="d-owner">'+memberOptions(d.owner,true)+'</select>'+(!d.owner&&d.amoOwner?'<span class="set-hint" style="margin:0">В amoCRM: '+esc(d.amoOwner)+'</span>':'')+'</label>'+
-     '<label class="f">Воронка<select class="inp" id="d-pipe" data-a="pipe-sel">'+pipelines().filter(p=>pipeOk(p.id)||p.id===o.pipe).map(p=>'<option value="'+esc(p.id)+'"'+(p.id===o.pipe?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label>'+
-     '<div class="grid2"><label class="f">Бюджет, '+curSym()+'<input class="inp num" id="d-budget" type="number" min="0" step="1" value="'+esc(d.budget)+'" placeholder="0"></label><label class="f">Этап<select class="inp" id="d-stage" data-a="stage-sel">'+stOpts+'</select></label></div>'+
-     '<label class="f">Клиент (бренд)<select class="inp" id="d-company" data-a="sel-new" data-t="d-newco">'+coOpts+'</select></label>'+
-     '<div id="d-newco" hidden><label class="f">Название бренда<input class="inp" id="d-nco-name"></label></div>'+
-     '<label class="f">Контактное лицо<select class="inp" id="d-contact" data-a="sel-new" data-t="d-newc">'+cOpts+'</select></label>'+
+     '<label class="f fr"><span class="fl">Ответственный</span><select class="inp" id="d-owner">'+memberOptions(d.owner,true)+'</select>'+(!d.owner&&d.amoOwner?'<span class="set-hint" style="margin:0">В amoCRM: '+esc(d.amoOwner)+'</span>':'')+'</label>'+
+     '<label class="f fr"><span class="fl">Воронка</span><select class="inp" id="d-pipe" data-a="pipe-sel">'+pipelines().filter(p=>pipeOk(p.id)||p.id===o.pipe).map(p=>'<option value="'+esc(p.id)+'"'+(p.id===o.pipe?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label>'+
+     '<div class="fr-pair"><label class="f fr"><span class="fl">Бюджет, '+curSym()+'</span><input class="inp num" id="d-budget" type="number" min="0" step="1" value="'+esc(d.budget)+'" placeholder="0"></label><label class="f fr"><span class="fl">Этап</span><select class="inp" id="d-stage" data-a="stage-sel">'+stOpts+'</select></label></div>'+
+     '<label class="f fr"><span class="fl">Клиент (бренд)</span><select class="inp" id="d-company" data-a="sel-new" data-t="d-newco">'+coOpts+'</select></label>'+
+     '<div id="d-newco" hidden><label class="f fr"><span class="fl">Название бренда</span><input class="inp" id="d-nco-name"></label></div>'+
+     '<label class="f fr"><span class="fl">Контактное лицо</span><select class="inp" id="d-contact" data-a="sel-new" data-t="d-newc">'+cOpts+'</select></label>'+
      '<div class="f" id="d-cfind" hidden><input class="inp" id="d-cq" placeholder="Имя или телефон контакта" autocomplete="off" aria-label="Поиск контакта"><div class="cfind-res" id="d-cres"></div></div>'+
-     '<div class="f ph-wrap" id="d-cph" data-cid="'+esc(d.contact||'')+'"><label for="d-cphone">Телефон контакта</label><div class="crow" style="flex-wrap:nowrap"><input class="inp num" id="d-cphone" type="tel" style="flex:1;min-width:0" value="'+esc((S.contacts[d.contact]||{}).phone||'')+'" placeholder="+7 7__ ___ __ __"'+(o.isNew?'':' data-ph="1" title="Нажмите, чтобы позвонить или написать"')+' autocomplete="off">'+(!o.isNew&&pbxOn()?'<button type="button" class="btn sm call-btn" data-a="pbx-call" title="Позвонить через onlinePBX" aria-label="Позвонить">📞</button>':'')+(!o.isNew&&waNumbers().length?'<button type="button" class="btn sm wa-btn" data-a="wa-open" title="Вся переписка WhatsApp с клиентом" aria-label="WhatsApp"><i class="wa-ic" style="background-color:#fff0" aria-hidden="true"></i>WhatsApp</button>':'')+'</div><div class="ph-menu" id="phMenu" role="menu" hidden></div></div>'+
+     '<div class="f fr ph-wrap" id="d-cph" data-cid="'+esc(d.contact||'')+'"><label class="fl" for="d-cphone">Телефон контакта</label><div class="crow" style="flex-wrap:nowrap"><input class="inp num" id="d-cphone" type="tel" style="flex:1;min-width:0" value="'+esc((S.contacts[d.contact]||{}).phone||'')+'" placeholder="+7 7__ ___ __ __"'+(o.isNew?'':' data-ph="1" title="Нажмите, чтобы позвонить или написать"')+' autocomplete="off">'+(!o.isNew&&pbxOn()?'<button type="button" class="btn sm call-btn" data-a="pbx-call" title="Позвонить через onlinePBX" aria-label="Позвонить">📞</button>':'')+(!o.isNew&&waNumbers().length?'<button type="button" class="btn sm wa-btn" data-a="wa-open" title="Вся переписка WhatsApp с клиентом" aria-label="WhatsApp"><i class="wa-ic" style="background-color:#fff0" aria-hidden="true"></i>WhatsApp</button>':'')+'</div><div class="ph-menu" id="phMenu" role="menu" hidden></div></div>'+
      '<div id="d-newc" class="grid2" hidden><label class="f">Имя<input class="inp" id="d-nc-name"></label><label class="f">Телефон<input class="inp" id="d-nc-phone" type="tel" placeholder="+7 7__ ___ __ __"></label></div>'+
      '<div class="f" id="d-xc">'+((d.contacts||[]).length?'<div class="xc-h">Другие контакты</div>':'')+(d.contacts||[]).map(id=>xcRow(id,S.contacts[id]||{name:'Загружаем…'})).join('')+'</div>'+
      '<button type="button" class="btn sm ghost" data-a="xc-add" style="align-self:flex-start">+ Добавить контакт</button>'+
