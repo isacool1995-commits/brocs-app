@@ -263,6 +263,9 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .ai-m.wait{color:var(--muted)}
 .ai-form{display:flex;gap:6px;padding:10px;border-top:1px solid var(--line)}
 .ai-form textarea{flex:1;resize:none;height:42px}
+.ai-mic{min-width:42px;padding:0;font-size:18px}
+.ai-mic.on{background:var(--bad,#d93025);border-color:var(--bad,#d93025);color:#fff;animation:aiPulse 1.2s infinite}
+@keyframes aiPulse{50%{opacity:.6}}
 @media (max-width:640px){.ai-fab span{display:none}.ai-fab{padding:0 14px}}
 .pins{background:var(--warn-soft);max-height:38vh;overflow:auto}
 .pin-split{flex:0 0 auto;height:9px;cursor:row-resize;background:var(--line);display:flex;align-items:center;justify-content:center;touch-action:none;user-select:none}
@@ -2205,9 +2208,20 @@ function drawAi(focus){ const L=$('#aiLayer'); if(!L) return; if(!S.me||!sb){ L.
   let h='<button type="button" class="ai-fab" data-a="ai-toggle" aria-expanded="'+A.open+'" title="ИИ-помощник">✨<span>Помощник</span></button>';
   if(A.open) h+='<section class="ai-box" role="dialog" aria-label="ИИ-помощник"><header><b>✨ ИИ-помощник</b><button type="button" data-a="ai-clear" title="Новый разговор">↺</button><button type="button" data-a="ai-toggle" aria-label="Закрыть">✕</button></header>'+
     '<div class="ai-log" id="aiLog">'+(A.log.length?'':'<div class="ai-m assistant">Здравствуйте! Отвечаю только по базе знаний компании. Задайте вопрос.</div>')+A.log.map(m=>'<div class="ai-m '+m.role+'">'+esc(m.text)+'</div>').join('')+(A.busy?'<div class="ai-m assistant wait">Думаю…</div>':'')+'</div>'+
-    '<form class="ai-form" data-a="ai-form"><textarea class="inp" id="aiQ" placeholder="Ваш вопрос…" '+(A.busy?'disabled':'')+'></textarea><button type="submit" class="btn primary" '+(A.busy?'disabled':'')+'>➤</button></form></section>';
+    '<form class="ai-form" data-a="ai-form"><textarea class="inp" id="aiQ" placeholder="'+(A.rec?'Говорите…':'Ваш вопрос…')+'" '+(A.busy?'disabled':'')+'></textarea>'+
+    (speechRec()?'<button type="button" class="btn ai-mic'+(A.rec?' on':'')+'" data-a="ai-mic" title="'+(A.rec?'Остановить запись':'Спросить голосом')+'" aria-pressed="'+!!A.rec+'" '+(A.busy?'disabled':'')+'>'+(A.rec?'■':'🎤')+'</button>':'')+'<button type="submit" class="btn primary" '+(A.busy?'disabled':'')+'>➤</button></form></section>';
   const keep=($('#aiQ')||{}).value||''; L.innerHTML=h; const q=$('#aiQ'); if(q){ q.value=keep; if(focus&&!A.busy) q.focus() } const lg=$('#aiLog'); if(lg) lg.scrollTop=lg.scrollHeight }
-async function aiAsk(){ const A=S.ai, q=($('#aiQ')||{}).value.trim(); if(!q||A.busy) return; const history=A.log.slice(-10);
+// Голосовой вопрос: распознаёт сам браузер (Chrome, Edge, Safari). Текст появляется в поле — его можно поправить и отправить.
+function speechRec(){ return window.SpeechRecognition||window.webkitSpeechRecognition }
+function aiMic(){ const A=S.ai; if(A.rec){ A.rec.stop(); return } const SR=speechRec(); if(!SR) return;
+  const r=new SR(), q=$('#aiQ'), base=q&&q.value.trim()?q.value.trim()+' ':''; let fin='';
+  r.lang='ru-RU'; r.continuous=true; r.interimResults=true;
+  r.onresult=e=>{ let tmp=''; for(let i=e.resultIndex;i<e.results.length;i++){ const t=e.results[i][0].transcript; if(e.results[i].isFinal) fin+=t; else tmp+=t }
+    const el=$('#aiQ'); if(el) el.value=base+fin+tmp };
+  r.onerror=e=>{ toast(e.error==='not-allowed'||e.error==='service-not-allowed'?'Разрешите доступ к микрофону в настройках браузера':e.error==='no-speech'?'Не слышно речи. Попробуйте ещё раз':'Не удалось распознать речь: '+e.error) };
+  r.onend=()=>{ A.rec=null; drawAi(true) };
+  try{ r.start(); A.rec=r; drawAi() }catch(e){ toast('Микрофон недоступен') } }
+async function aiAsk(){ const A=S.ai, q=($('#aiQ')||{}).value.trim(); if(A.rec) A.rec.stop(); if(!q||A.busy) return; const history=A.log.slice(-10);
   A.log.push({role:'user',text:q}); A.busy=true; $('#aiQ').value=''; drawAi();
   try{ const j=await apiAi('ask',{question:q,history}); A.log.push({role:'assistant',text:j.answer}) }catch(e){ A.log.push({role:'assistant',text:'⚠ '+e.message}) }
   A.busy=false; drawAi(true) }
@@ -2720,6 +2734,7 @@ const A={
   'tpl-open':()=>{ const t=document.querySelector('.ctabs [data-v="tpl"]'); if(t) t.click() },
   'ai-toggle':()=>{ S.ai=S.ai||{open:false,log:[]}; S.ai.open=!S.ai.open; drawAi(true) },
   'ai-clear':()=>{ S.ai.log=[]; drawAi() },
+  'ai-mic':()=>aiMic(),
   'kb-add-text':el=>{ const t=$('#kb-text').value.trim(); if(!t){ toast('Вставьте текст'); return } kbDo('add',{kind:'text',title:$('#kb-title').value.trim()||t.split('\n')[0].slice(0,80),text:t},el) },
   'kb-add-url':el=>{ const u=$('#kb-url').value.trim(); if(!u){ toast('Вставьте ссылку'); return } kbDo('add',{kind:'url',url:u},el) },
   'kb-add-file':async el=>{ const f=($('#kb-file').files||[])[0]; if(!f){ toast('Выберите файл'); return }
