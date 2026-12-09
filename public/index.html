@@ -2557,7 +2557,11 @@ async function saveMember(){ const o=S.overlay; const name=$('#m-name').value.tr
   if($('#m-mob')&&$('#m-mob').value.trim()&&!mob){ toast('Проверьте мобильный: нужен номер вида +7 701 123 45 67'); return }
   if(ext&&team().some(x=>x.id!==id&&x.ext===ext)){ toast('Внутренний номер '+ext+' уже у другого сотрудника'); return }
   if(id!==S.me){ m.access=access; const rr=roles().find(x=>x.id===access); m.role=rr&&rr.manage?'Руководитель':'Менеджер' }
-  if(await put('members',id,m)){ toast(o.isNew?'Сотрудник добавлен':'Сохранено'); closeOverlay() } }
+  // Введённый в карточке новый пароль ставим и по «Сохранить», а не только по «Сменить пароль»
+  const np=!o.isNew&&sb&&$('#m-newpass')?$('#m-newpass').value:'';
+  if(np){ if(np.length<6){ toast('Пароль должен быть не короче 6 символов'); $('#m-newpass').focus(); return }
+    try{ await api('password',{id,password:np}) }catch(e){ toast(e.message); return } delete m.noPass }
+  if(await put('members',id,m)){ toast(o.isNew?'Сотрудник добавлен':np?'Сохранено, пароль изменён. Передайте его сотруднику':'Сохранено'); closeOverlay() } }
 
 function confirmBox(text,yesLabel,onYes,note){ if(note==null) note='Это действие нельзя отменить.'; $('#confirmLayer').innerHTML='<div class="scrim top2" data-a="confirm-no"></div><div class="modal confirm" role="alertdialog" aria-modal="true"><div class="mb" style="padding-top:18px"><b style="font-size:16px">'+esc(text)+'</b>'+(note?'<span style="color:var(--muted)">'+esc(note)+'</span>':'')+'</div><footer><button class="btn" data-a="confirm-no">Отмена</button><button class="btn primary" style="background:var(--bad);border-color:var(--bad);color:#fff" data-a="confirm-yes">'+esc(yesLabel)+'</button></footer></div>';
   confirmBox.cb=onYes; $('#confirmLayer [data-a="confirm-yes"]').focus() }
