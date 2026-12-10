@@ -1,6 +1,7 @@
 // Перенос данных из amoCRM (REST API v4) в «Брокс». Только чтение amoCRM; запускает администратор.
 // scan — разведка: воронки, пользователи, поля и количество записей, ничего не переносит.
 const { caller, getDoc, putDoc, isAdmin, configured, sb, URL_, SRV } = require('./_sb');
+const { lastDealFor } = require('./_chat');
 const FOREVER = '876000h';
 
 const TOKEN = process.env.AMO_TOKEN || '';
@@ -594,7 +595,7 @@ async function amoPairFor(phone, createdAt) {
   const t0 = new Date(createdAt || 0).getTime() - 3 * 864e5, open = l => l.status_id !== 142 && l.status_id !== 143;
   const near = leads.filter(l => l.created_at * 1000 >= t0).sort((a, b) => (open(b) - open(a)) || (a.created_at - b.created_at));
   if (near.length) return near[0];
-  return leads.filter(open).sort((a, b) => b.updated_at - a.updated_at)[0] || null;
+  return leads.filter(open).sort((a, b) => b.updated_at - a.updated_at)[0] || leads.sort((a, b) => b.updated_at - a.updated_at)[0] || null; // иначе последняя сделка клиента
 }
 
 async function mergeDupsPage(after, lim, dry) {
@@ -612,14 +613,15 @@ async function mergeDupsPage(after, lim, dry) {
   let st = null, users = null;
   for (const d of deals) {
     const c = d.data.contact ? await getDoc('contacts', d.data.contact) : null, phone = c && (c.phoneNorm || normPhone(c.phone));
-    if (!phone) { out.nophone++; continue; }
-    const l = await amoPairFor(phone, d.data.createdAt);
-    if (!l) { out.noamo++; continue; }
-    const tid = 'a' + l.id;
+    const l = phone ? await amoPairFor(phone, d.data.createdAt) : null;
+    // Пары в amoCRM нет — последняя другая сделка того же клиента в «Брокс» (так переписка лежит и в amoCRM)
+    const own = !l && d.data.contact ? await lastDealFor(d.data.contact, d.id) : null;
+    if (!l && !own) { out[phone ? 'noamo' : 'nophone']++; continue; }
+    const tid = l ? 'a' + l.id : own.id;
     out.list.push(d.id + '>' + tid);
     if (dry) { out.merged++; continue; }
     let t = await getDoc('deals', tid);
-    if (!t) {
+    if (!t && l) {
       if (!st) { st = (await getDoc('config', 'amo_struct')) || await importStructure(); const df = ((await getDoc('config', 'dealfields')) || {}).list || []; st.lostField = (df.find(x => norm(x.name) === 'причина отказа') || {}).id || ''; }
       if (!users) { const um = ((await getDoc('config', 'amo_users')) || {}).map || {}, names = {}; list(await amo('users?limit=250'), 'users').forEach(x => { names[String(x.id)] = x.name; }); users = { map: um, names }; }
       await importLeads('filter[id][]=' + l.id, st, users); out.imported++;

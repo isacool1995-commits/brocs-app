@@ -39,6 +39,15 @@ async function openDealFor(contactId) {
   return rows[0] ? { id: rows[0].id, data: rows[0].data } : null;
 }
 
+// Последняя сделка клиента в любом этапе (в том числе закрытая): туда ложатся исходящие, как в amoCRM
+async function lastDealFor(contactId, except) {
+  const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&data->>contact=eq.' + encodeURIComponent(contactId));
+  if (!r.ok) throw new Error('Поиск сделки не удался: ' + r.status);
+  const rows = (Array.isArray(r.body) ? r.body : []).filter(x => x.data && x.id !== except);
+  rows.sort((a, b) => String(b.data.updatedAt || '').localeCompare(String(a.data.updatedAt || '')));
+  return rows[0] ? { id: rows[0].id, data: rows[0].data } : null;
+}
+
 // Ответственный за новые сделки из мессенджеров («Настройки → Мессенджеры»)
 async function newDealOwner() {
   const m = await getDoc('config', 'messaging');
@@ -60,4 +69,4 @@ async function ourNumbers() {
 }
 const isOur = (list, phone) => !list.length || list.includes(normPhone(phone));
 
-module.exports = { CHANNELS, ourNumbers, isOur, digits, normPhone, findContact, openDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc };
+module.exports = { CHANNELS, ourNumbers, isOur, digits, normPhone, findContact, openDealFor, lastDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc };

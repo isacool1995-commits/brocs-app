@@ -1,7 +1,7 @@
 // Телефония onlinePBX: звонок по клику из сделки, история звонков в ленте сделки, записи разговоров и вебхук.
 // Документация API: https://api.onlinepbx.ru (сервер запросов api2.onlinepbx.ru, тело x-www-form-urlencoded).
 const { URL_, ANON, sb, caller, getDoc, putDoc, body, configured, isAdmin } = require('./_sb');
-const { normPhone, findContact, openDealFor, firstStage, newId } = require('./_chat');
+const { normPhone, findContact, openDealFor, lastDealFor, firstStage, newId } = require('./_chat');
 const { notifyDeal } = require('./_push');
 
 const API = 'https://api2.onlinepbx.ru/';
@@ -76,6 +76,7 @@ async function saveCall(c, exts, opt) {
   } else {
     contact = await findContact('phone', phone, '');
     deal = contact ? await openDealFor(contact.id) : null;
+    if (!deal && contact && dir === 'out') deal = await lastDealFor(contact.id); // исходящий клиенту без открытой сделки — в его последнюю
   }
   if (!contact && dir === 'out') return 'nocontact'; // исходящие на незнакомые номера не заводим в CRM
   if (!contact) {
