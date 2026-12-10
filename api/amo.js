@@ -492,7 +492,7 @@ async function importFresh(got, st, um, names) {
 // Догрузка изменений amoCRM в уже перенесённые сделки. Правило: где правка свежее, та и остаётся.
 // Поля сделки берём из amoCRM, только если там её меняли позже, чем в «Брокс». Примечания, звонки и задачи,
 // которых нет в «Брокс», добавляем; то, что сотрудники добавили в «Брокс», не трогаем.
-async function resyncPage(from, page, lim) {
+async function resyncPage(from, page, lim, force) {
   const leads = list(await amo('leads?with=contacts,loss_reason&limit=' + lim + '&page=' + page + '&order[id]=asc&filter[updated_at][from]=' + from), 'leads');
   if (!leads.length) return { got: 0, done: true };
   const st = (await getDoc('config', 'amo_struct')) || await importStructure(), um = ((await getDoc('config', 'amo_users')) || {}).map || {};
@@ -501,7 +501,7 @@ async function resyncPage(from, page, lim) {
   const dr = await sb('/rest/v1/docs?col=eq.deals&select=id,data,updated_at&id=in.(' + leads.map(l => 'a' + l.id).join(',') + ')');
   const cur = {}; (Array.isArray(dr.body) ? dr.body : []).forEach(x => { cur[x.id] = x; });
   const fresh = leads.filter(l => !cur['a' + l.id]), old = leads.filter(l => cur['a' + l.id]);
-  const out = { got: leads.length, done: leads.length < lim, fields: 0, notes: 0, calls: 0, tasks: 0, contacts: 0 };
+  const out = { got: leads.length, done: leads.length < lim, fields: 0, sorted: 0, notes: 0, calls: 0, tasks: 0, contacts: 0 };
   if (fresh.length) Object.assign(out, { newDeals: await importFresh(fresh, st, um, names) });
   if (!old.length) return out;
   const ids = old.map(l => l.id), rows = [];
@@ -568,6 +568,14 @@ async function resyncPage(from, page, lim) {
         company: co ? 'aco' + co.id : d.company, tags: (l._embedded.tags || []).map(t => t.name), f: Object.assign({}, d.f, f),
         updatedAt: iso(l.updated_at), closedAt: l.closed_at ? iso(l.closed_at) : d.closedAt });
       out.fields++; changed = true;
+    } else if (force) {
+      // Сотрудники разложили сделки в amoCRM: воронку, этап и ответственного берём оттуда
+      const stage = st.stageMap[l.status_id] || (l.status_id === 142 ? WON : l.status_id === 143 ? LOST : 's' + l.status_id);
+      const pipeline = st.pipeMap[l.pipeline_id] || d.pipeline, owner = own(l.responsible_user_id) || d.owner;
+      if (d.stage !== stage || d.pipeline !== pipeline || d.owner !== owner) {
+        Object.assign(d, { pipeline, stage, owner, amoOwner: uname(l.responsible_user_id), closedAt: l.closed_at ? iso(l.closed_at) : d.closedAt });
+        out.sorted++; changed = true;
+      }
     }
     if (changed) rows.push({ col: 'deals', id, data: d });
   }
@@ -819,7 +827,7 @@ module.exports = async (req, res) => {
     if (a === 'resync') {
       // Изменения в amoCRM после переноса: сделки, изменённые с from (по умолчанию — конец переноса), страница по 50.
       const from = Number(req.query.from) || 1796564953, page = Math.max(1, Number(req.query.page) || 1);
-      return res.json(Object.assign({ ok: true, page }, await resyncPage(from, page, 50)));
+      return res.json(Object.assign({ ok: true, page }, await resyncPage(from, page, 50, req.query.force === '1')));
     }
     if (a === 'tasks-sync') {
       const um = ((await getDoc('config', 'amo_users')) || {}).map || {};
