@@ -701,3 +701,46 @@ begin
   return query select null::text, null::jsonb, (case when ids is null then null when nxt is not null then nxt else ids[array_length(ids, 1)] end);
 end $$;
 select 'ok' as result;
+
+-- Исправление: одна нижняя граница (дата|id) — с двумя база читала индекс с начала, через все 800 тыс. сообщений.
+
+-- Переписка за 30 дней при входе: страницы по индексу дат (дата, id) — каждая читает только свои строки.
+-- Раньше каждая страница отбирала все сообщения периода (60+ тыс.) и сортировала их по id — и падала по таймауту.
+-- Курсор для 'recent' — «дата|id» (клиент передаёт last_id обратно как есть).
+create or replace function public.docs_page(p_col text, p_after text default '', p_limit int default 1000, p_mode text default '', p_since text default '', p_before text default null)
+returns table(id text, data jsonb, last_id text)
+language plpgsql stable security definer set search_path = public as $$
+declare lim int := least(greatest(p_limit, 1), 2000); aft text := coalesce(p_after, ''); bef text := coalesce(p_before, chr(1114111)); ids text[]; datas jsonb[]; ks text[];
+  own text[] := public.docs_visible_owners(p_col); cat text := coalesce(p_since, ''); cid text := ''; nxt text;
+begin
+  if own is not null and cardinality(own) = 0 then return query select null::text, null::jsonb, null::text; return; end if;
+  if p_mode = 'open' and p_col = 'tasks' then
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = 'tasks' and coalesce(d.data->>'done', 'false') <> 'true' and d.id > aft and d.id < bef
+        and (own is null or d.data->>'owner' = any(own)) order by d.id limit lim) x;
+  elsif p_mode = 'recent' and p_col = 'chat' then
+    if position('|' in aft) > 0 then cat := split_part(aft, '|', 1); cid := substr(aft, length(cat) + 2); end if;
+    execute format('select array_agg(q.id order by q.k, q.id), array_agg(q.k order by q.k, q.id) from (select d.id, (d.data->>%L) k from public.docs d where d.col = %L and ((d.data->>%L), d.id) > (%L, %L) order by (d.data->>%L), d.id limit %s) q',
+      'at', 'chat', 'at', cat, cid, 'at', lim) into ids, ks;
+    if ids is not null then
+      nxt := ks[array_length(ks, 1)] || '|' || ids[array_length(ids, 1)];
+      select array_agg(d.id order by array_position(ids, d.id)), array_agg(d.data order by array_position(ids, d.id)) into ids, datas
+        from public.docs d where d.col = 'chat' and d.id = any(ids);
+    end if;
+  elsif p_mode = 'active' and p_col = 'deals' then
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = 'deals' and d.id > aft and d.id < bef
+        and (own is null or d.data->>'owner' = any(own))
+        and (coalesce(d.data->>'stage', '') not in ('won','lost','cold') or coalesce(d.data->>'closedAt', d.data->>'updatedAt', '') >= coalesce(p_since, ''))
+      order by d.id limit lim) x;
+  else
+    select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+      where d.col = p_col and d.id > aft and d.id < bef and (own is null or d.data->>'owner' = any(own)) order by d.id limit lim) x;
+  end if;
+  if ids is not null then
+    return query select u.i, public.docs_lite(p_col, case when p_mode = 'active' then 'lite' else p_mode end, u.dd), null::text
+      from unnest(ids, datas) as u(i, dd) where public.docs_can_view(p_col, u.dd);
+  end if;
+  return query select null::text, null::jsonb, (case when ids is null then null when nxt is not null then nxt else ids[array_length(ids, 1)] end);
+end $$;
+select 'ok' as result;
