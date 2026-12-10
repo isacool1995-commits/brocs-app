@@ -598,7 +598,8 @@ async function amoPairFor(phone, createdAt) {
 }
 
 async function mergeDupsPage(after, lim, dry) {
-  const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=not.like.a*&id=gt.' + encodeURIComponent(after) + '&data->>stage=not.in.(won,lost,cold)&order=id&limit=' + lim);
+  const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=not.like.a*' + (after ? '&id=gt.' + encodeURIComponent(after) : '') + '&data->>stage=not.in.(won,lost,cold)&order=id&limit=' + lim);
+  if (!r.ok) throw new Error('База: ' + (r.body && r.body.message || r.status));
   const deals = Array.isArray(r.body) ? r.body : [];
   const out = { got: deals.length, last: deals.length ? deals[deals.length - 1].id : after, done: deals.length < lim, merged: 0, imported: 0, nophone: 0, noamo: 0, list: [] };
   if (!deals.length) return out;
