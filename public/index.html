@@ -1134,7 +1134,8 @@ async function loadHeavy(){ const seq=(S.heavySeq=(S.heavySeq||0)+1);
     for(const c of done){ if(seq!==S.heavySeq) return;
       let ok=false; try{ ok=await applyChanges(c,cache.at) }catch(e){ console.warn('sync '+c,e) }
       if(ok) S.cacheDone.push(c) }
-    try{ await applyGone(cache.at) }catch(e){ console.warn('gone',e) }
+    // Удалённое за 30 дней, а не с момента кэша: кэш могла перезаписать давно открытая вкладка со старыми данными
+    try{ await applyGone(new Date(Date.now()-30*864e5).toISOString()) }catch(e){ console.warn('gone',e) }
     S.syncing=false; dataChanged(); render(); if(at) saveCache() }
   // Остальные грузим целиком, по одной; каждую сразу сохраняем, чтобы обновление страницы не начинало всё заново
   const rest=HEAVY.filter(c=>!S.cacheDone.includes(c));
