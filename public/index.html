@@ -2456,14 +2456,16 @@ async function addDealTag(raw){ let t=String(raw||'').replace(/^#+/,'').replace(
   await setDealTags(cur.concat([t])); const i=$('#tagInp'); if(i) i.focus() }
 // Метка этапа открывает список этапов, как в amoCRM. Сверху выбор воронки «Brocs ▾»: другая воронка
 // только показывает свои этапы, а переводит сделку выбор этапа.
+// Закрывающие этапы в выборе этапа: светлые и яркие, чтобы тёмный текст читался
+const CLOSE_COLORS={won:'#8ee89a',lost:'#ff9a9c',cold:'#8fd8ff'};
 function stagePop(cur){ const o=S.overlay||{}, pid=o.pipe||S.pipe, vp=S.stgView&&pipelines().some(p=>p.id===S.stgView)?S.stgView:pid;
   const item=(p,s,name,color)=>'<button type="button" class="stg-it" style="--sc:'+esc(color)+'" data-a="stage-go" data-p="'+esc(p)+'" data-v="'+esc(s)+'" aria-current="'+(p===pid&&s===cur)+'">'+esc(name)+'</button>';
   const ps=pipelines().filter(p=>pipeOk(p.id)||p.id===pid);
   return '<details class="stg-pipe"><summary>'+esc(pipeOf(vp).name)+' <span aria-hidden="true">▾</span></summary><div class="stg-pipes">'+ps.map(p=>'<button type="button" data-a="stg-view" data-p="'+esc(p.id)+'" aria-current="'+(p.id===vp)+'">'+esc(p.name)+'</button>').join('')+'</div></details>'+
     stagesOf(vp).map(s=>item(vp,s.id,s.name,s.color)).join('')+
-    '<h4>Закрыть</h4>'+item(vp,WON,'Успешно реализовано','var(--ok)')+item(vp,LOST,'Закрыто: отказ','var(--bad)')+item(vp,COLD,'Холодная','#4F86C6') }
+    '<h4>Закрыть</h4>'+item(vp,WON,'Успешно реализовано',CLOSE_COLORS[WON])+item(vp,LOST,'Закрыто: отказ',CLOSE_COLORS[LOST])+item(vp,COLD,'Холодная',CLOSE_COLORS[COLD]) }
 function stageMenu(cur,pname,lbl){ S.stgView=null;
-  return '<details class="stg-dd"><summary class="pill stg-sum" style="--sc:'+esc(cur===WON?'var(--ok)':cur===LOST?'var(--bad)':lbl.color)+'" title="Выбрать воронку и этап"><span style="opacity:.65;font-weight:600">'+esc(pname)+' ·</span> '+esc(lbl.name)+' <span aria-hidden="true">▾</span></summary>'+
+  return '<details class="stg-dd"><summary class="pill stg-sum" style="--sc:'+esc(CLOSE_COLORS[cur]||lbl.color)+'" title="Выбрать воронку и этап"><span style="opacity:.65;font-weight:600">'+esc(pname)+' ·</span> '+esc(lbl.name)+' <span aria-hidden="true">▾</span></summary>'+
     '<div class="stg-pop" role="menu" id="stgPop">'+stagePop(cur)+'</div></details>' }
 function renderStageBar(cur){ const box=$('#stageBar'); if(!box) return;
   const lbl=stageOf(cur), pname=pipeOf((S.overlay&&S.overlay.pipe)||S.pipe).name;
