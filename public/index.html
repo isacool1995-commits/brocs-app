@@ -613,10 +613,11 @@ body.rail-min .drawer.page{left:0}
 .stg-pop button:hover{background:var(--surface-2)}
 .stg-pop button[aria-current="true"]{background:var(--accent-soft);font-weight:700}
 /* Этап закрашен своим цветом целиком; текущий — насыщенным цветом с белым текстом */
-.stg-pop button.stg-it{background:color-mix(in srgb,var(--sc) 26%,var(--surface));margin-bottom:3px;font-weight:600}
-.stg-pop button.stg-it:hover{background:color-mix(in srgb,var(--sc) 42%,var(--surface))}
-.stg-pop button.stg-it[aria-current="true"]{background:var(--sc);color:#fff;font-weight:700}
-.stg-dd>summary.stg-sum{background:color-mix(in srgb,var(--sc) 30%,var(--surface));color:var(--fg);border-color:transparent}
+.stg-pop button.stg-it{background:var(--sc);color:#1f2328;margin-bottom:3px;font-weight:600}
+.stg-pop button.stg-it:hover{filter:brightness(.93)}
+.stg-pop button.stg-it[aria-current="true"]{font-weight:800;box-shadow:inset 0 0 0 2px #1f2328}
+.stg-pop button.stg-it[aria-current="true"]::after{content:"✓";margin-left:auto}
+.stg-dd>summary.stg-sum{background:var(--sc);color:#1f2328;border-color:transparent}
 .stagelbl{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}
 .dform{display:flex;flex-direction:column;gap:12px}
 /* Поле карточки строкой: название слева, значение справа */
@@ -1074,14 +1075,15 @@ async function loadCol(col){ const out={}; let last='';
 // только невыполненные задачи, сообщения и звонки за 30 дней. Остальное по сделке подгружает loadDealFull при её открытии.
 const LITE={deals:'active',contacts:'byids',tasks:'open',chat:'recent'};
 const ACTIVE_DAYS=180; // закрытые сделки за этот срок грузятся при входе, более старые — через поиск
+const CHAT_DAYS=7; // переписка при входе; более старая подгружается при открытии сделки
 // Сделки и контакты грузятся 4 параллельными потоками по диапазонам id (границы даёт docs_bounds): больше база не тянет.
-async function loadLite(col){ const out={}, mode=LITE[col], since=new Date(Date.now()-(col==='deals'?ACTIVE_DAYS:30)*864e5).toISOString().slice(0,10);
+async function loadLite(col){ const out={}, mode=LITE[col], since=new Date(Date.now()-(col==='deals'?ACTIVE_DAYS:col==='chat'?CHAT_DAYS:30)*864e5).toISOString().slice(0,10);
   let bounds=[''];
   if(col==='deals'||col==='contacts'){ const b=await sb.rpc('docs_bounds',{p_col:col,p_parts:4}); if(!b.error&&Array.isArray(b.data)&&b.data.length) bounds=b.data.map((x,i)=>i?x:'') }
   // Поток строго между bounds[i] и bounds[i+1]; сами граничные записи догружаются отдельно. 900 записей + служебная строка:
   // сервер отдаёт не больше 1000 строк за запрос.
   const stream=async(from,to)=>{ let last=from;
-    for(;;){ const q=()=>sb.rpc('docs_page',{p_col:col,p_after:last,p_limit:900,p_mode:mode,p_since:since,p_before:to||null});
+    for(;;){ const q=()=>sb.rpc('docs_page',{p_col:col,p_after:last,p_limit:col==='chat'?300:900,p_mode:mode,p_since:since,p_before:to||null});
       let r=await q(); if(r.error){ await new Promise(ok=>setTimeout(ok,1500)); r=await q() } if(r.error) throw r.error;
       // Служебная строка (id = null) сообщает последний просмотренный id; null — записей в диапазоне больше нет.
       let next=null; r.data.forEach(x=>{ if(x.id==null) next=x.last_id; else out[x.id]=x.data }); if(!next) return; last=next } };
