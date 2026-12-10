@@ -612,7 +612,7 @@ async function mergeDupsPage(after, lim, dry) {
   if (!deals.length) return out;
   let st = null, users = null;
   for (const d of deals) {
-    const c = d.data.contact ? await getDoc('contacts', d.data.contact) : null, phone = c && (c.phoneNorm || normPhone(c.phone));
+    const c = d.data.contact ? await getDoc('contacts', d.data.contact) : null, phone = c && (c.phoneNorm || normPhone(c.phone) || normPhone(c.chat_whatsapp)); // номер WhatsApp — из самого чата
     const l = phone ? await amoPairFor(phone, d.data.createdAt) : null;
     // Пары в amoCRM нет — последняя другая сделка того же клиента в «Брокс» (так переписка лежит и в amoCRM)
     const own = !l && d.data.contact ? await lastDealFor(d.data.contact, d.id) : null;
