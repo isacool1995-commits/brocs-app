@@ -598,7 +598,13 @@ async function amoPairFor(phone, createdAt) {
 }
 
 async function mergeDupsPage(after, lim, dry) {
-  const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=not.like.a*' + (after ? '&id=gt.' + encodeURIComponent(after) : '') + '&data->>stage=not.in.(won,lost,cold)&order=id&limit=' + lim);
+  // Идём по ключу (col,id) двумя диапазонами — до «a» и от «b»: сделки из amoCRM («a…») не перебираем, иначе таймаут
+  const range = !after || after < 'a' ? '&id=lt.a' + (after ? '&id=gt.' + encodeURIComponent(after) : '') : '&id=gt.' + encodeURIComponent(after < 'b' ? 'b' : after);
+  let r = await sb('/rest/v1/docs?col=eq.deals&select=id,data' + range + '&data->>stage=not.in.(won,lost,cold)&order=id&limit=' + lim);
+  if (r.ok && Array.isArray(r.body) && r.body.length < lim && (!after || after < 'a')) {
+    const r2 = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=gte.b&data->>stage=not.in.(won,lost,cold)&order=id&limit=' + (lim - r.body.length));
+    if (r2.ok && Array.isArray(r2.body)) r.body = r.body.concat(r2.body);
+  }
   if (!r.ok) throw new Error('База: ' + (r.body && r.body.message || r.status));
   const deals = Array.isArray(r.body) ? r.body : [];
   const out = { got: deals.length, last: deals.length ? deals[deals.length - 1].id : after, done: deals.length < lim, merged: 0, imported: 0, nophone: 0, noamo: 0, list: [] };
