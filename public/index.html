@@ -612,6 +612,11 @@ body.rail-min .drawer.page{left:0}
 .stg-pop button{display:flex;align-items:center;gap:6px;width:100%;border:0;background:none;padding:7px 8px;border-radius:6px;font:inherit;font-size:13.5px;text-align:left;cursor:pointer;color:var(--fg)}
 .stg-pop button:hover{background:var(--surface-2)}
 .stg-pop button[aria-current="true"]{background:var(--accent-soft);font-weight:700}
+/* Этап закрашен своим цветом целиком; текущий — насыщенным цветом с белым текстом */
+.stg-pop button.stg-it{background:color-mix(in srgb,var(--sc) 26%,var(--surface));margin-bottom:3px;font-weight:600}
+.stg-pop button.stg-it:hover{background:color-mix(in srgb,var(--sc) 42%,var(--surface))}
+.stg-pop button.stg-it[aria-current="true"]{background:var(--sc);color:#fff;font-weight:700}
+.stg-dd>summary.stg-sum{background:color-mix(in srgb,var(--sc) 30%,var(--surface));color:var(--fg);border-color:transparent}
 .stagelbl{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}
 .dform{display:flex;flex-direction:column;gap:12px}
 /* Поле карточки строкой: название слева, значение справа */
@@ -2450,13 +2455,13 @@ async function addDealTag(raw){ let t=String(raw||'').replace(/^#+/,'').replace(
 // Метка этапа открывает список этапов, как в amoCRM. Сверху выбор воронки «Brocs ▾»: другая воронка
 // только показывает свои этапы, а переводит сделку выбор этапа.
 function stagePop(cur){ const o=S.overlay||{}, pid=o.pipe||S.pipe, vp=S.stgView&&pipelines().some(p=>p.id===S.stgView)?S.stgView:pid;
-  const item=(p,s,name,color)=>'<button type="button" data-a="stage-go" data-p="'+esc(p)+'" data-v="'+esc(s)+'" aria-current="'+(p===pid&&s===cur)+'"><i class="dot" style="background:'+color+'"></i>'+esc(name)+'</button>';
+  const item=(p,s,name,color)=>'<button type="button" class="stg-it" style="--sc:'+esc(color)+'" data-a="stage-go" data-p="'+esc(p)+'" data-v="'+esc(s)+'" aria-current="'+(p===pid&&s===cur)+'">'+esc(name)+'</button>';
   const ps=pipelines().filter(p=>pipeOk(p.id)||p.id===pid);
   return '<details class="stg-pipe"><summary>'+esc(pipeOf(vp).name)+' <span aria-hidden="true">▾</span></summary><div class="stg-pipes">'+ps.map(p=>'<button type="button" data-a="stg-view" data-p="'+esc(p.id)+'" aria-current="'+(p.id===vp)+'">'+esc(p.name)+'</button>').join('')+'</div></details>'+
     stagesOf(vp).map(s=>item(vp,s.id,s.name,s.color)).join('')+
     '<h4>Закрыть</h4>'+item(vp,WON,'Успешно реализовано','var(--ok)')+item(vp,LOST,'Закрыто: отказ','var(--bad)')+item(vp,COLD,'Холодная','#4F86C6') }
 function stageMenu(cur,pname,lbl){ S.stgView=null;
-  return '<details class="stg-dd"><summary class="pill '+(cur===WON?'ok':cur===LOST?'bad':'')+'" title="Выбрать воронку и этап"><i style="background:'+lbl.color+'"></i><span style="opacity:.65;font-weight:600">'+esc(pname)+' ·</span> '+esc(lbl.name)+' <span aria-hidden="true">▾</span></summary>'+
+  return '<details class="stg-dd"><summary class="pill stg-sum" style="--sc:'+esc(cur===WON?'var(--ok)':cur===LOST?'var(--bad)':lbl.color)+'" title="Выбрать воронку и этап"><span style="opacity:.65;font-weight:600">'+esc(pname)+' ·</span> '+esc(lbl.name)+' <span aria-hidden="true">▾</span></summary>'+
     '<div class="stg-pop" role="menu" id="stgPop">'+stagePop(cur)+'</div></details>' }
 function renderStageBar(cur){ const box=$('#stageBar'); if(!box) return;
   const lbl=stageOf(cur), pname=pipeOf((S.overlay&&S.overlay.pipe)||S.pipe).name;
