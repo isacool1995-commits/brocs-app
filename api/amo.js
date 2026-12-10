@@ -650,6 +650,31 @@ async function mergeDupsPage(after, lim, dry) {
   return out;
 }
 
+// Открытые в «Брокс» сделки из amoCRM: страница по ключу в диапазоне «a…», сверяем с amoCRM и правим расхождения.
+async function syncOpenPage(after, lim) {
+  const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=gt.' + encodeURIComponent(after || 'a') + '&id=lt.b&data->>stage=not.in.(won,lost,cold)&order=id&limit=' + lim);
+  if (!r.ok) throw new Error('База: ' + (r.body && r.body.message || r.status));
+  const deals = (Array.isArray(r.body) ? r.body : []).filter(d => /^ad+$/.test(d.id));
+  const out = { got: r.body.length, last: r.body.length ? r.body[r.body.length - 1].id : after, done: r.body.length < lim, fixed: 0, gone: 0, list: [] };
+  if (!deals.length) return out;
+  const st = (await getDoc('config', 'amo_struct')) || await importStructure(), um = ((await getDoc('config', 'amo_users')) || {}).map || {};
+  const names = {}; list(await amo('users?limit=250'), 'users').forEach(x => { names[String(x.id)] = x.name; });
+  const leads = {}; for (let i = 0; i < deals.length; i += 200) list(await amo('leads?limit=250&' + deals.slice(i, i + 200).map(d => 'filter[id][]=' + d.id.slice(1)).join('&')), 'leads').forEach(l => { leads['a' + l.id] = l; });
+  const rows = [];
+  for (const d of deals) {
+    const l = leads[d.id]; if (!l) { out.gone++; continue; }
+    const stage = st.stageMap[l.status_id] || (l.status_id === 142 ? WON : l.status_id === 143 ? LOST : 's' + l.status_id);
+    const pipeline = st.pipeMap[l.pipeline_id] || d.data.pipeline, owner = um[String(l.responsible_user_id)] || d.data.owner;
+    if (d.data.stage === stage && d.data.pipeline === pipeline && d.data.owner === owner) continue;
+    out.list.push(d.id + ':' + d.data.pipeline + '/' + d.data.stage + '>' + pipeline + '/' + stage + (d.data.owner !== owner ? ' owner' : ''));
+    rows.push({ col: 'deals', id: d.id, data: Object.assign({}, d.data, { pipeline, stage, owner, amoOwner: names[String(l.responsible_user_id)] || d.data.amoOwner || '',
+      closedAt: l.closed_at ? iso(l.closed_at) : d.data.closedAt }) });
+    out.fixed++;
+  }
+  if (rows.length) await bulk(rows);
+  return out;
+}
+
 module.exports = async (req, res) => {
   // Звено цепочки переноса закреплённого: проверяем подпись вместо входа сотрудника.
   if (req.query && req.query.a === 'pins-chain') {
@@ -891,6 +916,7 @@ module.exports = async (req, res) => {
       if (!got.length) return res.json({ ok: true, page, got: 0, done: true });
       return res.json(Object.assign({ ok: true, page, got: got.length, done: got.length < 40 }, await importFresh(got, st, um, names)));
     }
+    if (a === 'sync-open') return res.json(Object.assign({ ok: true }, await syncOpenPage(String(req.query.after || ''), 200)));
     if (a === 'merge-dups') {
       // Страница по 8 сделок «Брокс» (не из amoCRM) в открытых этапах; dry=1 — только показать пары
       return res.json(Object.assign({ ok: true }, await mergeDupsPage(String(req.query.after || ''), 8, req.query.dry === '1')));
