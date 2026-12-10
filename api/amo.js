@@ -583,6 +583,66 @@ async function resyncPage(from, page, lim, force) {
   return out;
 }
 
+// Пара в amoCRM для сделки «Брокс»: сделки контактов с тем же телефоном. Берём ту, что создана не раньше чем за 3 дня
+// до сделки «Брокс» (это та же заявка из WhatsApp), иначе открытую сделку клиента. Нет такой — сделка есть только в «Брокс».
+async function amoPairFor(phone, createdAt) {
+  const j = await amo('contacts?with=leads&limit=50&query=' + encodeURIComponent(phone.slice(-10)));
+  const phones = c => ((c.custom_fields_values || []).find(x => x.field_code === 'PHONE') || { values: [] }).values.map(v => normPhone(v.value));
+  const ids = [...new Set(list(j, 'contacts').filter(c => phones(c).includes(phone)).flatMap(c => ((c._embedded && c._embedded.leads) || []).map(l => l.id)))];
+  if (!ids.length) return null;
+  const leads = list(await amo('leads?limit=250&' + ids.slice(0, 200).map(id => 'filter[id][]=' + id).join('&')), 'leads');
+  const t0 = new Date(createdAt || 0).getTime() - 3 * 864e5, open = l => l.status_id !== 142 && l.status_id !== 143;
+  const near = leads.filter(l => l.created_at * 1000 >= t0).sort((a, b) => (open(b) - open(a)) || (a.created_at - b.created_at));
+  if (near.length) return near[0];
+  return leads.filter(open).sort((a, b) => b.updated_at - a.updated_at)[0] || null;
+}
+
+async function mergeDupsPage(after, lim, dry) {
+  const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=not.like.a*&id=gt.' + encodeURIComponent(after) + '&data->>stage=not.in.(won,lost,cold)&order=id&limit=' + lim);
+  const deals = Array.isArray(r.body) ? r.body : [];
+  const out = { got: deals.length, last: deals.length ? deals[deals.length - 1].id : after, done: deals.length < lim, merged: 0, imported: 0, nophone: 0, noamo: 0, list: [] };
+  if (!deals.length) return out;
+  let st = null, users = null;
+  for (const d of deals) {
+    const c = d.data.contact ? await getDoc('contacts', d.data.contact) : null, phone = c && (c.phoneNorm || normPhone(c.phone));
+    if (!phone) { out.nophone++; continue; }
+    const l = await amoPairFor(phone, d.data.createdAt);
+    if (!l) { out.noamo++; continue; }
+    const tid = 'a' + l.id;
+    out.list.push(d.id + '>' + tid);
+    if (dry) { out.merged++; continue; }
+    let t = await getDoc('deals', tid);
+    if (!t) {
+      if (!st) { st = (await getDoc('config', 'amo_struct')) || await importStructure(); const df = ((await getDoc('config', 'dealfields')) || {}).list || []; st.lostField = (df.find(x => norm(x.name) === 'причина отказа') || {}).id || ''; }
+      if (!users) { const um = ((await getDoc('config', 'amo_users')) || {}).map || {}, names = {}; list(await amo('users?limit=250'), 'users').forEach(x => { names[String(x.id)] = x.name; }); users = { map: um, names }; }
+      await importLeads('filter[id][]=' + l.id, st, users); out.imported++;
+      t = await getDoc('deals', tid); if (!t) { out.noamo++; continue; }
+    }
+    const rows = [];
+    // Переписка и задачи — в сделку из amoCRM
+    for (const col of ['chat', 'tasks']) {
+      const q = await sb('/rest/v1/docs?col=eq.' + col + '&select=id,data&data->>deal=eq.' + encodeURIComponent(d.id));
+      (Array.isArray(q.body) ? q.body : []).forEach(x => rows.push({ col, id: x.id, data: Object.assign({}, x.data, { deal: tid }, col === 'chat' && t.contact ? { contact: t.contact } : {}) }));
+    }
+    // Примечания, непрочитанные и номер WhatsApp контакта
+    const now = new Date().toISOString();
+    const notes = (t.notes || []).concat((d.data.notes || []).filter(n => !/^Сделка создана из/.test(n.text || '')),
+      [{ sys: true, by: '', at: now, text: 'Объединено со сделкой «' + (d.data.title || '') + '» из WhatsApp («Брокс»)' }]).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    rows.push({ col: 'deals', id: tid, data: Object.assign({}, t, { notes, unread: (Number(t.unread) || 0) + (Number(d.data.unread) || 0),
+      lastMsgAt: [t.lastMsgAt, d.data.lastMsgAt].filter(Boolean).sort().pop() || t.lastMsgAt }) });
+    if (t.contact && t.contact !== d.data.contact) {
+      const tc = await getDoc('contacts', t.contact);
+      if (tc) { const add = {}; Object.keys(c).filter(k => /^(chat|wzch)_/.test(k)).forEach(k => { if (!tc[k]) add[k] = c[k]; }); if (Object.keys(add).length) rows.push({ col: 'contacts', id: t.contact, data: Object.assign({}, tc, add) }); }
+    }
+    rows.push({ col: 'merged', id: d.id, data: { deal: d.data, into: tid, at: now } });
+    await bulk(rows);
+    const del = await sb('/rest/v1/docs?col=eq.deals&id=eq.' + encodeURIComponent(d.id), { method: 'DELETE' });
+    if (!del.ok) throw new Error('Не удалось убрать копию ' + d.id + ': ' + del.status);
+    out.merged++;
+  }
+  return out;
+}
+
 module.exports = async (req, res) => {
   // Звено цепочки переноса закреплённого: проверяем подпись вместо входа сотрудника.
   if (req.query && req.query.a === 'pins-chain') {
@@ -823,6 +883,10 @@ module.exports = async (req, res) => {
       const got = list(await amo('leads?limit=40&page=' + page + '&order[id]=asc&with=contacts&filter[created_at][from]=' + from), 'leads');
       if (!got.length) return res.json({ ok: true, page, got: 0, done: true });
       return res.json(Object.assign({ ok: true, page, got: got.length, done: got.length < 40 }, await importFresh(got, st, um, names)));
+    }
+    if (a === 'merge-dups') {
+      // Страница по 8 сделок «Брокс» (не из amoCRM) в открытых этапах; dry=1 — только показать пары
+      return res.json(Object.assign({ ok: true }, await mergeDupsPage(String(req.query.after || ''), 8, req.query.dry === '1')));
     }
     if (a === 'resync') {
       // Изменения в amoCRM после переноса: сделки, изменённые с from (по умолчанию — конец переноса), страница по 50.
