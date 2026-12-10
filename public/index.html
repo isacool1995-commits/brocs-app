@@ -1120,6 +1120,9 @@ async function applyChanges(c,since){ const r=await sb.rpc('docs_changed',{p_col
   const rows=r.data.filter(x=>x.id!=null); if(rows.length>=900) return false;
   rows.forEach(x=>{ if(c==='tasks'&&x.data&&x.data.done&&!(S.full&&S.full[x.data.deal])) delete S.tasks[x.id]; else if(!(c==='deals'&&S.full&&S.full[x.id])) S[c][x.id]=x.data });
   return true }
+// Удалённое с момента кэша (в том числе копии сделок, объединённые со сделками из amoCRM): убираем из кэша
+async function applyGone(since){ const r=await sb.rpc('docs_gone',{p_since:since}); if(r.error) throw r.error;
+  (r.data||[]).forEach(x=>{ if(S[x.gcol]) delete S[x.gcol][x.gid] }) }
 async function loadHeavy(){ const seq=(S.heavySeq=(S.heavySeq||0)+1);
   let at=null; try{ at=await serverNow() }catch(e){ console.warn('serverNow',e) }
   const cache=S.bootCache||await idbGet(cacheKey()); S.bootCache=null;
@@ -1131,6 +1134,7 @@ async function loadHeavy(){ const seq=(S.heavySeq=(S.heavySeq||0)+1);
     for(const c of done){ if(seq!==S.heavySeq) return;
       let ok=false; try{ ok=await applyChanges(c,cache.at) }catch(e){ console.warn('sync '+c,e) }
       if(ok) S.cacheDone.push(c) }
+    try{ await applyGone(cache.at) }catch(e){ console.warn('gone',e) }
     S.syncing=false; dataChanged(); render(); if(at) saveCache() }
   // Остальные грузим целиком, по одной; каждую сразу сохраняем, чтобы обновление страницы не начинало всё заново
   const rest=HEAVY.filter(c=>!S.cacheDone.includes(c));

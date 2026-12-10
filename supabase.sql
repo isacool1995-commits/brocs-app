@@ -744,3 +744,25 @@ begin
   return query select null::text, null::jsonb, (case when ids is null then null when nxt is not null then nxt else ids[array_length(ids, 1)] end);
 end $$;
 select 'ok' as result;
+
+-- Удалённые записи: кэш в браузере берёт только изменения (docs_changed) и не узнаёт об удалениях.
+-- Триггер оставляет метку col='gone' (id «коллекция:id»), docs_gone отдаёт удалённое с момента p_since.
+-- Сделки, объединённые с amoCRM (col='merged'), тоже считаются удалёнными.
+create or replace function public.docs_gone_log() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if old.col in ('deals', 'tasks', 'contacts', 'chat', 'companies') then
+    insert into public.docs(col, id, data) values ('gone', old.col || ':' || old.id, '{}'::jsonb)
+      on conflict (col, id) do update set data = excluded.data;
+  end if;
+  return old;
+end $$;
+drop trigger if exists docs_gone_log on public.docs;
+create trigger docs_gone_log after delete on public.docs for each row execute function public.docs_gone_log();
+create or replace function public.docs_gone(p_since timestamptz) returns table(gcol text, gid text)
+language sql stable security definer set search_path = public as $$
+  select 'deals'::text, m.id from public.docs m where m.col = 'merged' and m.updated_at > p_since
+  union all
+  select split_part(g.id, ':', 1), substr(g.id, strpos(g.id, ':') + 1) from public.docs g where g.col = 'gone' and g.updated_at > p_since
+$$;
+grant execute on function public.docs_gone(timestamptz) to authenticated;
