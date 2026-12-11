@@ -342,6 +342,37 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .rep-range{gap:8px;flex-wrap:wrap}
 .rep-range label{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-weight:600}
 .rep-range .inp{width:auto}
+.rep-line{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.rep-sub{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:800;margin-bottom:4px}
+.rep-tbl{min-width:560px}
+.rep-tbl td .track{display:block}
+.rep-tbl .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+.rep-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.panel .rep-2{padding:14px 16px}
+.rep-list{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.rep-li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:10px;align-items:baseline}
+.rep-li b{font-size:18px;text-align:right}
+.rep-li small{display:block;color:var(--muted)}
+.rep-legend{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12.5px}
+.rep-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:6px}
+.rep-chart{width:100%;height:auto;display:block}
+.rep-chart .g{stroke:var(--line);stroke-width:1}
+.rep-chart .l{fill:var(--muted);font-size:11px}
+.calls{display:flex;flex-direction:column;gap:10px;padding:14px 16px}
+.call-row{display:grid;grid-template-columns:minmax(140px,230px) minmax(0,1fr);gap:12px;align-items:center}
+.call-row .cn{display:flex;flex-direction:column;min-width:0}
+.call-row .cn small{color:var(--muted)}
+.call-row.tot{border-top:1px solid var(--line);padding-top:8px}
+.call-bar{display:flex;align-items:center;gap:8px}
+.call-bar .cb{display:flex;height:24px;border-radius:5px;overflow:hidden;min-width:2px;background:var(--accent-soft)}
+.call-bar .cb i{display:flex;align-items:center;padding:0 6px;font-style:normal;font-size:12px;color:#1f2328;min-width:0;overflow:hidden;white-space:nowrap}
+.call-bar .ci{background:#7DB9E8}.call-bar .co{background:#F2C14E}
+.linkbtn{all:unset;color:var(--accent);cursor:pointer;font-weight:600}
+.linkbtn:hover{text-decoration:underline}
+.linkbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+.ev-tbl td{vertical-align:top}
+.ev-aft{max-width:420px;overflow-wrap:anywhere}
+@media (max-width:900px){.rep-2{grid-template-columns:minmax(0,1fr)}.call-row{grid-template-columns:minmax(0,1fr)}}
 .panels.folds{grid-template-columns:minmax(0,1fr);gap:10px}
 .panel>header.fold{cursor:pointer;user-select:none}
 .panel>header.fold[aria-expanded="false"]{border-bottom:0}
@@ -1260,11 +1291,13 @@ function readHash(){ const raw=(location.hash||'').slice(1), h=raw.split('?')[0]
   if(q.get('p')) S.pipe=q.get('p');
   if(h==='tasks'){ if(TMODES.includes(q.get('m'))) S.taskMode=q.get('m') } else if(q.get('m')==='list'||q.get('m')==='board') S.dealsMode=q.get('m');
   if(q.get('t')) S.setTab=q.get('t');
+  if(h==='reports'&&q.get('r')) S.repTab=q.get('r');
   const o=q.get('o'); if(o&&/^(deal|contact|company|task):/.test(o)){ const i=o.indexOf(':'); S.pendingOpen={kind:o.slice(0,i),id:o.slice(i+1)} } }
 function buildHash(){ const q=new URLSearchParams();
   if(S.view==='deals'){ if(S.pipe) q.set('p',S.pipe); if(S.dealsMode==='list') q.set('m','list') }
   if(S.view==='tasks'&&S.taskMode&&S.taskMode!=='board') q.set('m',S.taskMode);
   if(S.view==='settings'&&S.setTab) q.set('t',S.setTab);
+  if(S.view==='reports'&&S.repTab&&S.repTab!=='sales') q.set('r',S.repTab);
   const o=S.overlay; if(o&&!o.isNew&&o.id&&/^(deal|contact|company|task)$/.test(o.kind)) q.set('o',o.kind+':'+o.id);
   const qs=q.toString(); return '#'+S.view+(qs?'?'+qs:'') }
 function syncHash(){ if(S.pendingOpen) return; const h=buildHash(); if(location.hash!==h){ try{ history.replaceState(null,'',location.pathname+location.search+h) }catch(e){} } }
@@ -1838,27 +1871,137 @@ function repRange(){ const t=dayStart(), m1=new Date(t.getFullYear(),t.getMonth(
   let a=ymdDate(S.repFrom)||m1, b=ymdDate(S.repTo)||t; if(a>b){ const x=a; a=b; b=x }
   return {a:ymd(a),b:ymd(b),from:a,to:new Date(b.getFullYear(),b.getMonth(),b.getDate()+1)} }
 const repOpen=()=>{ if(!S.repOpen){ try{ S.repOpen=JSON.parse(localStorage.getItem('broks.repOpen')||'[]') }catch(e){ S.repOpen=[] } } return S.repOpen };
+// ---------- Аналитика: подразделы как в amoCRM ----------
+const REP_TABS=[['sales','Анализ продаж'],['summary','Сводный отчёт'],['staff','Отчёт по сотрудникам'],['events','Список событий'],['calls','Звонки']];
 function vReports(){
   if(!allowedViews().includes('reports')) return '<div class="vh"><h1>Аналитика</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Доступ к аналитике открывает руководитель.')+'</div>';
+  const t=REP_TABS.some(x=>x[0]===S.repTab)?S.repTab:'sales';
+  return '<div class="settings rep"><nav class="set-nav" aria-label="Разделы аналитики">'+REP_TABS.map(([k,l])=>'<button data-a="rep-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+
+    ({sales:vRepSales,summary:vRepSummary,staff:vRepStaff,events:vRepEvents,calls:vRepCalls}[t])()+'</div></div>' }
+// Заголовок подраздела с выбором периода (общий для всех подразделов, кроме списка событий)
+function repHead(title,extra){ const rg=repRange();
+  return '<div class="vh"><h1>'+esc(title)+'</h1><div class="seg">'+[['month','Месяц'],['quarter','Квартал'],['year','Год'],['all','Всё время'],['custom','Период']].map(([k,l])=>'<button data-a="period" data-v="'+k+'" aria-pressed="'+(S.period===k)+'">'+l+'</button>').join('')+'</div>'+
+    (S.period==='custom'?'<div class="crow rep-range"><label>с <input type="date" class="inp" data-a="rep-date" data-k="from" value="'+esc(rg.a)+'" max="'+esc(rg.b)+'"></label><label>по <input type="date" class="inp" data-a="rep-date" data-k="to" value="'+esc(rg.b)+'" min="'+esc(rg.a)+'"></label></div>':'')+(extra||'')+'</div>' }
+// Границы выбранного периода: с начала дня «с» до начала дня после «по» (для «Месяц/Квартал/Год» — по сегодня включительно)
+function repPeriod(){ if(S.period==='custom'){ const rg=repRange(); return {from:rg.from,to:rg.to} }
+  const t=dayStart(), to=new Date(t.getFullYear(),t.getMonth(),t.getDate()+1);
+  const from=S.period==='quarter'?new Date(t.getFullYear(),Math.floor(t.getMonth()/3)*3,1):S.period==='year'?new Date(t.getFullYear(),0,1):S.period==='all'?new Date(2015,0,1):new Date(t.getFullYear(),t.getMonth(),1);
+  return {from,to} }
+const REP_MAX=93*864e5;
+const repTooLong=p=>p.to-p.from>REP_MAX;
+const repLong='<p class="notice warn" style="margin:0">Этот отчёт считается за период до 3 месяцев. Выберите «Месяц», «Квартал» или свой период.</p>';
+// Данные отчёта из базы: кэш на странице 2 минуты, пока грузится — показываем прошлые данные
+function repGet(kind,from,to,arg,opt){ S.repCache=S.repCache||{}; const k=[kind,from.toISOString(),to.toISOString(),arg||'',opt||''].join('|'), c=S.repCache[k];
+  if(c&&(c.loading||Date.now()-c.at<120000)) return c;
+  const e=S.repCache[k]=Object.assign({},c||{},{loading:true});
+  sb.rpc('stats_report',{p_kind:kind,p_from:from.toISOString(),p_to:to.toISOString(),p_arg:arg||'',p_opt:opt||''}).then(({data,error})=>{
+    S.repCache[k]=error?{err:/timeout/i.test(error.message)?'База не успела посчитать отчёт. Выберите период покороче или повторите через минуту.':error.message,at:Date.now()}:{data,at:Date.now()}; render() });
+  return e }
+const repWait=c=>c.err?'<p class="notice warn" style="margin:0">'+esc(c.err)+'</p>':'<p class="notice" style="margin:0">Считаем отчёт…</p>';
+const hms=s=>{ s=Math.round(+s||0); return Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0') };
+const ns=(n,v)=>'<b class="num">'+(+n||0)+'</b>'+(v!=null?' <span class="num" style="color:var(--muted)">'+rub(v)+'</span>':'');
+const whoName=id=>id?memberName(id):'Без сотрудника';
+
+// Анализ продаж: раскрытая воронка — этапы сейчас, перешли в этап и потеряны с этапа за период, воронка новых сделок
+function repSalesBody(p,st,maxN){ const per=repPeriod(); let h='';
+  const c=repTooLong(per)?null:repGet('sales',per.from,per.to,p.id), D=c&&c.data;
+  if(D) h+='<div class="rep-line"><span>Новые: '+ns(D.new.n,D.new.v)+'</span><span>Успешные: '+ns(D.won.n,D.won.v)+'</span><span>Потеряно: '+ns(D.lost.n,D.lost.v)+'</span>'+(D.won.days!=null?'<span>Средняя длительность успешной сделки: <b class="num">'+D.won.days+' дн.</b></span>':'')+'</div>';
+  else if(c) h+='<div class="rep-line">'+repWait(c)+'</div>'; else h+='<div class="rep-line">'+repLong+'</div>';
+  const by=(o,s)=>(o&&o[s.name])||{n:0,v:0};
+  h+='<div style="overflow-x:auto"><table class="rep-tbl"><thead><tr><th>Этап</th><th>Сейчас</th><th class="r">Сделок</th><th class="r">Перешли в этап</th><th class="r">Потеряно с этапа</th></tr></thead><tbody>'+st.map(x=>{ const mv=D?by(D.moved,x.s):null, ls=D?by(D.lostFrom,x.s):null;
+    return '<tr><td><i class="dot" style="background:'+x.s.color+'"></i> '+esc(x.s.name)+'</td><td style="width:34%"><span class="track"><span class="fill" style="display:block;width:'+(x.n/maxN*100)+'%;background:'+x.s.color+'"></span></span></td><td class="r">'+ns(x.n,x.v)+'</td><td class="r">'+(mv?ns(mv.n,mv.v):'—')+'</td><td class="r">'+(ls?ns(ls.n,ls.v):'—')+'</td></tr>' }).join('')+'</tbody></table></div>';
+  if(D&&D.cohort&&D.cohort.length){ const ids=st.map(x=>x.s.id), names=st.map(x=>x.s.name), L=ids.length, tot=D.cohort.length;
+    const pos=D.cohort.map(([sg,from])=>sg===WON?L:sg===LOST||sg===COLD?Math.max(0,names.indexOf(from)):Math.max(0,ids.indexOf(sg)));
+    const reach=ids.map((_,i)=>pos.filter(x=>x>=i).length).concat([pos.filter(x=>x>=L).length]), lbl=names.concat(['Успешно реализовано']);
+    h+='<div class="bars"><div class="rep-sub">Воронка: как далеко прошли '+tot+' '+plural(tot,'сделка','сделки','сделок')+', созданных за период</div>'+reach.map((n,i)=>'<div class="bar"><span class="lbl">'+esc(lbl[i])+'</span><span class="track"><span class="fill" style="display:block;width:'+(n/tot*100)+'%;background:'+(i<L?st[i].s.color:'var(--ok)')+'"></span></span><span class="val num"><b style="color:var(--fg)">'+Math.round(n/tot*100)+'%</b> · '+n+'</span></div>').join('')+'</div>' }
+  return h }
+
+// Сводный отчёт: график новых и успешных сделок, сделки по этапам и менеджерам, контакты, задачи
+function vRepSummary(){ const per=repPeriod(); let u=S.repUnit||'week'; const days=(per.to-per.from)/864e5; if(u==='day'&&days>93) u='week'; if(u==='week'&&days>800) u='month';
+  let h=repHead('Сводный отчёт','<div class="seg">'+[['day','По дням'],['week','По неделям'],['month','По месяцам']].map(([k,l])=>'<button data-a="rep-unit" data-v="'+k+'" aria-pressed="'+(u===k)+'">'+l+'</button>').join('')+'</div>');
+  const c=repGet('summary',per.from,per.to,'',u), D=c.data; if(!D) return h+repWait(c);
+  const ch=D.chart||[], mx=Math.max(1,...ch.map(x=>Math.max(x.n,x.won))), W=800, H=200, px=i=>ch.length<2?W/2:i*(W-40)/(ch.length-1)+20, py=v=>H-20-v/mx*(H-40);
+  const line=(k,col)=>'<polyline fill="none" stroke="'+col+'" stroke-width="2.5" points="'+ch.map((x,i)=>px(i).toFixed(1)+','+py(x[k]).toFixed(1)).join(' ')+'"/>'+ch.map((x,i)=>'<circle cx="'+px(i).toFixed(1)+'" cy="'+py(x[k]).toFixed(1)+'" r="3" fill="'+col+'"><title>'+esc(fmtDate(x.d))+': '+x[k]+'</title></circle>').join('');
+  const step=Math.max(1,Math.ceil(ch.length/8));
+  h+='<section class="panel"><header><h2>Сделки</h2><span class="rep-legend"><i style="background:var(--accent)"></i>новые <i style="background:var(--ok)"></i>успешные</span></header><div style="padding:8px 12px"><svg viewBox="0 0 '+W+' '+H+'" class="rep-chart" role="img" aria-label="Новые и успешные сделки по периодам">'+
+    [0,.25,.5,.75,1].map(k=>'<line x1="20" x2="'+(W-20)+'" y1="'+py(mx*k)+'" y2="'+py(mx*k)+'" class="g"/><text x="0" y="'+(py(mx*k)-3)+'" class="l">'+Math.round(mx*k)+'</text>').join('')+
+    line('n','var(--accent)')+line('won','var(--ok)')+ch.map((x,i)=>i%step?'':'<text x="'+px(i)+'" y="'+(H-4)+'" class="l" text-anchor="middle">'+esc(fmtDate(x.d))+'</text>').join('')+'</svg></div></section>';
+  const pct=(n,t)=>t?Math.round(n/t*100)+'%':'0%', all=S.repSumAll||{};
+  const listBox=(key,title,rows,total,lab)=>{ const show=all[key]?rows:rows.slice(0,6), rest=rows.slice(6);
+    return '<div class="rep-list"><div class="rep-sub">'+title+'</div>'+show.map(x=>'<div class="rep-li"><b class="num">'+pct(x.n,total)+'</b><span>'+esc(lab(x))+'<small class="num">'+x.n+' · '+(x.v!=null?rub(x.v):'')+'</small></span></div>').join('')+
+      (rest.length?'<button type="button" class="btn sm ghost" data-a="rep-sum-all" data-v="'+key+'">'+(all[key]?'Свернуть':'Показать все ('+rows.length+')')+'</button>':'')+'</div>' };
+  const stName=x=>{ const st=x.s===WON||x.s===LOST||x.s===COLD?stageOf(x.s):(stagesOf(x.p).find(z=>z.id===x.s)||{name:x.s||'—'}); return st.name+' · '+pipeOf(x.p).name };
+  h+='<section class="panel"><header><h2>Сделки</h2><span class="pill num">'+D.deals.n+' · '+rub(D.deals.v)+'</span></header><div class="rep-2">'+listBox('st','Этапы продаж',D.stages,D.deals.n,stName)+listBox('ow','Сделки по менеджерам',D.owners,D.deals.n,x=>whoName(x.o))+'</div></section>';
+  h+='<section class="panel"><header><h2>Контакты</h2><span class="pill num">'+D.contacts.n+' контактов · '+D.companies+' компаний</span></header><div class="rep-2">'+listBox('co','Контакты по менеджерам',D.contactOwners.map(x=>({o:x.o,n:x.n})),D.contacts.n,x=>whoName(x.o))+'<div></div></div></section>';
+  h+='<section class="panel"><header><h2>Задачи в работе</h2><span class="pill num">'+D.tasks+'</span></header><div class="rep-2">'+listBox('tt','Задачи по типу',D.taskTypes.map(x=>({ty:x.ty,n:x.n})),D.tasks,x=>x.ty)+listBox('to','Задачи по менеджерам',D.taskOwners.map(x=>({o:x.o,n:x.n})),D.tasks,x=>whoName(x.o))+'</div></section>';
+  return h+'<p class="set-hint">Этапы, менеджеры, контакты и задачи — по всей базе на сейчас; график — за выбранный период. Обновляется раз в 30 минут.</p>' }
+
+// Отчёт по сотрудникам: таблица по отделам и подробный отчёт по каждому
+function vRepStaff(){ if(S.repPerson) return vRepPerson(S.repPerson);
+  const per=repPeriod(); let h=repHead('Отчёт по сотрудникам'); if(repTooLong(per)) return h+repLong;
+  const c=repGet('staff',per.from,per.to), D=c.data; if(!D) return h+repWait(c);
+  const ms=list('members').filter(m=>!m.pending&&(D[m.id]&&(D[m.id].open||D[m.id].notes||D[m.id].tasks||D[m.id].callsIn||D[m.id].callsOut||D[m.id].won)||!m.blocked));
+  const deps=departments(), known=new Set(deps.map(d=>d.id)), groups=deps.map(d=>[d.name,ms.filter(m=>m.dept===d.id)]).concat([['Без отдела',ms.filter(m=>!known.has(m.dept))]]).filter(g=>g[1].length);
+  const z={open:0,openSum:0,notes:0,tasks:0,won:0,wonSum:0,callsIn:0,callsOut:0,talk:0};
+  h+=groups.map(([title,gm])=>{ const rows=gm.map(m=>Object.assign({m},z,D[m.id]||{})).sort((a,b)=>b.wonSum-a.wonSum||b.open-a.open);
+    return '<section class="panel"><header><h2>'+esc(title)+'</h2><span class="pill num">'+gm.length+' · '+rub(rows.reduce((a,x)=>a+x.wonSum,0))+'</span></header><div style="overflow-x:auto"><table class="rep-tbl"><thead><tr><th>Сотрудник</th><th class="r">Сделок в работе</th><th class="r">Добавлено примечаний</th><th class="r">Задач в работе</th><th class="r">Звонки вх. / исх.</th><th class="r">Разговоры</th><th class="r">Сумма покупок</th></tr></thead><tbody>'+
+      rows.map(x=>'<tr data-a="rep-person" data-id="'+esc(x.m.id)+'" style="cursor:pointer"><td><span style="display:inline-flex;align-items:center;gap:8px">'+avatar(x.m.id,'sm')+'<b>'+esc(memberName(x.m.id))+'</b>'+(x.m.blocked?' <span class="pill">доступ закрыт</span>':'')+'</span></td><td class="r">'+ns(x.open,x.openSum)+'</td><td class="r num">'+x.notes+'</td><td class="r num">'+x.tasks+'</td><td class="r num">'+x.callsIn+' / '+x.callsOut+'</td><td class="r num">'+hms(x.talk)+'</td><td class="r">'+ns(x.won,x.wonSum)+'</td></tr>').join('')+'</tbody></table></div></section>' }).join('');
+  return h+'<p class="set-hint">Сделки и задачи в работе — на сейчас; примечания, звонки и покупки (успешные сделки) — за выбранный период. Нажмите на сотрудника, чтобы открыть его отчёт.</p>' }
+function vRepPerson(id){ const per=repPeriod();
+  let h=repHead('Отчёт: '+memberName(id),'<button type="button" class="btn sm" data-a="rep-person" data-id="">← Все сотрудники</button>'); if(repTooLong(per)) return h+repLong;
+  const c=repGet('person',per.from,per.to,id), D=c.data; if(!D) return h+repWait(c);
+  h+='<div class="tiles">'+tile('В работе',String(D.open.n),rub(D.open.v))+tile('Новые',String(D.new.n),rub(D.new.v))+tile('Потерянные',String(D.lost.n),rub(D.lost.v))+tile('Успешные',String(D.won.n),rub(D.won.v))+'</div>';
+  h+='<section class="panel"><header><h2>Задачи</h2></header><div style="overflow-x:auto"><table class="rep-tbl"><thead><tr><th>Тип</th><th class="r">В работе</th><th class="r">Новых за период</th><th class="r">Просрочено</th><th class="r">Выполнено за период</th></tr></thead><tbody>'+
+    (D.tasks.length?D.tasks.map(x=>'<tr><td>'+esc(x.type)+'</td><td class="r num">'+x.open+'</td><td class="r num">'+x.new+'</td><td class="r num"'+(x.overdue?' style="color:var(--bad);font-weight:800"':'')+'>'+x.overdue+'</td><td class="r num">'+x.done+'</td></tr>').join(''):'<tr><td colspan="5">Задач нет</td></tr>')+'</tbody></table></div></section>';
+  const E=D.ev, ev=[['Создано сделок',E.deals],['Смена этапов',E.stages],['Добавлено примечаний',E.notes],['Прикреплено файлов',E.files],['Выполнено задач',E.tasksDone],['Входящих звонков',E.callsIn],['Исходящих звонков',E.callsOut],['Время разговоров',hms(E.talk)],['Исходящих сообщений из «Брокс»',E.msgsOut]];
+  h+='<div class="rep-2"><section class="panel"><header><h2>Контакты</h2></header><div class="rep-line"><span>Всего: <b class="num">'+D.contacts.n+'</b></span><span>Новых за период: <b class="num">'+D.contacts.new+'</b></span></div></section>'+
+    '<section class="panel"><header><h2>События за период</h2><button type="button" class="btn sm" data-a="rep-person-ev" data-id="'+esc(id)+'">Список событий</button></header><div class="body">'+ev.map(([k,v])=>'<div class="row" style="cursor:default"><div class="grow">'+k+'</div><b class="num">'+v+'</b></div>').join('')+'</div></section></div>';
+  return h }
+
+// Список событий: сообщения, звонки, смена этапов, примечания, задачи (до 7 дней)
+function vRepEvents(){ const t=dayStart(), today=ymd(t);
+  let a=ymdDate(S.evFrom)||t, b=ymdDate(S.evTo)||t; if(a>b){ const x=a; a=b; b=x } if(b-a>6*864e5) a=new Date(b.getFullYear(),b.getMonth(),b.getDate()-6);
+  const from=a, to=new Date(b.getFullYear(),b.getMonth(),b.getDate()+1), who=S.evWho||'', ty=S.evType||'';
+  const TY=[['','Все события'],['msg','Сообщения'],['call','Звонки'],['stage','Смена этапа'],['note','Примечания и файлы'],['deal','Сделки'],['task','Задачи']];
+  let h='<div class="vh"><h1>Список событий</h1><div class="crow rep-range"><label>с <input type="date" class="inp" data-a="ev-set" data-k="evFrom" value="'+ymd(a)+'" max="'+today+'"></label><label>по <input type="date" class="inp" data-a="ev-set" data-k="evTo" value="'+ymd(b)+'" max="'+today+'"></label>'+
+    '<select class="inp" data-a="ev-set" data-k="evWho" aria-label="Автор"><option value="">Все сотрудники</option>'+list('members').filter(m=>!m.pending).map(m=>'<option value="'+esc(m.id)+'"'+(who===m.id?' selected':'')+'>'+esc(memberName(m.id))+'</option>').join('')+'</select>'+
+    '<select class="inp" data-a="ev-set" data-k="evType" aria-label="Тип события">'+TY.map(([k,l])=>'<option value="'+k+'"'+(ty===k?' selected':'')+'>'+l+'</option>').join('')+'</select></div></div>';
+  const c=repGet('events',from,to,who,ty), D=c.data; if(!D) return h+repWait(c);
+  const OBJ={msg:'Беседа',call:'Звонок',stage:'Сделка',note:'Сделка',deal:'Сделка',task:'Задача'};
+  const author=x=>x.who?memberName(x.who):/^Входящ/.test(x.ev)?'Клиент':'Робот';
+  h+='<section class="panel"><header><h2>'+D.items.length+(D.items.length>=500?'+':'')+' '+plural(D.items.length,'событие','события','событий')+'</h2></header><div style="overflow-x:auto"><table class="rep-tbl ev-tbl"><thead><tr><th>Дата</th><th>Автор</th><th>Объект</th><th>Название</th><th>Событие</th><th>Значение до</th><th>Значение после</th></tr></thead><tbody>'+
+    (D.items.length?D.items.map(x=>'<tr><td class="num" style="white-space:nowrap">'+esc(fmtDate(x.at,true))+'</td><td>'+esc(author(x))+'</td><td>'+(OBJ[x.kind]||'')+'</td><td>'+(x.deal?'<button type="button" class="linkbtn" data-a="open-deal" data-id="'+esc(x.deal)+'">'+esc(x.title||'Сделка')+'</button>':'')+'</td><td>'+esc(x.ev)+'</td><td>'+(x.bef?'<span class="pill">'+esc(x.bef)+'</span>':'')+'</td><td class="ev-aft">'+(x.kind==='stage'?'<span class="pill">'+esc(x.aft)+'</span>':esc(x.aft))+'</td></tr>').join(''):'<tr><td colspan="7">За эти дни событий нет</td></tr>')+'</tbody></table></div></section>';
+  return h+(D.items.length>=500?'<p class="set-hint">Показаны последние 500 событий. Сузьте период, сотрудника или тип события.</p>':'') }
+
+// Звонки: входящие и исходящие по сотрудникам, длительность, недавние звонки
+function vRepCalls(){ const per=repPeriod(), mode=S.callMode||'n', dir=S.callDir||'';
+  let h=repHead('Звонки','<div class="seg">'+[['n','По количеству'],['t','По длительности']].map(([k,l])=>'<button data-a="rep-call-mode" data-v="'+k+'" aria-pressed="'+(mode===k)+'">'+l+'</button>').join('')+'</div>'); if(repTooLong(per)) return h+repLong;
+  const c=repGet('calls',per.from,per.to,'',dir), D=c.data; if(!D) return h+repWait(c);
+  const rows=D.by.map(x=>Object.assign({},x,{tot:x.in+x.out})).sort((a,b)=>(mode==='t'?b.talk-a.talk:b.tot-a.tot)), mx=Math.max(1,...rows.map(x=>mode==='t'?x.talk:x.tot));
+  const T=rows.reduce((a,x)=>({in:a.in+x.in,out:a.out+x.out,talk:a.talk+x.talk,missed:a.missed+x.missed}),{in:0,out:0,talk:0,missed:0}), act=rows.filter(x=>x.who).length||1;
+  const bar=x=>{ const v=mode==='t'?x.talk:x.tot; return '<div class="call-row"><div class="cn"><b>'+esc(whoName(x.who))+'</b><small>Продолжительность: <span class="num">'+hms(x.talk)+'</span>'+(x.missed?' · пропущено: '+x.missed:'')+'</small></div><div class="call-bar"><span class="cb" style="width:'+(v/mx*100)+'%">'+(mode==='t'?'':'<i class="ci" style="flex:'+(x.in||0)+'">'+(x.in||'')+'</i><i class="co" style="flex:'+(x.out||0)+'">'+(x.out||'')+'</i>')+'</span><b class="num">'+(mode==='t'?hms(x.talk):x.tot)+'</b></div></div>' };
+  h+='<section class="panel"><header><h2>По сотрудникам</h2><span class="rep-legend"><i style="background:#7DB9E8"></i>входящие <i style="background:#F2C14E"></i>исходящие</span></header><div class="calls">'+(rows.length?rows.map(bar).join(''):emptyBox('Звонков нет','За выбранный период звонков не было.'))+
+    (rows.length?'<div class="call-row tot"><div class="cn"><b>Среднее на сотрудника</b></div><div class="num">'+Math.round(T.in/act)+' вх. · '+Math.round(T.out/act)+' исх. · '+hms(T.talk/act)+'</div></div><div class="call-row tot"><div class="cn"><b>Итого</b></div><div class="num">'+T.in+' вх. · '+T.out+' исх. · '+hms(T.talk)+(T.missed?' · пропущено '+T.missed:'')+'</div></div>':'')+'</div></section>';
+  h+='<section class="panel"><header><h2>Недавние звонки</h2><div class="seg">'+[['','Все'],['in','Входящие'],['out','Исходящие']].map(([k,l])=>'<button data-a="rep-call-dir" data-v="'+k+'" aria-pressed="'+(dir===k)+'">'+l+'</button>').join('')+'</div></header><div style="overflow-x:auto"><table class="rep-tbl"><thead><tr><th>Дата звонка</th><th>Событие</th><th>Результат</th></tr></thead><tbody>'+
+    (D.recent.length?D.recent.map(x=>'<tr><td class="num" style="white-space:nowrap">'+esc(fmtDate(x.at,true))+'</td><td>'+esc(whoName(x.who))+(x.dir==='in'?' ← ':' → ')+(x.deal?'<button type="button" class="linkbtn" data-a="open-deal" data-id="'+esc(x.deal)+'">'+esc(x.title||'Сделка')+'</button>':esc(x.phone?fmtPhone(x.phone):''))+'</td><td class="num">'+(x.missed?'<span style="color:var(--bad)">Пропущен</span>':x.talk>0?'Разговор '+hms(x.talk):'Не дозвонился')+'</td></tr>').join(''):'<tr><td colspan="3">Звонков нет</td></tr>')+'</tbody></table></div></section>';
+  return h+'<p class="set-hint">Звонки onlinePBX, которые попали в «Брокс». Звонок относится к сотруднику по его внутреннему номеру (Настройки → Пользователи). «Без сотрудника» — номер не указан в карточке пользователя.</p>' }
+
+function vRepSales(){
   const rg=repRange(), from=S.period==='custom'?rg.from:{month:(()=>{const d=dayStart();d.setDate(1);return d})(),quarter:(()=>{const d=dayStart();d.setDate(1);d.setMonth(Math.floor(d.getMonth()/3)*3);return d})(),year:(()=>{const d=dayStart();d.setMonth(0,1);return d})(),all:new Date(0)}[S.period]||new Date(0);
   const till=S.period==='custom'?rg.to:new Date(8.64e15);
   const deals=vis('deals'), open=deals.filter(isOpen);
   const closed=deals.filter(d=>{ if(isOpen(d)||!d.closedAt) return false; const t=new Date(d.closedAt); return t>=from&&t<till });
   const won=closed.filter(d=>d.stage===WON), lost=closed.filter(d=>d.stage===LOST);
   const sum=a=>a.reduce((s,d)=>s+(+d.budget||0),0);
-  let h='<div class="vh"><h1>Аналитика</h1><div class="seg">'+[['month','Месяц'],['quarter','Квартал'],['year','Год'],['all','Всё время'],['custom','Период']].map(([k,l])=>'<button data-a="period" data-v="'+k+'" aria-pressed="'+(S.period===k)+'">'+l+'</button>').join('')+'</div>'+
-    (S.period==='custom'?'<div class="crow rep-range"><label>с <input type="date" class="inp" data-a="rep-date" data-k="from" value="'+esc(rg.a)+'" max="'+esc(rg.b)+'"></label><label>по <input type="date" class="inp" data-a="rep-date" data-k="to" value="'+esc(rg.b)+'" min="'+esc(rg.a)+'"></label></div>':'')+'</div>';
+  let h=repHead('Анализ продаж');
   h+='<div class="tiles">'+tile('Выручка',rub(sum(won)),won.length+' '+plural(won.length,'успешная сделка','успешные сделки','успешных сделок'))+tile('Средний чек',won.length?rub(sum(won)/won.length):'—','по успешным сделкам')+tile('Конверсия',closed.length?Math.round(won.length/closed.length*100)+'%':'—',won.length+' успешно из '+closed.length)+tile('Потеряно',rub(sum(lost)),lost.length+' '+plural(lost.length,'отказ','отказа','отказов'))+'</div>';
   h+='<div class="panels folds">'+pipelines().map(p=>{ const po=open.filter(d=>dealPipe(d)===p.id);
     const st=stagesOf(p.id).map(s=>{ const ds=po.filter(d=>d.stage===s.id); return {s,n:ds.length,v:sum(ds)} }); const maxN=Math.max(1,...st.map(x=>x.n));
     const on=repOpen().includes(p.id);
-    return '<section class="panel"><header class="fold" data-a="rep-fold" data-id="'+esc(p.id)+'" aria-expanded="'+on+'"><h2><button type="button" class="fold-btn" aria-expanded="'+on+'"><span class="fold-ic" aria-hidden="true">▶</span>'+esc(p.name)+': в работе</button></h2><span class="pill num">'+po.length+' · '+rub(sum(po))+'</span></header>'+(!on?'':po.length?'<div class="bars">'+st.map(x=>'<div class="bar"><span class="lbl">'+esc(x.s.name)+'</span><span class="track"><span class="fill" style="display:block;width:'+(x.n/maxN*100)+'%;background:'+x.s.color+'"></span></span><span class="val num"><b style="color:var(--fg)">'+x.n+'</b> · '+rub(x.v)+'</span></div>').join('')+'</div>':emptyBox('Нет сделок в работе','Здесь появится распределение по этапам.'))+'</section>' }).join('');
-  const ms=team().map(m=>{ const my=deals.filter(d=>d.owner===m.id); const w=won.filter(d=>d.owner===m.id);
-    return {m,open:my.filter(isOpen).length,won:w.length,rev:sum(w),od:vis('tasks').filter(t=>t.owner===m.id&&bucket(t)==='overdue').length} }).sort((a,b)=>b.rev-a.rev);
+    return '<section class="panel"><header class="fold" data-a="rep-fold" data-id="'+esc(p.id)+'" aria-expanded="'+on+'"><h2><button type="button" class="fold-btn" aria-expanded="'+on+'"><span class="fold-ic" aria-hidden="true">▶</span>'+esc(p.name)+': в работе</button></h2><span class="pill num">'+po.length+' · '+rub(sum(po))+'</span></header>'+(!on?'':repSalesBody(p,st,maxN))+'</section>' }).join('');
   const byPay=PAYS.concat(['Не указано']).map(p=>{ const ds=won.filter(d=>{ const co=S.companies[d.company]; return ((co&&co.pay)||'Не указано')===p }); return {p,n:ds.length,v:sum(ds)} }); const maxP=Math.max(1,...byPay.map(x=>x.v));
   h+='<section class="panel"><header><h2>Выручка по способам оплаты</h2></header>'+(won.length?'<div class="bars">'+byPay.map((x,i)=>'<div class="bar"><span class="lbl">'+esc(x.p)+'</span><span class="track"><span class="fill" style="display:block;width:'+(x.v/maxP*100)+'%;background:'+['#D2504B','#D59A1F','#2BA3C4','#7A869A'][i]+'"></span></span><span class="val num"><b style="color:var(--fg)">'+rub(x.v)+'</b> · '+x.n+'</span></div>').join('')+'</div>':emptyBox('Нет успешных сделок за период','Здесь появится выручка по Kaspi Gold, рассрочке и счетам.'))+'</section>';
-  const deps=departments(), known=new Set(deps.map(d=>d.id)), groups=deps.map(d=>[d.name,ms.filter(x=>x.m.dept===d.id)]).concat([['Без отдела',ms.filter(x=>!known.has(x.m.dept))]]).filter(g=>g[1].length);
-  h+=groups.map(([title,gm])=>'<section class="panel"><header><h2>Сотрудники: '+esc(title)+'</h2><span class="pill num">'+gm.length+' · '+rub(gm.reduce((a,x)=>a+x.rev,0))+'</span></header><div style="overflow-x:auto"><table style="min-width:460px"><thead><tr><th>Сотрудник</th><th class="r">В работе</th><th class="r">Успешно</th><th class="r">Выручка</th><th class="r">Просрочено</th></tr></thead><tbody>'+gm.map(x=>'<tr data-a="nav" data-v="team"><td><span style="display:inline-flex;align-items:center;gap:8px">'+avatar(x.m.id,'sm')+esc(memberName(x.m.id))+'</span></td><td class="r num">'+x.open+'</td><td class="r num">'+x.won+'</td><td class="r num"><b>'+rub(x.rev)+'</b></td><td class="r num"'+(x.od?' style="color:var(--bad);font-weight:800"':'')+'>'+x.od+'</td></tr>').join('')+'</tbody></table></div></section>').join('')+'</div>';
+  h+='</div>';
   return h }
 
 function vTeam(){
@@ -3103,6 +3246,13 @@ const A={
   'task-day':el=>{ const [y,mo,da]=el.dataset.v.split('-').map(Number); S.taskDate=new Date(y,mo-1,da).getTime(); S.taskMode='day'; try{ localStorage.setItem('broks.tm','day') }catch(e){} syncHash(); render(true) },
   'contact-tab':el=>{ S.contactTab=el.dataset.v; render(true) },
   period:el=>{ S.period=el.dataset.v; render(true) },
+  'rep-tab':el=>{ S.repTab=el.dataset.v; S.repPerson=null; render(true); syncHash() },
+  'rep-person':el=>{ S.repPerson=el.dataset.id||null; S.repTab='staff'; render(true) },
+  'rep-person-ev':el=>{ S.evWho=el.dataset.id; S.repTab='events'; S.repPerson=null; render(true); syncHash() },
+  'rep-unit':el=>{ S.repUnit=el.dataset.v; render(true) },
+  'rep-sum-all':el=>{ S.repSumAll=S.repSumAll||{}; S.repSumAll[el.dataset.v]=!S.repSumAll[el.dataset.v]; render(true) },
+  'rep-call-mode':el=>{ S.callMode=el.dataset.v; render(true) },
+  'rep-call-dir':el=>{ S.callDir=el.dataset.v; render(true) },
   'rep-fold':el=>{ const id=el.dataset.id, o=repOpen(); S.repOpen=o.includes(id)?o.filter(x=>x!==id):o.concat([id]);
     try{ localStorage.setItem('broks.repOpen',JSON.stringify(S.repOpen)) }catch(e){} render(true) },
   'stage-add':()=>{ const st=stages().slice(); st.push({id:'s_'+newId(),name:'Новый этап',color:PALETTE[st.length%PALETTE.length]}); putStages(st) },
@@ -3229,6 +3379,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
     saveConfig('messaging',{numbers:v}).then(ok=>{ if(ok) toast(v?'Номер сохранён':'Номер очищен') }) }
   else if(a==='msg-owner'){ saveConfig('messaging',{newOwner:el.value}).then(ok=>{ if(ok) toast(el.value?'Новые сделки из мессенджеров: '+memberName(el.value):'Ответственный за новые сделки не назначается') }) }
   else if(a==='pbx-owner'){ saveConfig('pbx',{owner:el.value}).then(ok=>{ if(ok) toast(el.value?'Ответственный по умолчанию: '+memberName(el.value):'Ответственный по умолчанию не назначается') }) }
+  else if(a==='ev-set'){ S[el.dataset.k]=el.value; render(true) }
   else if(a==='rep-date'){ if(el.value){ if(el.dataset.k==='from') S.repFrom=el.value; else S.repTo=el.value } render(true) }
   else if(a==='integ-set'){ const k=el.dataset.k, id=el.dataset.id;
     const patch=k==='on'?{off:!el.checked}:k==='taskMin'?{taskMin:Number(el.value)||0}:k==='pipeline'?{pipeline:el.value,stage:''}:{[k]:el.value};
