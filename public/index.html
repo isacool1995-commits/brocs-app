@@ -587,7 +587,7 @@ body.rail-min .drawer.page{left:0}
 .wid .wb .btn{justify-content:center}
 .wid-add{color:var(--accent);font-weight:700;background:none;border:0;text-align:left;cursor:pointer;padding:2px}
 .dleft{overflow-y:auto;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:14px;padding:14px 18px 24px}
-.dtop{display:flex;justify-content:space-between;gap:8px;margin:0 -8px}
+.dtop{display:flex;justify-content:flex-end;gap:8px;margin:0 -8px}
 .cf-block{display:flex;flex-direction:column;gap:12px;padding-top:12px;border-top:1px solid var(--line)}
 .ms{position:relative}
 .ms-sum{height:36px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:0 30px 0 10px;font-size:14px;letter-spacing:0;text-transform:none;display:flex;align-items:center;cursor:pointer;list-style:none;position:relative;font-weight:600;color:var(--fg)}
@@ -2634,7 +2634,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   const mp=o.isNew?'card':(o.mpane||'feed');
   $('#overlay').innerHTML='<aside class="drawer page m-'+mp+'" role="dialog" aria-label="Сделка"><div class="mtabs"><button type="button" class="btn sm ghost" data-a="close" aria-label="Закрыть">←</button><span class="mt-t">'+esc(d.title||'Новая сделка')+'</span>'+(o.isNew?'':'<div class="seg" role="tablist"><button type="button" role="tab" data-a="mpane" data-v="feed" aria-pressed="'+(mp==='feed')+'">Чат</button><button type="button" role="tab" data-a="mpane" data-v="card" aria-pressed="'+(mp==='card')+'">Карточка</button></div>')+'</div><div class="dbody">'+
    '<div class="dleft">'+
-    '<div class="dtop"><button class="btn sm ghost" data-a="close" title="Вернуться к списку">← Назад</button><span style="display:flex;gap:4px">'+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
+    '<div class="dtop"><span style="display:flex;gap:4px">'+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
     '<input class="dtitle" id="d-title" form="dealForm" required value="'+esc(d.title)+'" placeholder="Название сделки" aria-label="Название сделки">'+
     '<div class="dmeta">'+(o.isNew?'Новая сделка':'Создана '+esc(fmtDate(d.createdAt,true)))+'</div>'+
     '<div class="tags-row" id="dTags"></div>'+
