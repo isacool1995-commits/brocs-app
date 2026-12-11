@@ -339,6 +339,7 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);min-width:0}
 .panel>header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
 .panel>header h2{font-size:15px;font-weight:800;margin-right:auto}
+.panels.folds{align-items:start}
 .panel>header.fold{cursor:pointer;user-select:none}
 .panel>header.fold[aria-expanded="false"]{border-bottom:0}
 .panel>header.fold:hover{background:var(--accent-soft)}
@@ -1831,7 +1832,7 @@ function vReports(){
   const sum=a=>a.reduce((s,d)=>s+(+d.budget||0),0);
   let h='<div class="vh"><h1>Аналитика</h1><div class="seg">'+[['month','Месяц'],['quarter','Квартал'],['year','Год'],['all','Всё время']].map(([k,l])=>'<button data-a="period" data-v="'+k+'" aria-pressed="'+(S.period===k)+'">'+l+'</button>').join('')+'</div></div>';
   h+='<div class="tiles">'+tile('Выручка',rub(sum(won)),won.length+' '+plural(won.length,'успешная сделка','успешные сделки','успешных сделок'))+tile('Средний чек',won.length?rub(sum(won)/won.length):'—','по успешным сделкам')+tile('Конверсия',closed.length?Math.round(won.length/closed.length*100)+'%':'—',won.length+' успешно из '+closed.length)+tile('Потеряно',rub(sum(lost)),lost.length+' '+plural(lost.length,'отказ','отказа','отказов'))+'</div>';
-  h+='<div class="panels">'+pipelines().map(p=>{ const po=open.filter(d=>dealPipe(d)===p.id);
+  h+='<div class="panels folds">'+pipelines().map(p=>{ const po=open.filter(d=>dealPipe(d)===p.id);
     const st=stagesOf(p.id).map(s=>{ const ds=po.filter(d=>d.stage===s.id); return {s,n:ds.length,v:sum(ds)} }); const maxN=Math.max(1,...st.map(x=>x.n));
     const on=repOpen().includes(p.id);
     return '<section class="panel"><header class="fold" data-a="rep-fold" data-id="'+esc(p.id)+'" aria-expanded="'+on+'"><h2><button type="button" class="fold-btn" aria-expanded="'+on+'"><span class="fold-ic" aria-hidden="true">▶</span>'+esc(p.name)+': в работе</button></h2><span class="pill num">'+po.length+' · '+rub(sum(po))+'</span></header>'+(!on?'':po.length?'<div class="bars">'+st.map(x=>'<div class="bar"><span class="lbl">'+esc(x.s.name)+'</span><span class="track"><span class="fill" style="display:block;width:'+(x.n/maxN*100)+'%;background:'+x.s.color+'"></span></span><span class="val num"><b style="color:var(--fg)">'+x.n+'</b> · '+rub(x.v)+'</span></div>').join('')+'</div>':emptyBox('Нет сделок в работе','Здесь появится распределение по этапам.'))+'</section>' }).join('');
