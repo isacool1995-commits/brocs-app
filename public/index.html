@@ -2487,8 +2487,11 @@ function vSetup(){
   return h }
 
 // ---------- окна ----------
-function closeOverlay(){ S.overlay=null; $('#overlay').innerHTML=''; syncHash() }
-function openOverlay(o){ S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
+// Открытая карточка — отдельная запись в истории браузера: «Назад» в браузере закрывает её, как в amoCRM
+let ovPushed=false, ovSkipPop=false;
+function closeOverlay(){ S.overlay=null; $('#overlay').innerHTML=''; if(ovPushed){ ovPushed=false; ovSkipPop=true; history.back() } else syncHash() }
+window.addEventListener('popstate',()=>{ if(ovSkipPop){ ovSkipPop=false; return } if(S.overlay&&ovPushed){ ovPushed=false; S.overlay=null; $('#overlay').innerHTML=''; $('#confirmLayer').innerHTML='' } });
+function openOverlay(o){ if(!S.overlay&&!ovPushed&&!S.pendingOpen){ try{ history.pushState({ov:1},'',location.href); ovPushed=true }catch(e){} } S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
 function applyLock(o){ const root=$('#overlay'); applyPerms(root); const ent={deal:'deals',task:'tasks',contact:'contacts',company:'companies'}[o.kind];
   if(!ent||o.isNew||S.overlay!==o) return; const rec=S[ent][o.id]; if(!rec) return; const ed=can(ent,'edit',rec), dl=can(ent,'del',rec);
   root.querySelectorAll('[data-a="deal-del"],[data-a="task-del"],[data-a="contact-del"],[data-a="company-del"]').forEach(b=>{ b.hidden=!dl });
@@ -2631,7 +2634,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   const mp=o.isNew?'card':(o.mpane||'feed');
   $('#overlay').innerHTML='<aside class="drawer page m-'+mp+'" role="dialog" aria-label="Сделка"><div class="mtabs"><button type="button" class="btn sm ghost" data-a="close" aria-label="Закрыть">←</button><span class="mt-t">'+esc(d.title||'Новая сделка')+'</span>'+(o.isNew?'':'<div class="seg" role="tablist"><button type="button" role="tab" data-a="mpane" data-v="feed" aria-pressed="'+(mp==='feed')+'">Чат</button><button type="button" role="tab" data-a="mpane" data-v="card" aria-pressed="'+(mp==='card')+'">Карточка</button></div>')+'</div><div class="dbody">'+
    '<div class="dleft">'+
-    '<div class="dtop"><button class="btn sm ghost" data-a="close">← Закрыть</button><span style="display:flex;gap:4px">'+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
+    '<div class="dtop"><button class="btn sm ghost" data-a="close" title="Вернуться к списку">← Назад</button><span style="display:flex;gap:4px">'+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
     '<input class="dtitle" id="d-title" form="dealForm" required value="'+esc(d.title)+'" placeholder="Название сделки" aria-label="Название сделки">'+
     '<div class="dmeta">'+(o.isNew?'Новая сделка':'Создана '+esc(fmtDate(d.createdAt,true)))+'</div>'+
     '<div class="tags-row" id="dTags"></div>'+
