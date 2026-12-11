@@ -345,7 +345,8 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .rep-line{display:flex;flex-wrap:wrap;gap:8px 22px;padding:12px 16px;border-bottom:1px solid var(--line)}
 .rep-sub{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:800;margin-bottom:4px}
 .rep-tbl{min-width:560px}
-.rep-tbl td .track{display:block}
+.rep-tbl td .track{display:block;height:10px;background:var(--surface-2);border-radius:5px;overflow:hidden}
+.rep-tbl td .fill{height:100%;border-radius:5px}
 .rep-tbl .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
 .rep-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .panel .rep-2{padding:14px 16px}
@@ -370,8 +371,10 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .linkbtn{all:unset;color:var(--accent);cursor:pointer;font-weight:600}
 .linkbtn:hover{text-decoration:underline}
 .linkbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
-.ev-tbl td{vertical-align:top}
-.ev-aft{max-width:420px;overflow-wrap:anywhere}
+.ev-tbl{table-layout:fixed;min-width:980px}
+.ev-tbl th:nth-child(1){width:120px}.ev-tbl th:nth-child(2){width:120px}.ev-tbl th:nth-child(3){width:78px}.ev-tbl th:nth-child(4){width:20%}.ev-tbl th:nth-child(5){width:15%}.ev-tbl th:nth-child(6){width:12%}
+.ev-tbl td{vertical-align:top;overflow-wrap:anywhere}
+.ev-aft .clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 @media (max-width:900px){.rep-2{grid-template-columns:minmax(0,1fr)}.call-row{grid-template-columns:minmax(0,1fr)}}
 .panels.folds{grid-template-columns:minmax(0,1fr);gap:10px}
 .panel>header.fold{cursor:pointer;user-select:none}
@@ -1923,9 +1926,9 @@ function vRepSummary(){ const per=repPeriod(); let u=S.repUnit||'week'; const da
   const ch=D.chart||[], mx=Math.max(1,...ch.map(x=>Math.max(x.n,x.won))), W=800, H=200, px=i=>ch.length<2?W/2:i*(W-40)/(ch.length-1)+20, py=v=>H-20-v/mx*(H-40);
   const line=(k,col)=>'<polyline fill="none" stroke="'+col+'" stroke-width="2.5" points="'+ch.map((x,i)=>px(i).toFixed(1)+','+py(x[k]).toFixed(1)).join(' ')+'"/>'+ch.map((x,i)=>'<circle cx="'+px(i).toFixed(1)+'" cy="'+py(x[k]).toFixed(1)+'" r="3" fill="'+col+'"><title>'+esc(fmtDate(x.d))+': '+x[k]+'</title></circle>').join('');
   const step=Math.max(1,Math.ceil(ch.length/8));
-  h+='<section class="panel"><header><h2>Сделки</h2><span class="rep-legend"><i style="background:var(--accent)"></i>новые <i style="background:var(--ok)"></i>успешные</span></header><div style="padding:8px 12px"><svg viewBox="0 0 '+W+' '+H+'" class="rep-chart" role="img" aria-label="Новые и успешные сделки по периодам">'+
+  h+='<section class="panel"><header><h2>Сделки</h2><span class="rep-legend"><i style="background:#2F6FDB"></i>новые <i style="background:#E0A800"></i>успешные</span></header><div style="padding:8px 12px"><svg viewBox="0 0 '+W+' '+H+'" class="rep-chart" role="img" aria-label="Новые и успешные сделки по периодам">'+
     [0,.25,.5,.75,1].map(k=>'<line x1="20" x2="'+(W-20)+'" y1="'+py(mx*k)+'" y2="'+py(mx*k)+'" class="g"/><text x="0" y="'+(py(mx*k)-3)+'" class="l">'+Math.round(mx*k)+'</text>').join('')+
-    line('n','var(--accent)')+line('won','var(--ok)')+ch.map((x,i)=>i%step?'':'<text x="'+px(i)+'" y="'+(H-4)+'" class="l" text-anchor="middle">'+esc(fmtDate(x.d))+'</text>').join('')+'</svg></div></section>';
+    line('n','#2F6FDB')+line('won','#E0A800')+ch.map((x,i)=>i%step?'':'<text x="'+px(i)+'" y="'+(H-4)+'" class="l" text-anchor="middle">'+esc(fmtDate(x.d))+'</text>').join('')+'</svg></div></section>';
   const pct=(n,t)=>t?Math.round(n/t*100)+'%':'0%', all=S.repSumAll||{};
   const listBox=(key,title,rows,total,lab)=>{ const show=all[key]?rows:rows.slice(0,6), rest=rows.slice(6);
     return '<div class="rep-list"><div class="rep-sub">'+title+'</div>'+show.map(x=>'<div class="rep-li"><b class="num">'+pct(x.n,total)+'</b><span>'+esc(lab(x))+'<small class="num">'+x.n+' · '+(x.v!=null?rub(x.v):'')+'</small></span></div>').join('')+
@@ -1970,7 +1973,7 @@ function vRepEvents(){ const t=dayStart(), today=ymd(t);
   const OBJ={msg:'Беседа',call:'Звонок',stage:'Сделка',note:'Сделка',deal:'Сделка',task:'Задача'};
   const author=x=>x.who?memberName(x.who):/^Входящ/.test(x.ev)?'Клиент':'Робот';
   h+='<section class="panel"><header><h2>'+D.items.length+(D.items.length>=500?'+':'')+' '+plural(D.items.length,'событие','события','событий')+'</h2></header><div style="overflow-x:auto"><table class="rep-tbl ev-tbl"><thead><tr><th>Дата</th><th>Автор</th><th>Объект</th><th>Название</th><th>Событие</th><th>Значение до</th><th>Значение после</th></tr></thead><tbody>'+
-    (D.items.length?D.items.map(x=>'<tr><td class="num" style="white-space:nowrap">'+esc(fmtDate(x.at,true))+'</td><td>'+esc(author(x))+'</td><td>'+(OBJ[x.kind]||'')+'</td><td>'+(x.deal?'<button type="button" class="linkbtn" data-a="open-deal" data-id="'+esc(x.deal)+'">'+esc(x.title||'Сделка')+'</button>':'')+'</td><td>'+esc(x.ev)+'</td><td>'+(x.bef?'<span class="pill">'+esc(x.bef)+'</span>':'')+'</td><td class="ev-aft">'+(x.kind==='stage'?'<span class="pill">'+esc(x.aft)+'</span>':esc(x.aft))+'</td></tr>').join(''):'<tr><td colspan="7">За эти дни событий нет</td></tr>')+'</tbody></table></div></section>';
+    (D.items.length?D.items.map(x=>'<tr><td class="num" style="white-space:nowrap">'+esc(fmtDate(x.at,true))+'</td><td>'+esc(author(x))+'</td><td>'+(OBJ[x.kind]||'')+'</td><td>'+(x.deal?'<button type="button" class="linkbtn" data-a="open-deal" data-id="'+esc(x.deal)+'">'+esc(x.title||'Сделка')+'</button>':'')+'</td><td>'+esc(x.ev)+'</td><td>'+(x.bef?'<span class="pill">'+esc(x.bef)+'</span>':'')+'</td><td class="ev-aft">'+(x.kind==='stage'?'<span class="pill">'+esc(x.aft)+'</span>':'<span class="clamp" title="'+esc(x.aft)+'">'+esc(x.aft)+'</span>')+'</td></tr>').join(''):'<tr><td colspan="7">За эти дни событий нет</td></tr>')+'</tbody></table></div></section>';
   return h+(D.items.length>=500?'<p class="set-hint">Показаны последние 500 событий. Сузьте период, сотрудника или тип события.</p>':'') }
 
 // Звонки: входящие и исходящие по сотрудникам, длительность, недавние звонки
