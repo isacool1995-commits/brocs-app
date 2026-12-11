@@ -137,11 +137,13 @@ module.exports = async (req, res) => {
       const chatId = contact['chat_' + channel] || (channel === 'whatsapp' ? normPhone(contact.phoneNorm || contact.phone) : '');
       if (!chatId) return res.status(400).json({ error: 'У контакта нет ' + (channel === 'whatsapp' ? 'телефона' : 'чата ' + NAMES[channel]) + '.' });
       const crmMessageId = newId();
-      // Сотрудники в Wazzup — это пользователи amoCRM, поэтому автора указываем по amoId. Не принял — отправляем без автора.
+      // Автор сообщения — сотрудник «Брокс» в Wazzup (broks-<id>). Нет такого пользователя — заводим и повторяем; не вышло — отправляем без автора.
       // Текст и файл в Wazzup — разные сообщения: сначала текст, затем файл
-      const sendOne = async extra => { const msg = Object.assign({ channelId: ch.id, chatType: channel, chatId, crmMessageId: newId() }, extra);
-        let rr = await wz('POST', 'message', me.amoId ? Object.assign({ crmUserId: String(me.amoId) }, msg) : msg);
-        if (!rr.ok && me.amoId) rr = await wz('POST', 'message', Object.assign({}, msg, { crmMessageId: newId() }));
+      const wid = 'broks-' + user.id;
+      const sendOne = async extra => { const msg = Object.assign({ channelId: ch.id, chatType: channel, chatId }, extra);
+        let rr = await wz('POST', 'message', Object.assign({ crmUserId: wid, crmMessageId: newId() }, msg));
+        if (!rr.ok) { await wz('POST', 'users', [{ id: wid, name: String(me.name || 'Сотрудник').slice(0, 150) }]); rr = await wz('POST', 'message', Object.assign({ crmUserId: wid, crmMessageId: newId() }, msg)); }
+        if (!rr.ok) rr = await wz('POST', 'message', Object.assign({ crmMessageId: newId() }, msg));
         return rr; };
       let r = text ? await sendOne({ text }) : null, fr = null;
       if ((!r || r.ok) && file) { fr = await sendOne({ contentUri: file.url }); if (!r) r = fr; }
@@ -218,12 +220,18 @@ module.exports = async (req, res) => {
       if (!c.ok) return res.status(400).json({ error: c.status === 401 ? 'Wazzup не принял API-ключ. Проверьте WAZZUP_API_KEY в Vercel.' : wzError(c) });
       const channels = (Array.isArray(c.body) ? c.body : []).map(x => ({ id: x.channelId, transport: x.transport, phone: x.plainId || '', state: x.state || '', name: x.name || '' }));
       await putDoc('config', 'messaging_wz', { channels, at: new Date().toISOString() });
+      // Все сотрудники — пользователи Wazzup: в кабинете Wazzup им выбирают роли, без роли окно чатов не пускает
+      const mr = await sb('/rest/v1/docs?col=eq.members&select=id,data');
+      const people = (Array.isArray(mr.body) ? mr.body : []).filter(x => x.data && !x.data.blocked && !x.data.pending)
+        .map(x => ({ id: 'broks-' + x.id, name: String(x.data.name || x.data.email || 'Сотрудник').slice(0, 150) }));
+      let users = null;
+      for (let i = 0; i < people.length; i += 100) { const u = await wz('POST', 'users', people.slice(i, i + 100)); users = u.ok ? (users || 0) + people.slice(i, i + 100).length : wzError(u); if (!u.ok) break; }
       let hook = null;
       if (body(req).hook) {
         const w = await wz('PATCH', 'webhooks', { webhooksUri: RELAY + '&k=' + hookToken(), subscriptions: { messagesAndStatuses: true, contactsAndDealsCreation: false } });
         hook = w.ok ? 'ok' : wzError(w);
       }
-      return res.json({ ok: true, channels, hook });
+      return res.json({ ok: true, channels, hook, users });
     }
 
     return res.status(400).json({ error: 'Неизвестное действие.' });

@@ -3337,7 +3337,7 @@ const A={
   'msg-provider':el=>{ saveConfig('messaging',{provider:el.dataset.v}).then(ok=>{ if(ok){ toast(el.dataset.v==='wazzup'?'Мессенджеры: Wazzup':'Мессенджеры: ProfitBot'); render() } }) },
   'wz-setup':async el=>{ el.disabled=true; el.textContent='Подключаем…'; const {data:{session}}=await sb.auth.getSession();
     try{ const r=await fetch('/api/wz?a=setup',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({hook:true})}); const j=await r.json().catch(()=>({}));
-      S.wzSetup=r.ok?j:{error:j.error||'Сервер не ответил'} }catch(e){ S.wzSetup={error:'Нет связи с сервером'} } render() },
+      S.wzSetup=r.ok?j:{error:j.error||'Сервер не ответил'}; if(r.ok) toast('Каналы обновлены'+(typeof j.users==='number'?'. Сотрудников в Wazzup: '+j.users+' — выберите им роли в кабинете Wazzup':j.users?'. Сотрудники в Wazzup не заведены: '+j.users:'')) }catch(e){ S.wzSetup={error:'Нет связи с сервером'} } render() },
   'sip-open':()=>openOverlay({kind:'sip'}),
   'sip-on':()=>{ sipSave({on:true}); SIP.tried=true;
     if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia) navigator.mediaDevices.getUserMedia({audio:true}).then(st=>st.getTracks().forEach(t=>t.stop())).catch(()=>toast('Разрешите доступ к микрофону, иначе собеседник вас не услышит'));
