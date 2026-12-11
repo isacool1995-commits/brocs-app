@@ -1,5 +1,5 @@
 // Отправка сообщения клиенту из карточки сделки через Profit Bot.
-const { URL_, ANON, caller, body, configured } = require('./_sb');
+const { URL_, ANON, caller, body, configured, isAdmin } = require('./_sb');
 const { CHANNELS, ourNumbers, isOur, normPhone, digits, getDoc, putDoc } = require('./_chat');
 
 const KEY = process.env.PROFITBOT_API_KEY || '';
@@ -12,6 +12,10 @@ module.exports = async (req, res) => {
   const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   const user = await caller(req);
   if (!user) return res.status(401).json({ error: 'Сессия истекла. Войдите заново.' });
+  // Писать с номеров ProfitBot можно не всем: руководитель снимает галочку в карточке сотрудника
+  const me = await getDoc('members', user.id);
+  if (!me || me.blocked) return res.status(403).json({ error: 'Нет доступа.' });
+  if (me.pbNo && !isAdmin(me)) return res.status(403).json({ error: 'Вам закрыт доступ к номерам ProfitBot. Пишите с номера Wazzup или обратитесь к руководителю.' });
   const b = body(req);
   // Проверка ключа без отправки: на пустой запрос ProfitBot отвечает 401 при чужом ключе и ошибкой данных при верном.
   if (req.query && req.query.a === 'check') {

@@ -2380,7 +2380,8 @@ function sipRing(on){ clearInterval(SIP.ringT); if(!on) return;
     const beep=()=>{ const o=ctx.createOscillator(), g=ctx.createGain(); o.frequency.value=480; g.gain.value=.09; o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime+1) };
     beep(); SIP.ringT=setInterval(beep,3000) }catch(e){} }
 // Номера WhatsApp, с которых пишет «Брокс» («Настройки → Мессенджеры»).
-function waNumbers(){ const l=wzChannels('whatsapp').filter(c=>c.state==='active').map(c=>normPhone(c.phone)).filter(Boolean); pbNumbers().forEach(n=>{ if(!l.includes(n)) l.push(n) }); return l }
+const pbAllowed=()=>isBoss()||!((S.members[S.me]||{}).pbNo);
+function waNumbers(){ const l=wzChannels('whatsapp').filter(c=>c.state==='active').map(c=>normPhone(c.phone)).filter(Boolean); (pbAllowed()?pbNumbers():[]).forEach(n=>{ if(!l.includes(n)) l.push(n) }); return l }
 const waViaName=n=>waVia(n)==='profitbot'?'ProfitBot':'Wazzup';
 // Плашка «Идёт звонок»: появляется при звонке из сделки и при входящем, гаснет по событию завершения из onlinePBX.
 function callBar(x){ if(S.call&&S.call.sip) return; S.call=Object.assign({at:now()},x); clearInterval(S.callT); drawCallBar(); S.callT=setInterval(tickCallBar,1000) }
@@ -2884,6 +2885,7 @@ function drawMember(){ const o=S.overlay; const m=o.isNew?{name:'',role:'Мен�
      '<div class="f">Пароль<div class="crow"><input class="inp" id="m-pass" type="text" autocomplete="off" style="flex:1;min-width:0" placeholder="Не меньше 6 символов"><button type="button" class="btn sm" data-a="gen-pass">Придумать</button></div></div>'
      :'<p style="margin:0;color:var(--muted)">Почта для входа: <b>'+esc(m.email||'—')+'</b></p>')+
    (o.isNew?'':'<div class="grid2"><label class="f">Внутренний номер onlinePBX<input class="inp num" id="m-ext" inputmode="numeric" maxlength="6" value="'+esc(m.ext||'')+'" placeholder="например, 101"></label><label class="f">Мобильный для звонков из CRM<input class="inp num" id="m-mob" type="tel" value="'+esc(m.mob?'+'+m.mob:'')+'" placeholder="+7 7__ ___ __ __"></label></div>')+
+   (o.isNew||!pbOn()?'':'<label class="chk-l" style="margin:2px 0"><input type="checkbox" id="m-pb"'+(m.pbNo?'':' checked')+'> Может писать с номеров ProfitBot ('+esc(pbNumbers().map(fmtPhone).join(', '))+')</label>')+
    '<label class="f">Отдел<select class="inp" id="m-dept"><option value="">Без отдела</option>'+departments().map(d=>'<option value="'+esc(d.id)+'"'+(m.dept===d.id?' selected':'')+'>'+esc(d.name)+'</option>').join('')+'</select></label>'+
    '<label class="f">Профиль доступа<select class="inp" id="m-access"'+(self?' disabled':'')+'>'+roles().map(x=>'<option value="'+esc(x.id)+'"'+(x.id===r.id?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select></label>'+
    (self?'<p style="margin:0;color:var(--muted);font-size:12.5px">Свой профиль доступа поменять нельзя, чтобы случайно не потерять права администратора.</p>':'')+
@@ -2901,6 +2903,7 @@ async function saveMember(){ const o=S.overlay; const name=$('#m-name').value.tr
   const m=Object.assign({},prev,{name,dept}); delete m.label;
   const ext=$('#m-ext')?$('#m-ext').value.replace(/\D/g,''):(prev.ext||''); if(ext) m.ext=ext; else delete m.ext;
   const mob=$('#m-mob')?normPhone($('#m-mob').value):(prev.mob||''); if(mob) m.mob=mob; else delete m.mob;
+  if($('#m-pb')){ if($('#m-pb').checked) delete m.pbNo; else m.pbNo=true }
   if($('#m-mob')&&$('#m-mob').value.trim()&&!mob){ toast('Проверьте мобильный: нужен номер вида +7 701 123 45 67'); return }
   if(ext&&team().some(x=>x.id!==id&&x.ext===ext)){ toast('Внутренний номер '+ext+' уже у другого сотрудника'); return }
   if(id!==S.me){ m.access=access; const rr=roles().find(x=>x.id===access); m.role=rr&&rr.manage?'Руководитель':'Менеджер' }
