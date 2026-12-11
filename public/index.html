@@ -2433,6 +2433,15 @@ function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), cal
   if(pbN.length) h+=waBlock('ProfitBot','#3B5BDB',pbN,wzN.length?'':'<button type="button" class="btn sm wa-btn" data-a="wa-open">Открыть переписку</button>');
   if(pbxOn()) h+='<details class="wid" open><summary style="background:#2F6FDB">📞 Телефония</summary><div class="wb">'+
     '<div style="color:var(--muted)">Звонков в сделке: '+calls+'</div>'+(ph?'<button type="button" class="btn sm primary" data-a="pbx-call">Позвонить '+esc(fmtPhone(ph))+'</button>':'<div style="color:var(--warn)">У контакта нет телефона</div>')+'</div></details>';
+  if(d.lead&&typeof d.lead==='object'){ const L=d.lead, kv=o=>Object.entries(o||{}).map(([k,v])=>'<div><span style="color:var(--muted)">'+esc(k)+':</span> <span style="overflow-wrap:anywhere">'+esc(v)+'</span></div>').join('');
+    h+='<details class="wid" open><summary style="background:#7048E8">🌐 Заявка с сайта</summary><div class="wb">'+
+      (L.id?'<div><span style="color:var(--muted)">Номер заявки:</span> <span class="num">'+esc(L.id)+'</span></div>':'')+
+      (L.at?'<div><span style="color:var(--muted)">Получена:</span> '+esc(fmtDate(L.at,true))+'</div>':'')+
+      (L.source?'<div><span style="color:var(--muted)">Источник:</span> <b>'+esc(L.source)+'</b></div>':'')+
+      (L.page?'<div style="overflow-wrap:anywhere"><span style="color:var(--muted)">Страница:</span> '+(/^https?:///i.test(L.page)?'<a href="'+esc(L.page)+'" target="_blank" rel="noopener noreferrer">'+esc(L.page)+'</a>':esc(L.page))+'</div>':'')+
+      kv(L.utm)+kv(L.click_ids)+
+      ((L.quiz||[]).length?'<div style="font-weight:700;margin-top:4px">Ответы квиза</div>'+L.quiz.map(x=>'<div><div style="color:var(--muted)">'+esc(x.q)+'</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(x.a||'—')+'</div></div>').join(''):'')+
+      '</div></details>' }
   if((d.pinned||[]).length) h+='<details class="wid"><summary style="background:#C9A227">📌 Закреплено · '+d.pinned.length+'</summary><div class="wb"><button type="button" class="btn sm" data-a="pins-goto">Показать в ленте</button></div></details>';
   if(isBoss()) h+='<button type="button" class="wid-add" data-a="wid-add">+ Добавить виджеты</button>';
   return h+'</aside>' }
