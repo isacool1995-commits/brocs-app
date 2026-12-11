@@ -1303,13 +1303,13 @@ function buildHash(){ const q=new URLSearchParams();
   if(S.view==='reports'&&S.repTab&&S.repTab!=='sales') q.set('r',S.repTab);
   const o=S.overlay; if(o&&!o.isNew&&o.id&&/^(deal|contact|company|task)$/.test(o.kind)) q.set('o',o.kind+':'+o.id);
   const qs=q.toString(); return '#'+S.view+(qs?'?'+qs:'') }
-function syncHash(){ if(S.pendingOpen) return; const h=buildHash(); if(location.hash!==h){ try{ history.replaceState(null,'',location.pathname+location.search+h) }catch(e){} } }
+function syncHash(){ if(S.pendingOpen) return; const h=buildHash(); if(location.hash!==h){ try{ history.replaceState(history.state,'',location.pathname+location.search+h) }catch(e){} } }
 // После загрузки данных открываем карточку из адреса; старую сделку сначала подгружаем из базы.
 async function restoreOpen(){ const p=S.pendingOpen; if(!p) return;
   const col={deal:'deals',contact:'contacts',company:'companies',task:'tasks'}[p.kind];
   if(!S[col][p.id]&&p.kind==='deal'&&sb) await loadDealFull(p.id);
   S.pendingOpen=null; if(S[col][p.id]) openOverlay({kind:p.kind,id:p.id}); syncHash() }
-window.addEventListener('hashchange',()=>{ readHash(); render(true) });
+window.addEventListener('hashchange',()=>{ readHash(); if(S.pendingOpen&&S.overlay&&S.overlay.id===S.pendingOpen.id) S.pendingOpen=null; render(true) });
 function go(v){ if(S.overlay&&S.overlay.kind==='deal'){ S.overlay=null; $('#overlay').innerHTML='' } S.view=v; render(true); syncHash(); window.scrollTo(0,0) }
 
 // ---------- отрисовка ----------
@@ -2490,7 +2490,11 @@ function vSetup(){
 // Открытая карточка — отдельная запись в истории браузера: «Назад» в браузере закрывает её, как в amoCRM
 let ovPushed=false, ovSkipPop=false;
 function closeOverlay(){ S.overlay=null; $('#overlay').innerHTML=''; if(ovPushed){ ovPushed=false; ovSkipPop=true; history.back() } else syncHash() }
-window.addEventListener('popstate',()=>{ if(ovSkipPop){ ovSkipPop=false; return } if(S.overlay&&ovPushed){ ovPushed=false; S.overlay=null; $('#overlay').innerHTML=''; $('#confirmLayer').innerHTML='' } });
+window.addEventListener('popstate',e=>{ if(ovSkipPop){ ovSkipPop=false; return }
+  if(S.overlay&&ovPushed){ ovPushed=false; S.overlay=null; $('#overlay').innerHTML=''; $('#confirmLayer').innerHTML=''; return }
+  // «Вперёд» на запись открытой карточки: открываем её снова, новую запись в истории не добавляем
+  const o=new URLSearchParams(location.hash.split('?')[1]||'').get('o');
+  if(e.state&&e.state.ov&&!S.overlay&&o&&/^(deal|contact|company|task):/.test(o)){ const i=o.indexOf(':'); ovPushed=true; S.pendingOpen={kind:o.slice(0,i),id:o.slice(i+1)}; restoreOpen() } });
 function openOverlay(o){ if(!S.overlay&&!ovPushed&&!S.pendingOpen){ try{ history.pushState({ov:1},'',location.href); ovPushed=true }catch(e){} } S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
 function applyLock(o){ const root=$('#overlay'); applyPerms(root); const ent={deal:'deals',task:'tasks',contact:'contacts',company:'companies'}[o.kind];
   if(!ent||o.isNew||S.overlay!==o) return; const rec=S[ent][o.id]; if(!rec) return; const ed=can(ent,'edit',rec), dl=can(ent,'del',rec);
