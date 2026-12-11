@@ -339,6 +339,13 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);min-width:0}
 .panel>header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
 .panel>header h2{font-size:15px;font-weight:800;margin-right:auto}
+.panel>header.fold{cursor:pointer;user-select:none}
+.panel>header.fold[aria-expanded="false"]{border-bottom:0}
+.panel>header.fold:hover{background:var(--accent-soft)}
+.fold-btn{all:unset;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.fold-btn:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px}
+.fold-ic{display:inline-block;width:12px;transition:transform .15s;color:var(--muted)}
+.panel>header.fold[aria-expanded="true"] .fold-ic{transform:rotate(90deg)}
 .panel .body{padding:6px 0}
 .empty{padding:22px 16px;color:var(--muted);text-align:center}
 .empty b{display:block;color:var(--fg);margin-bottom:4px}
@@ -1814,6 +1821,7 @@ function vContacts(){
   const dash=v=>v?esc(v):'<span style="color:var(--muted)">—</span>';
   return h+'<div class="tablewrap"><table style="min-width:900px"><thead><tr><th>Бренд</th><th>Город</th><th>ИП / ТОО</th><th>Режим</th><th>Кто платит</th><th>Оплата</th><th class="r">Сделок</th></tr></thead><tbody>'+cos.slice(0,LIM).map(c=>'<tr data-a="open-company" data-id="'+esc(c.id)+'"><td><b>'+esc(c.name)+'</b>'+(c.bin?'<div class="num" style="color:var(--muted);font-size:12.5px">БИН/ИИН '+esc(c.bin)+'</div>':'')+'</td><td>'+dash(c.city)+'</td><td>'+dash(c.form)+'</td><td>'+(c.tax?'<span class="pill'+(c.tax===TAX[0]?' warn':'')+'">'+esc(c.tax===TAX[0]?'Общеустановленный':'Спецрежим')+'</span>':dash(''))+'</td><td>'+dash(c.payer)+'</td><td>'+(c.pay?'<span class="tag">'+esc(c.pay)+'</span>':dash(''))+'</td><td class="r num">'+dealCount('company',c.id)+'</td></tr>').join('')+'</tbody></table></div>' }
 
+const repOpen=()=>{ if(!S.repOpen){ try{ S.repOpen=JSON.parse(localStorage.getItem('broks.repOpen')||'[]') }catch(e){ S.repOpen=[] } } return S.repOpen };
 function vReports(){
   if(!allowedViews().includes('reports')) return '<div class="vh"><h1>Аналитика</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Доступ к аналитике открывает руководитель.')+'</div>';
   const from={month:(()=>{const d=dayStart();d.setDate(1);return d})(),quarter:(()=>{const d=dayStart();d.setDate(1);d.setMonth(Math.floor(d.getMonth()/3)*3);return d})(),year:(()=>{const d=dayStart();d.setMonth(0,1);return d})(),all:new Date(0)}[S.period];
@@ -1825,7 +1833,8 @@ function vReports(){
   h+='<div class="tiles">'+tile('Выручка',rub(sum(won)),won.length+' '+plural(won.length,'успешная сделка','успешные сделки','успешных сделок'))+tile('Средний чек',won.length?rub(sum(won)/won.length):'—','по успешным сделкам')+tile('Конверсия',closed.length?Math.round(won.length/closed.length*100)+'%':'—',won.length+' успешно из '+closed.length)+tile('Потеряно',rub(sum(lost)),lost.length+' '+plural(lost.length,'отказ','отказа','отказов'))+'</div>';
   h+='<div class="panels">'+pipelines().map(p=>{ const po=open.filter(d=>dealPipe(d)===p.id);
     const st=stagesOf(p.id).map(s=>{ const ds=po.filter(d=>d.stage===s.id); return {s,n:ds.length,v:sum(ds)} }); const maxN=Math.max(1,...st.map(x=>x.n));
-    return '<section class="panel"><header><h2>'+esc(p.name)+': в работе</h2><span class="pill num">'+po.length+' · '+rub(sum(po))+'</span></header>'+(po.length?'<div class="bars">'+st.map(x=>'<div class="bar"><span class="lbl">'+esc(x.s.name)+'</span><span class="track"><span class="fill" style="display:block;width:'+(x.n/maxN*100)+'%;background:'+x.s.color+'"></span></span><span class="val num"><b style="color:var(--fg)">'+x.n+'</b> · '+rub(x.v)+'</span></div>').join('')+'</div>':emptyBox('Нет сделок в работе','Здесь появится распределение по этапам.'))+'</section>' }).join('');
+    const on=repOpen().includes(p.id);
+    return '<section class="panel"><header class="fold" data-a="rep-fold" data-id="'+esc(p.id)+'" aria-expanded="'+on+'"><h2><button type="button" class="fold-btn" aria-expanded="'+on+'"><span class="fold-ic" aria-hidden="true">▶</span>'+esc(p.name)+': в работе</button></h2><span class="pill num">'+po.length+' · '+rub(sum(po))+'</span></header>'+(!on?'':po.length?'<div class="bars">'+st.map(x=>'<div class="bar"><span class="lbl">'+esc(x.s.name)+'</span><span class="track"><span class="fill" style="display:block;width:'+(x.n/maxN*100)+'%;background:'+x.s.color+'"></span></span><span class="val num"><b style="color:var(--fg)">'+x.n+'</b> · '+rub(x.v)+'</span></div>').join('')+'</div>':emptyBox('Нет сделок в работе','Здесь появится распределение по этапам.'))+'</section>' }).join('');
   const ms=team().map(m=>{ const my=deals.filter(d=>d.owner===m.id); const w=won.filter(d=>d.owner===m.id);
     return {m,open:my.filter(isOpen).length,won:w.length,rev:sum(w),od:vis('tasks').filter(t=>t.owner===m.id&&bucket(t)==='overdue').length} }).sort((a,b)=>b.rev-a.rev);
   const byPay=PAYS.concat(['Не указано']).map(p=>{ const ds=won.filter(d=>{ const co=S.companies[d.company]; return ((co&&co.pay)||'Не указано')===p }); return {p,n:ds.length,v:sum(ds)} }); const maxP=Math.max(1,...byPay.map(x=>x.v));
@@ -3065,6 +3074,8 @@ const A={
   'task-day':el=>{ const [y,mo,da]=el.dataset.v.split('-').map(Number); S.taskDate=new Date(y,mo-1,da).getTime(); S.taskMode='day'; try{ localStorage.setItem('broks.tm','day') }catch(e){} syncHash(); render(true) },
   'contact-tab':el=>{ S.contactTab=el.dataset.v; render(true) },
   period:el=>{ S.period=el.dataset.v; render(true) },
+  'rep-fold':el=>{ const id=el.dataset.id, o=repOpen(); S.repOpen=o.includes(id)?o.filter(x=>x!==id):o.concat([id]);
+    try{ localStorage.setItem('broks.repOpen',JSON.stringify(S.repOpen)) }catch(e){} render(true) },
   'stage-add':()=>{ const st=stages().slice(); st.push({id:'s_'+newId(),name:'Новый этап',color:PALETTE[st.length%PALETTE.length]}); putStages(st) },
   'stage-color':el=>putStages(stages().map(s=>s.id===el.dataset.id?Object.assign({},s,{color:el.dataset.v}):s)),
   'stage-up':el=>moveStage(el.dataset.id,-1),
