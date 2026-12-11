@@ -8,6 +8,9 @@ revoke all on public.stat_cache from anon, authenticated;
 
 -- Звонки за период: частичный индекс по дате только для звонков (сообщений в 4 раза больше)
 -- создаётся отдельно: create index concurrently if not exists docs_calls_at on public.docs ((data->>'at')) where col = 'chat' and data->>'type' = 'call';
+-- и так же: docs_deals_created ((data->>'createdAt')) where col = 'deals';
+--           docs_deals_closed ((data->>'closedAt')) where col = 'deals' and data->>'stage' in ('won', 'lost');
+--           docs_deals_open_owner (note_log.sql). Примечания читаются из журнала note_log (note_log.sql).
 
 -- Аналитику видят руководители и те, кому в меню роли открыта «Аналитика»
 create or replace function public.can_reports() returns boolean
@@ -54,11 +57,9 @@ begin
     with mem as (select id, data->>'ext' ext from docs where col = 'members' and coalesce(data->>'ext', '') <> ''),
     od as (select data->>'owner' o, count(*) n, coalesce(sum(nullif(data->>'budget', '')::numeric), 0) v from docs
       where col = 'deals' and coalesce(data->>'stage', '') not in ('won', 'lost', 'cold') group by 1),
-    ud as (select data from docs where col = 'deals' and updated_at >= p_from),
-    won as (select data->>'owner' o, count(*) n, coalesce(sum(nullif(data->>'budget', '')::numeric), 0) v from ud
-      where data->>'stage' = 'won' and (data->>'closedAt') >= f and (data->>'closedAt') < t group by 1),
-    nt as (select n->>'by' o, count(*) n from ud, jsonb_array_elements(case when jsonb_typeof(ud.data->'notes') = 'array' then ud.data->'notes' else '[]'::jsonb end) n
-      where (n->>'at') >= f and (n->>'at') < t and coalesce(n->>'sys', '') <> 'true' and coalesce(n->>'by', '') <> '' group by 1),
+    won as (select data->>'owner' o, count(*) n, coalesce(sum(nullif(data->>'budget', '')::numeric), 0) v from docs
+      where col = 'deals' and data->>'stage' in ('won', 'lost') and data->>'stage' = 'won' and (data->>'closedAt') >= f and (data->>'closedAt') < t group by 1),
+    nt as (select by o, count(*) n from note_log where at >= f and at < t and not sys and by <> '' group by 1),
     ot as (select data->>'owner' o, count(*) n from docs where col = 'tasks' and coalesce(data->>'done', 'false') <> 'true' group by 1),
     cl as (select coalesce(nullif(d.data->>'by', ''), (select m.id from mem m where m.ext = d.data->'call'->>'ext' limit 1), '') o,
         count(*) filter (where d.data->>'dir' = 'in') ci, count(*) filter (where d.data->>'dir' = 'out') co,
@@ -74,9 +75,7 @@ begin
     -- Подробный отчёт по одному сотруднику (p_arg — id сотрудника)
     with mem as (select id, data->>'ext' ext from docs where col = 'members' and coalesce(data->>'ext', '') <> ''),
     my as (select id, data from docs where col = 'deals' and data->>'owner' = p_arg),
-    ud as (select data from docs where col = 'deals' and updated_at >= p_from),
-    nn as (select n from ud, jsonb_array_elements(case when jsonb_typeof(ud.data->'notes') = 'array' then ud.data->'notes' else '[]'::jsonb end) n
-      where n->>'by' = p_arg and (n->>'at') >= f and (n->>'at') < t),
+    nn as (select sys, text from note_log where by = p_arg and at >= f and at < t),
     tk as (select data from docs where col = 'tasks' and data->>'owner' = p_arg and (coalesce(data->>'done', 'false') <> 'true' or updated_at >= p_from)),
     cl as (select d.data x from docs d where d.col = 'chat' and d.data->>'type' = 'call' and (d.data->>'at') >= f and (d.data->>'at') < t
       and coalesce(nullif(d.data->>'by', ''), (select m.id from mem m where m.ext = d.data->'call'->>'ext' limit 1), '') = p_arg)
@@ -93,10 +92,10 @@ begin
         from tk group by 1 order by 2 desc) q), '[]'::jsonb),
       'contacts', (select jsonb_build_object('n', count(*), 'new', count(*) filter (where (data->>'createdAt') >= f and (data->>'createdAt') < t)) from docs where col = 'contacts' and data->>'owner' = p_arg),
       'ev', jsonb_build_object(
-        'deals', (select count(*) from nn where n->>'sys' = 'true' and (n->>'text') like 'Сделка создана%'),
-        'stages', (select count(*) from nn where n->>'sys' = 'true' and (n->>'text') like 'Этап:%'),
-        'notes', (select count(*) from nn where coalesce(n->>'sys', '') <> 'true' and (n->>'text') not like '📎%'),
-        'files', (select count(*) from nn where (n->>'text') like '📎%'),
+        'deals', (select count(*) from nn where sys and text like 'Сделка создана%'),
+        'stages', (select count(*) from nn where sys and text like 'Этап:%'),
+        'notes', (select count(*) from nn where not sys and text not like '📎%'),
+        'files', (select count(*) from nn where text like '📎%'),
         'tasksDone', (select count(*) from tk where data->>'done' = 'true' and coalesce(data->>'doneAt', '') >= f and coalesce(data->>'doneAt', '') < t),
         'callsIn', (select count(*) from cl where x->>'dir' = 'in'), 'callsOut', (select count(*) from cl where x->>'dir' = 'out'),
         'talk', (select coalesce(sum(nullif(x->'call'->>'talk', '')::numeric), 0) from cl),
@@ -105,27 +104,25 @@ begin
 
   elsif p_kind = 'sales' then
     -- Анализ продаж по воронке p_arg: этапы сейчас, перешли в этап и потеряны с этапа за период, воронка новых сделок
-    with pd as (select id, data from docs where col = 'deals' and coalesce(nullif(data->>'pipeline', ''), 'main') = p_arg),
-    ud as (select id, data from docs where col = 'deals' and updated_at >= p_from and coalesce(nullif(data->>'pipeline', ''), 'main') = p_arg),
-    sn as (select ud.id, ud.data, n from ud, jsonb_array_elements(case when jsonb_typeof(ud.data->'notes') = 'array' then ud.data->'notes' else '[]'::jsonb end) n
-      where n->>'sys' = 'true' and (n->>'text') like 'Этап: % → %' and (n->>'at') >= f and (n->>'at') < t),
-    lostd as (select id, data from ud where data->>'stage' = 'lost' and (data->>'closedAt') >= f and (data->>'closedAt') < t)
+    with nd as (select id, data from docs where col = 'deals' and (data->>'createdAt') >= f and (data->>'createdAt') < t and coalesce(nullif(data->>'pipeline', ''), 'main') = p_arg),
+    cd as (select id, data from docs where col = 'deals' and data->>'stage' in ('won', 'lost') and (data->>'closedAt') >= f and (data->>'closedAt') < t and coalesce(nullif(data->>'pipeline', ''), 'main') = p_arg),
+    sn as (select distinct deal, substring(text from ' → (.+)$') s from note_log where pipeline = p_arg and sys and text like 'Этап: % → %' and at >= f and at < t),
+    src as (select l.deal, substring(l.text from '^Этап: (.+) → ') s from (select deal, max(at) mat from note_log where sys and text like 'Этап: % → %'
+        and deal in (select id from cd where data->>'stage' = 'lost' union select id from nd where data->>'stage' in ('lost', 'cold')) group by 1) m
+      join note_log l on l.deal = m.deal and l.at = m.mat and l.sys and l.text like 'Этап: % → %')
     select jsonb_build_object(
       'now', coalesce((select jsonb_object_agg(s, jsonb_build_object('n', n, 'v', v)) from (select data->>'stage' s, count(*) n, coalesce(sum(nullif(data->>'budget', '')::numeric), 0) v
-        from pd where coalesce(data->>'stage', '') not in ('won', 'lost', 'cold') group by 1) q), '{}'::jsonb),
-      'moved', coalesce((select jsonb_object_agg(s, jsonb_build_object('n', n, 'v', v)) from (select substring(n->>'text' from '→ (.+)$') s, count(distinct id) n,
-        coalesce(sum(distinct_v), 0) v from (select distinct on (id, substring(n->>'text' from '→ (.+)$')) id, n, nullif(data->>'budget', '')::numeric distinct_v from sn) z group by 1) q), '{}'::jsonb),
-      'lostFrom', coalesce((select jsonb_object_agg(s, jsonb_build_object('n', n, 'v', v)) from (select coalesce(src, '') s, count(*) n, coalesce(sum(nullif(data->>'budget', '')::numeric), 0) v from (
-        select l.data, (select substring(x->>'text' from '^Этап: (.+) → ') from jsonb_array_elements(case when jsonb_typeof(l.data->'notes') = 'array' then l.data->'notes' else '[]'::jsonb end) x
-          where x->>'sys' = 'true' and (x->>'text') like 'Этап: % → %' order by x->>'at' desc limit 1) src from lostd l) z group by 1) q), '{}'::jsonb),
-      'new', (select jsonb_build_object('n', count(*), 'v', coalesce(sum(nullif(data->>'budget', '')::numeric), 0)) from ud where (data->>'createdAt') >= f and (data->>'createdAt') < t),
+        from docs where col = 'deals' and coalesce(data->>'stage', '') not in ('won', 'lost', 'cold') and coalesce(nullif(data->>'pipeline', ''), 'main') = p_arg group by 1) q), '{}'::jsonb),
+      'moved', coalesce((select jsonb_object_agg(s, jsonb_build_object('n', n, 'v', v)) from (select sn.s, count(*) n, coalesce(sum(nullif(d.data->>'budget', '')::numeric), 0) v
+        from sn left join docs d on d.col = 'deals' and d.id = sn.deal group by 1) q), '{}'::jsonb),
+      'lostFrom', coalesce((select jsonb_object_agg(s, jsonb_build_object('n', n, 'v', v)) from (select coalesce(src.s, '') s, count(*) n, coalesce(sum(nullif(cd.data->>'budget', '')::numeric), 0) v
+        from cd left join src on src.deal = cd.id where cd.data->>'stage' = 'lost' group by 1) q), '{}'::jsonb),
+      'new', (select jsonb_build_object('n', count(*), 'v', coalesce(sum(nullif(data->>'budget', '')::numeric), 0)) from nd),
       'won', (select jsonb_build_object('n', count(*), 'v', coalesce(sum(nullif(data->>'budget', '')::numeric), 0),
-        'days', round(avg(extract(epoch from ((data->>'closedAt')::timestamptz - (data->>'createdAt')::timestamptz)) / 86400)::numeric, 1))
-        from ud where data->>'stage' = 'won' and (data->>'closedAt') >= f and (data->>'closedAt') < t and (data->>'createdAt') ~ '^\d{4}-'),
-      'lost', (select jsonb_build_object('n', count(*), 'v', coalesce(sum(nullif(data->>'budget', '')::numeric), 0)) from lostd),
-      'cohort', coalesce((select jsonb_agg(jsonb_build_array(data->>'stage', (select substring(x->>'text' from '^Этап: (.+) → ') from jsonb_array_elements(case when jsonb_typeof(ud.data->'notes') = 'array' then ud.data->'notes' else '[]'::jsonb end) x
-          where ud.data->>'stage' = 'lost' and x->>'sys' = 'true' and (x->>'text') like 'Этап: % → %' order by x->>'at' desc limit 1)))
-        from ud where (data->>'createdAt') >= f and (data->>'createdAt') < t), '[]'::jsonb)
+        'days', round(avg(extract(epoch from ((data->>'closedAt')::timestamptz - (data->>'createdAt')::timestamptz)) / 86400) filter (where (data->>'createdAt') ~ '^\d{4}-')::numeric, 1))
+        from cd where data->>'stage' = 'won'),
+      'lost', (select jsonb_build_object('n', count(*), 'v', coalesce(sum(nullif(data->>'budget', '')::numeric), 0)) from cd where data->>'stage' = 'lost'),
+      'cohort', coalesce((select jsonb_agg(jsonb_build_array(nd.data->>'stage', src.s)) from nd left join src on src.deal = nd.id), '[]'::jsonb)
     ) into r;
 
   elsif p_kind = 'summary' then
@@ -168,17 +165,36 @@ begin
           else left(coalesce(nullif(x->>'text', ''), case x->>'type' when 'voice' then 'Голосовое сообщение' when 'image' then 'Изображение' when 'document' then 'Файл' when 'video' then 'Видео' else '' end), 300) end aft,
         coalesce(x->>'channel', '') chan
       from ch),
-    ud as (select id, data from docs where col = 'deals' and updated_at >= p_from and (coalesce(p_opt, '') = '' or p_opt in ('stage', 'note', 'deal'))),
-    e2 as (select n->>'at' as at, coalesce(n->>'by', '') who,
-        case when n->>'sys' = 'true' and (n->>'text') like 'Этап: % → %' then 'stage' when n->>'sys' = 'true' and (n->>'text') like 'Сделка создана%' then 'deal'
-          when n->>'kind' = 'owner' then 'deal' when n->>'sys' = 'true' then 'deal' else 'note' end kind, ud.id deal,
-        case when n->>'sys' = 'true' and (n->>'text') like 'Этап: % → %' then 'Изменение этапа продажи' when n->>'sys' = 'true' and (n->>'text') like 'Сделка создана%' then 'Новая сделка'
-          when n->>'kind' = 'owner' then 'Смена ответственного' when (n->>'text') like '📎%' then 'Прикреплён файл' when n->>'sys' = 'true' then 'Изменение сделки' else 'Добавлено примечание' end ev,
-        case when n->>'sys' = 'true' and (n->>'text') like 'Этап: % → %' then substring(n->>'text' from '^Этап: (.+) → ') else '' end bef,
-        case when n->>'sys' = 'true' and (n->>'text') like 'Этап: % → %' then substring(n->>'text' from ' → (.+)$') when n->>'kind' = 'owner' then coalesce(n->>'to', '') else left(n->>'text', 300) end aft,
+    e2 as (select at, by who,
+        case when sys and text like 'Этап: % → %' then 'stage' when sys or kind = 'owner' then 'deal' else 'note' end kind, deal,
+        case when sys and text like 'Этап: % → %' then 'Изменение этапа продажи' when sys and text like 'Сделка создана%' then 'Новая сделка'
+          when kind = 'owner' then 'Смена ответственного' when text like '📎%' then 'Прикреплён файл' when sys then 'Изменение сделки' else 'Добавлено примечание' end ev,
+        case when sys and text like 'Этап: % → %' then substring(text from '^Этап: (.+) → ') else '' end bef,
+        case when sys and text like 'Этап: % → %' then substring(text from ' → (.+)
+    e2f as (select * from e2 where coalesce(p_opt, '') = '' or kind = p_opt order by at desc limit 500),
+    e3 as (select z.* from docs d, lateral (values
+        (d.data->>'createdAt', coalesce(nullif(d.data->>'by', ''), d.data->>'owner', ''), 'task', d.data->>'deal', 'Новая задача', '', left(coalesce(d.data->>'type', '') || ': ' || coalesce(d.data->>'text', ''), 300), ''),
+        (case when d.data->>'done' = 'true' then d.data->>'doneAt' end, coalesce(d.data->>'owner', ''), 'task', d.data->>'deal', 'Завершение задачи', '', left(coalesce(d.data->>'result', d.data->>'text', ''), 300), '')
+      ) z(at, who, kind, deal, ev, bef, aft, chan)
+      where d.col = 'tasks' and d.updated_at >= p_from and (coalesce(p_opt, '') = '' or p_opt = 'task') and z.at >= f and z.at < t and (coalesce(p_arg, '') = '' or z.who = p_arg)),
+    al as (select * from e1 union all select * from e2f union all select * from e3 order by at desc limit 500)
+    select jsonb_build_object('items', coalesce(jsonb_agg(jsonb_build_object('at', al.at, 'who', al.who, 'kind', al.kind, 'deal', al.deal, 'ev', al.ev, 'bef', al.bef, 'aft', al.aft, 'chan', al.chan,
+      'title', (select dd.data->>'title' from docs dd where dd.col = 'deals' and dd.id = al.deal)) order by al.at desc), '[]'::jsonb)) into r from al;
+
+  else raise exception 'Неизвестный отчёт: %', p_kind;
+  end if;
+
+  insert into public.stat_cache(k, v, at) values (ck, r, now()) on conflict (k) do update set v = excluded.v, at = excluded.at;
+  delete from public.stat_cache where at < now() - interval '1 day';
+  return r;
+end $$;
+revoke all on function public.stats_report(text, timestamptz, timestamptz, text, text) from public, anon;
+grant execute on function public.stats_report(text, timestamptz, timestamptz, text, text) to authenticated;
+grant execute on function public.can_reports() to authenticated;
+select 'ok' as result;
+) else left(text, 300) end aft,
         '' chan
-      from ud, jsonb_array_elements(case when jsonb_typeof(ud.data->'notes') = 'array' then ud.data->'notes' else '[]'::jsonb end) n
-      where (n->>'at') >= f and (n->>'at') < t and (coalesce(p_arg, '') = '' or n->>'by' = p_arg)),
+      from note_log where at >= f and at < t and (coalesce(p_arg, '') = '' or by = p_arg) and (coalesce(p_opt, '') = '' or p_opt in ('stage', 'note', 'deal'))),
     e2f as (select * from e2 where coalesce(p_opt, '') = '' or kind = p_opt order by at desc limit 500),
     e3 as (select z.* from docs d, lateral (values
         (d.data->>'createdAt', coalesce(nullif(d.data->>'by', ''), d.data->>'owner', ''), 'task', d.data->>'deal', 'Новая задача', '', left(coalesce(d.data->>'type', '') || ': ' || coalesce(d.data->>'text', ''), 300), ''),
