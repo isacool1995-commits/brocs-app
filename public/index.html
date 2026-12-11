@@ -1928,7 +1928,7 @@ function drawMailBoxes(){ const boxes=S.boxes||[];
     '<div class="grid2"><label class="f">Сервер SMTP<input class="inp" id="mb-smtp" placeholder="smtp.mail.ru"></label><label class="f">Порт SMTP<input class="inp num" id="mb-smtp-port" type="number" value="465"></label></div></div>',
     '<button class="btn" data-a="close">Закрыть</button><button class="btn primary" data-a="mail-box-add">Проверить и подключить</button>') }
 // ---------- Настройки ----------
-const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония'],['amo','Перенос из amoCRM'],['tpl','Шаблоны'],['ai','ИИ-помощник']];
+const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония'],['amo','Перенос из amoCRM'],['tpl','Шаблоны'],['ai','ИИ-помощник'],['integ','Интеграции']];
 // Связь с ProfitBot считаем рабочей, если от него пришло хотя бы одно событие (тест или сообщение).
 const msgCfg=()=>(S.config&&S.config.messaging)||{};
 // Wazzup и ProfitBot работают одновременно: Wazzup — каналы из кабинета Wazzup, ProfitBot — номера из «Настройки → Мессенджеры».
@@ -2037,6 +2037,40 @@ function vSetAmo(){ const A=S.amo||{}, sc=(S.config&&S.config.amo_scan)||null, m
     '<div class="crow">'+(going?'<button type="button" class="btn sm danger" data-a="amo-pins-stop">Остановить</button>':'<button type="button" class="btn sm primary" data-a="amo-pins">'+(pp.scanned&&!pp.done?'Продолжить':pp.done?'Перенести заново':'Перенести закреплённое')+'</button>')+(pp.cron?'<span class="set-hint" style="margin:0">✓ Идёт на сервере и без открытой CRM</span>':'<button type="button" class="btn sm" data-a="amo-pins-cron">Продолжать без открытой CRM</button>')+(S.pinErr?'<span style="color:var(--bad)">'+esc(S.pinErr)+'</span>':'')+'</div>'+
     (pp.scanned?'<div class="amo-prog"><b>'+(pp.done?'Готово. ':going?'Идёт перенос. ':pp.stop?'Остановлено. ':'')+'Проверено сделок: '+pp.scanned+(total.leads?' из ~'+total.leads:'')+' · с закреплённым: '+pp.deals+' · закреплённых записей: '+pp.notes+' · сообщений перенесено: '+(pp.msgs||0)+(Array.isArray(pp.pipeQ)&&pp.pipeQ.length?' · сейчас воронка '+(pp.pipeQ[0].pipe===8757886?'«Рег Отдел»':pp.pipeQ[0].pipe===10878370?'«УЗБ Рег Отдел»':pp.pipeQ[0].pipe)+', страница '+pp.pipeQ[0].page:'')+(pp.slow?' · медленный режим':'')+'</b>'+(pp.err?'<span style="color:var(--bad)">Ошибка: '+esc(pp.err)+'</span>':'')+(going?'<span class="set-hint" style="margin:0">Перенос идёт на сервере, вкладку можно закрыть. Сначала новые сделки, потом старые.</span>':'')+'</div>':'')+
     '<span class="set-hint" style="margin:0">Закреплённые в amoCRM примечания появятся вверху сделки в блоке «📌 Закреплено», а вся старая переписка WhatsApp — в ленте сделки и в окне WhatsApp. Сообщения, которые уже есть в «Брокс», не дублируются. amoCRM только читается.</span></div></section>';
+  return h }
+// Интеграции: сайты и сервисы присылают заявки на /api/lead с ключом. Ключ показывается один раз, в базе — только его хеш.
+const LEAD_URL=location.origin+'/api/lead';
+const integList=()=>(((S.config&&S.config.integrations)||{}).list||[]);
+async function apiLead(a,payload){ const {data:{session}}=await sb.auth.getSession();
+  let r; try{ r=await fetch('/api/lead?a='+a,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(payload||{})}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
+  let j={}; try{ j=await r.json() }catch(e){} if(!r.ok) throw new Error(j.error||'Сервер не ответил. Повторите.'); return j }
+function saveInteg(id,patch){ return saveConfig('integrations',{list:integList().map(x=>x.id===id?Object.assign({},x,patch):x)}) }
+function vSetInteg(){ const ls=integList(), stats=(S.config&&S.config.integ_stats)||{}, nk=S.integNew;
+  let h='<div class="vh"><h1>Интеграции</h1></div>';
+  h+='<p class="notice" style="margin:0">Сюда подключаются сайты и сервисы, которые присылают заявки: Тильда, квизы, Zapier, Make. Каждая заявка становится сделкой. Клиента ищем по телефону и почте: если у него уже есть открытая сделка, заявка ложится в неё примечанием. У каждого сервиса свой ключ. По ключу можно только присылать заявки, прочитать базу по нему нельзя.</p>';
+  const nkx=nk&&ls.find(x=>x.id===nk.id);
+  if(nkx){ const u=LEAD_URL+'?key='+nk.key;
+    h+='<section class="panel"><header><h2>Адрес для «'+esc(nkx.name)+'»</h2></header><div class="permx" style="border-top:0"><div class="crow"><code class="num" style="overflow-wrap:anywhere">'+esc(u)+'</code><button type="button" class="btn sm primary" data-a="copy" data-v="'+esc(u)+'">Копировать</button></div><p class="notice warn" style="margin:0">Скопируйте адрес сейчас и вставьте в сервис: ключ показывается один раз. Если потеряете, нажмите «Новый ключ».</p></div></section>' }
+  h+='<section class="panel"><header><h2>Новая интеграция</h2></header><div class="permx" style="border-top:0"><div class="crow"><input class="inp" id="integ-name" maxlength="60" placeholder="Название, например: Тильда" style="flex:1"><button type="button" class="btn sm primary" data-a="integ-add">Создать ключ</button></div><span class="set-hint" style="margin:0">Название попадёт в метку и название сделки, например «Тильда: Айгерим».</span></div></section>';
+  const ps=pipelines(), sel=(x,k,opts,v)=>'<select class="inp" data-a="integ-set" data-id="'+esc(x.id)+'" data-k="'+k+'">'+opts.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v)===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select>';
+  ls.forEach(x=>{ const st=stats[x.id]||{}, pipe=ps.some(p=>p.id===x.pipeline)?x.pipeline:MAIN;
+    h+='<section class="panel"><header><h2>'+esc(x.name)+'</h2>'+(x.off?'<span class="pill warn">Выключена</span>':'<span class="pill ok">Работает</span>')+'</header><div class="set-grid">'+
+      '<div class="set-row"><span>Адрес</span><code class="num" style="overflow-wrap:anywhere">'+esc(LEAD_URL)+'?key=brx_…'+esc(x.tail||'')+'</code></div>'+
+      '<label class="set-row"><span>Воронка</span>'+sel(x,'pipeline',ps.map(p=>[p.id,p.name]),pipe)+'</label>'+
+      '<label class="set-row"><span>Этап</span>'+sel(x,'stage',[['','Первый этап воронки']].concat(stagesOf(pipe).map(z=>[z.id,z.name])),x.stage||'')+'</label>'+
+      '<label class="set-row"><span>Ответственный</span>'+sel(x,'owner',[['','Как для мессенджеров']].concat(team().map(m=>[m.id,memberName(m.id)])),x.owner||'')+'</label>'+
+      '<label class="set-row"><span>Задача «Связаться»</span>'+sel(x,'taskMin',[[0,'Не ставить'],[5,'Через 5 минут'],[15,'Через 15 минут'],[30,'Через 30 минут'],[60,'Через час'],[1440,'Через день']],Number(x.taskMin)||0)+'</label>'+
+      '<label class="set-row"><span>Приём заявок</span><span class="chk-l"><input type="checkbox" data-a="integ-set" data-id="'+esc(x.id)+'" data-k="on"'+(x.off?'':' checked')+'> Включён</span></label>'+
+      '</div><div class="permx" style="border-top:0">'+
+      '<span class="set-hint" style="margin:0">'+(st.count?'Заявок получено: <b>'+st.count+'</b> · последняя: '+esc(fmtDate(st.lastAt,true)):'Заявок ещё не было')+(st.testAt?' · проверка связи от сервиса: '+esc(fmtDate(st.testAt,true)):'')+'</span>'+
+      (st.lastErr&&(!st.lastAt||st.errAt>st.lastAt)?'<p class="notice warn" style="margin:0">Последняя заявка не сохранилась ('+esc(fmtDate(st.errAt,true))+'): '+esc(st.lastErr)+'</p>':'')+
+      '<div class="crow"><button type="button" class="btn sm" data-a="integ-rotate" data-id="'+esc(x.id)+'">Новый ключ</button><button type="button" class="btn sm ghost danger" data-a="integ-del" data-id="'+esc(x.id)+'">Удалить</button></div></div></section>' });
+  h+='<section class="panel"><header><h2>Как подключить Тильду</h2></header><div class="permx" style="border-top:0"><ol style="margin:0;padding-left:20px;line-height:1.7">'+
+    '<li>Создайте выше интеграцию «Тильда» и скопируйте адрес.</li>'+
+    '<li>В Тильде: <b>Настройки сайта → Формы → Webhook</b>. Вставьте адрес и сохраните. Тильда отправит проверочный запрос, здесь появится «проверка связи от сервиса».</li>'+
+    '<li>В каждой форме на странице: <b>Контент → Подключённые сервисы</b> → отметьте Webhook, сохраните и опубликуйте страницу.</li>'+
+    '<li>Отправьте тестовую заявку с сайта: в нужной воронке появится сделка.</li></ol>'+
+    '<span class="set-hint" style="margin:0">Телефон, почту и имя «Брокс» узнаёт по названию поля (Phone, Email, Name). Остальные поля и UTM-метки попадают в примечание сделки. Другие сервисы отправляют POST на тот же адрес: поля формой или JSON, ключ — в адресе или в заголовке X-Api-Key.</span></div></section>';
   return h }
 // Телефония onlinePBX: домен АТС задаёт администратор, API-ключ лежит в Vercel (ONLINEPBX_API_KEY).
 const PBX_HOOK='https://jlundeidupshqltjjrva.supabase.co/functions/v1/wa-relay?t=pbx';
@@ -2214,7 +2248,7 @@ const TIMEZONES=[['Asia/Almaty','(GMT +05:00) Алматы, Астана'],['Asi
 function vSettings(){
   if(!isBoss()) return '<div class="vh"><h1>Настройки</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Настройки меняет администратор.')+'</div>';
   const t=SET_TABS.some(x=>x[0]===S.setTab)?S.setTab:'general';
-  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging,pbx:vSetPbx,amo:vSetAmo,tpl:vSetTpl,ai:vSetAi}[t])()+'</div></div>' }
+  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging,pbx:vSetPbx,amo:vSetAmo,tpl:vSetTpl,ai:vSetAi,integ:vSetInteg}[t])()+'</div></div>' }
 function vSetGeneral(){ const g=gen();
   const sel=(k,opts,v)=>'<select class="inp" id="g-'+k+'" data-a="gen-set" data-k="'+k+'">'+opts.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v)===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select>';
   const row=(l,c)=>'<label class="set-row"><span>'+l+'</span>'+c+'</label>';
@@ -3118,6 +3152,10 @@ const A={
       callBar({dir:'out',phone:j.to,uuid:j.uuid||'',ext:j.ext,deal:o.id}) }catch(e){ toast(e.message) } finally{ setTimeout(()=>{ el.disabled=false },4000) } },
   'call-rec':async el=>{ const uuid=el.dataset.v, box=document.getElementById('rec-'+uuid); if(!box) return; el.disabled=true;
     try{ const j=await apiPbx('rec',{uuid},'GET'); box.innerHTML='<audio controls autoplay preload="none" src="'+esc(j.url)+'"></audio>'; el.hidden=true }catch(e){ toast(e.message); el.disabled=false } },
+  'integ-add':async el=>{ const n=$('#integ-name').value.trim(); if(!n){ toast('Введите название, например «Тильда»'); return } el.disabled=true;
+    try{ const j=await apiLead('create',{name:n}); S.config.integrations=j.doc; S.integNew={id:j.id,key:j.key}; render(true); toast('Ключ создан') }catch(e){ toast(e.message) } finally{ el.disabled=false } },
+  'integ-rotate':el=>{ const id=el.dataset.id; confirmBox('Выдать новый ключ?','Новый ключ',async()=>{ try{ const j=await apiLead('rotate',{id}); S.config.integrations=j.doc; S.integNew={id:j.id,key:j.key}; render(true); toast('Новый ключ создан') }catch(e){ toast(e.message) } },'Старый ключ сразу перестанет работать: новый адрес надо будет вставить в сервис.') },
+  'integ-del':el=>{ const x=integList().find(z=>z.id===el.dataset.id); if(!x) return; confirmBox('Удалить интеграцию «'+x.name+'»?','Удалить',()=>saveConfig('integrations',{list:integList().filter(z=>z.id!==x.id)}).then(ok=>{ if(ok){ if(S.integNew&&S.integNew.id===x.id) S.integNew=null; toast('Интеграция удалена') } }),'Заявки по её ключу перестанут приниматься. Уже созданные сделки останутся.') },
   'pbx-check':async el=>{ el.disabled=true; el.textContent='Проверяем…';
     try{ S.pbxStatus=await apiPbx('status',{}) }catch(e){ S.pbxStatus={ok:false,error:e.message} } render() },
   'wa-status':(el,e)=>{ e.preventDefault(); const s=waStatus(); if(isBoss()){ S.setTab='messaging'; go('settings') } else toast(s.text+'. '+s.hint) },
@@ -3149,6 +3187,9 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
     saveConfig('messaging',{numbers:v}).then(ok=>{ if(ok) toast(v?'Номер сохранён':'Номер очищен') }) }
   else if(a==='msg-owner'){ saveConfig('messaging',{newOwner:el.value}).then(ok=>{ if(ok) toast(el.value?'Новые сделки из мессенджеров: '+memberName(el.value):'Ответственный за новые сделки не назначается') }) }
   else if(a==='pbx-owner'){ saveConfig('pbx',{owner:el.value}).then(ok=>{ if(ok) toast(el.value?'Ответственный по умолчанию: '+memberName(el.value):'Ответственный по умолчанию не назначается') }) }
+  else if(a==='integ-set'){ const k=el.dataset.k, id=el.dataset.id;
+    const patch=k==='on'?{off:!el.checked}:k==='taskMin'?{taskMin:Number(el.value)||0}:k==='pipeline'?{pipeline:el.value,stage:''}:{[k]:el.value};
+    saveInteg(id,patch).then(ok=>{ if(ok) toast(k==='on'?(el.checked?'Приём заявок включён':'Приём заявок выключен'):'Сохранено') }) }
   else if(a==='pbx-missed'){ const v=el.checked; saveConfig('pbx',{missedTask:v}).then(ok=>{ if(ok) toast(v?'Задачи по пропущенным включены':'Задачи по пропущенным выключены') }) }
   else if(a==='pbx-domain'){ const v=el.value.trim().replace(/^https?:\/\//,'').replace(/\/.*$/,'').toLowerCase(); el.value=v;
     saveConfig('pbx',{domain:v}).then(ok=>{ if(ok) toast(v?'Домен сохранён':'Телефония выключена') }) }
