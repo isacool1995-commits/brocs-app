@@ -9,7 +9,7 @@ const { notifyDeal } = require('./_push');
 
 const hash = k => crypto.createHash('sha256').update('broks-lead:' + k).digest('hex');
 const KEY_FIELDS = ['key', 'api_key', 'apikey'];
-const SKIP = ['tranid', 'formid', 'cookies', 'test'];
+const SKIP = ['tranid', 'formid', 'formname', 'cookies', 'test'];
 const UTM = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
 
 async function integrations() {
@@ -91,7 +91,7 @@ async function takeLead(integ, f) {
   const ddata = Object.assign({}, deal.data, { updatedAt: now, unread: (Number(deal.data.unread) || 0) + 1 });
   await putDoc('deals', deal.id, ddata);
   const min = Number(integ.taskMin) || 0;
-  if (min > 0 && ddata.owner) {
+  if (isNew && min > 0 && ddata.owner) { // повторная заявка в открытую сделку — только примечание и уведомление
     await putDoc('tasks', 'ld_' + newId(), {
       text: 'Связаться: ' + name + (f.phone ? ' (+' + f.phone + ')' : '') + ', заявка из «' + integ.name + '»', type: 'Звонок',
       due: new Date(Date.now() + min * 60000).toISOString(), owner: ddata.owner, deal: deal.id, done: false, by: '', createdAt: now, auto: 'lead'
