@@ -45,7 +45,7 @@ begin
           count(*) filter (where coalesce(nullif(x->'call'->>'talk', '')::numeric, 0) > 0) answered
         from c group by who) q), '[]'::jsonb),
       'recent', coalesce((select jsonb_agg(q) from (
-        select c.id, x->>'at' at, x->>'dir' dir, who, nullif(x->'call'->>'talk', '')::numeric talk, coalesce(x->'call'->>'missed', '') = 'true' missed,
+        select c.id, x->>'at' as at, x->>'dir' dir, who, nullif(x->'call'->>'talk', '')::numeric talk, coalesce(x->'call'->>'missed', '') = 'true' missed,
           x->'call'->>'phone' phone, x->>'deal' deal, (select dd.data->>'title' from docs dd where dd.col = 'deals' and dd.id = x->>'deal') title
         from c where (coalesce(p_arg, '') = '' or who = p_arg) and (coalesce(p_opt, '') = '' or x->>'dir' = p_opt)
         order by x->>'at' desc limit 200) q), '[]'::jsonb)) into r;
@@ -85,9 +85,9 @@ begin
       'new', (select jsonb_build_object('n', count(*), 'v', coalesce(sum(nullif(data->>'budget', '')::numeric), 0)) from my where (data->>'createdAt') >= f and (data->>'createdAt') < t),
       'lost', (select jsonb_build_object('n', count(*), 'v', coalesce(sum(nullif(data->>'budget', '')::numeric), 0)) from my where data->>'stage' = 'lost' and (data->>'closedAt') >= f and (data->>'closedAt') < t),
       'won', (select jsonb_build_object('n', count(*), 'v', coalesce(sum(nullif(data->>'budget', '')::numeric), 0)) from my where data->>'stage' = 'won' and (data->>'closedAt') >= f and (data->>'closedAt') < t),
-      'tasks', coalesce((select jsonb_agg(q) from (select coalesce(nullif(data->>'type', ''), 'Связаться') type,
-          count(*) filter (where coalesce(data->>'done', 'false') <> 'true') open,
-          count(*) filter (where (data->>'createdAt') >= f and (data->>'createdAt') < t) new,
+      'tasks', coalesce((select jsonb_agg(q) from (select coalesce(nullif(data->>'type', ''), 'Связаться') as type,
+          count(*) filter (where coalesce(data->>'done', 'false') <> 'true') as open,
+          count(*) filter (where (data->>'createdAt') >= f and (data->>'createdAt') < t) as new,
           count(*) filter (where coalesce(data->>'done', 'false') <> 'true' and (data->>'due') < to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS')) overdue,
           count(*) filter (where data->>'done' = 'true' and coalesce(data->>'doneAt', '') >= f and coalesce(data->>'doneAt', '') < t) done
         from tk group by 1 order by 2 desc) q), '[]'::jsonb),
@@ -158,7 +158,7 @@ begin
       and (coalesce(p_opt, '') = '' or (p_opt = 'call' and d.data->>'type' = 'call') or (p_opt = 'msg' and d.data->>'type' <> 'call'))
       and (coalesce(p_arg, '') = '' or d.data->>'by' = p_arg or (d.data->>'type' = 'call' and exists (select 1 from mem m where m.id = p_arg and m.ext = d.data->'call'->>'ext')))
       order by d.data->>'at' desc limit 500),
-    e1 as (select x->>'at' at,
+    e1 as (select x->>'at' as at,
         case when x->>'type' = 'call' then coalesce(nullif(x->>'by', ''), (select m.id from mem m where m.ext = x->'call'->>'ext' limit 1), '') else coalesce(x->>'by', '') end who,
         case when x->>'type' = 'call' then 'call' else 'msg' end kind, x->>'deal' deal,
         case when x->>'type' = 'call' then (case when x->>'dir' = 'in' then 'Входящий звонок' else 'Исходящий звонок' end)
@@ -169,7 +169,7 @@ begin
         coalesce(x->>'channel', '') chan
       from ch),
     ud as (select id, data from docs where col = 'deals' and updated_at >= p_from and (coalesce(p_opt, '') = '' or p_opt in ('stage', 'note', 'deal'))),
-    e2 as (select n->>'at' at, coalesce(n->>'by', '') who,
+    e2 as (select n->>'at' as at, coalesce(n->>'by', '') who,
         case when n->>'sys' = 'true' and (n->>'text') like 'Этап: % → %' then 'stage' when n->>'sys' = 'true' and (n->>'text') like 'Сделка создана%' then 'deal'
           when n->>'kind' = 'owner' then 'deal' when n->>'sys' = 'true' then 'deal' else 'note' end kind, ud.id deal,
         case when n->>'sys' = 'true' and (n->>'text') like 'Этап: % → %' then 'Изменение этапа продажи' when n->>'sys' = 'true' and (n->>'text') like 'Сделка создана%' then 'Новая сделка'
