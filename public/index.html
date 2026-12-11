@@ -1313,7 +1313,13 @@ function render(force){ dataChanged(); setTimeout(()=>drawAi(),0); if(S.view!=='
   renderBell(); renderSip(); if(S.ntfOpen) drawNtf();
   renderDfBtn(); if(S.dfOpen&&S.view!=='deals') dfToggle(false)
 }
-document.addEventListener('focusout',()=>{ setTimeout(()=>{ if(pendingRender) render() },0) });
+// Отложенную перерисовку не делаем, пока нажата кнопка мыши: иначе кнопка, на которую нажали, заменится новой и клик пропадёт
+// (так «Создать ключ» и другие кнопки рядом с полем ввода не срабатывали, а поле очищалось)
+let ptrDown=false;
+document.addEventListener('pointerdown',()=>{ ptrDown=true },true);
+document.addEventListener('pointerup',()=>{ ptrDown=false; setTimeout(()=>{ if(pendingRender) render() },60) },true);
+document.addEventListener('pointercancel',()=>{ ptrDown=false },true);
+document.addEventListener('focusout',()=>{ setTimeout(()=>{ if(pendingRender&&!ptrDown) render() },0) });
 
 const match=(...xs)=>{ const q=S.q.trim().toLowerCase(); if(!q) return true; return xs.some(x=>String(x||'').toLowerCase().includes(q)) };
 function dealMatches(d){ const c=S.contacts[d.contact], co=S.companies[d.company], xs=(d.contacts||[]).map(id=>S.contacts[id]).filter(Boolean).map(x=>(x.name||'')+' '+(x.phone||'')).join(' ');
@@ -2386,7 +2392,8 @@ async function aiAsk(){ const A=S.ai, q=($('#aiQ')||{}).value.trim();
   try{ const j=await apiAi('ask',{question:q,history}); A.log.push({role:'assistant',text:j.answer}) }catch(e){ A.log.push({role:'assistant',text:'⚠ '+e.message}) }
   A.busy=false; drawAi(true) }
 document.addEventListener('submit',e=>{ if(e.target.dataset&&e.target.dataset.a==='ai-form'){ e.preventDefault(); aiAsk() } });
-document.addEventListener('keydown',e=>{ if(e.target&&e.target.id==='aiQ'&&e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); aiAsk() } });
+document.addEventListener('keydown',e=>{ if(e.target&&e.target.id==='aiQ'&&e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); aiAsk() }
+  if(e.target&&e.target.id==='integ-name'&&e.key==='Enter'){ e.preventDefault(); const b=document.querySelector('[data-a="integ-add"]'); if(b&&!b.disabled) b.click() } });
 function vSetAi(){ const K=S.kb||{}; if(!K.loaded&&!K.loading){ K.loading=true; S.kb=K; apiAi('list').then(j=>{ S.kb={loaded:true,items:j.items,key:j.key}; render(true) }).catch(e=>{ S.kb={loaded:true,items:[],err:e.message}; render(true) }) }
   let h='<div class="vh"><h1>ИИ-помощник</h1></div>';
   h+='<p class="notice" style="margin:0">Помощник — кнопка «✨ Помощник» справа внизу. Он отвечает только по материалам ниже и не берёт информацию из интернета. Если ответа в материалах нет, он так и скажет. Сотрудники видят только ответы, а сами материалы — только руководитель.</p>';
