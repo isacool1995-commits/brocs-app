@@ -158,7 +158,7 @@ async function dealAs(token, id) {
 }
 
 const CALL_ERRORS = {
-  USER_NOT_REGISTERED: 'Ваш внутренний номер сейчас не в сети. Включите телефон в браузере: слева внизу «Телефон» → «Включить», и повторите звонок.',
+  USER_NOT_REGISTERED: 'Ваш внутренний номер сейчас не в сети. Включите телефон в браузере: слева внизу «Телефон» → «Подключить», и повторите звонок.',
   USER_BUSY: 'Ваш внутренний номер занят другим разговором.'
 };
 
@@ -226,7 +226,7 @@ module.exports = async (req, res) => {
       if (String(j.status) !== '1') {
         // onlinePBX иногда присылает причину только текстом, например «There is no registered user and no push token».
         const offline = /no registered user|not registered|push token/i.test(String(j.comment || ''));
-        const msg = CALL_ERRORS[j.errorCode] || (offline && !mob ? 'Ваш внутренний номер ' + ext + ' сейчас не в сети. Включите телефон в браузере: слева внизу «Телефон» → «Включить», и повторите звонок.' : '');
+        const msg = CALL_ERRORS[j.errorCode] || (offline && !mob ? 'Ваш внутренний номер ' + ext + ' сейчас не в сети. Включите телефон в браузере: слева внизу «Телефон» → «Подключить», и повторите звонок.' : '');
         return res.status(400).json({ error: msg || j.comment || 'onlinePBX не начал звонок' + (j.errorCode ? ' (' + j.errorCode + ')' : '') });
       }
       await rememberDial(to, row.id, user.id).catch(() => {});
