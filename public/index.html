@@ -339,7 +339,7 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);min-width:0}
 .panel>header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
 .panel>header h2{font-size:15px;font-weight:800;margin-right:auto}
-.panels.folds{align-items:start}
+.panels.folds{grid-template-columns:minmax(0,1fr);gap:10px}
 .panel>header.fold{cursor:pointer;user-select:none}
 .panel>header.fold[aria-expanded="false"]{border-bottom:0}
 .panel>header.fold:hover{background:var(--accent-soft)}
