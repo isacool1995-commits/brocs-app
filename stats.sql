@@ -170,29 +170,7 @@ begin
         case when sys and text like 'Этап: % → %' then 'Изменение этапа продажи' when sys and text like 'Сделка создана%' then 'Новая сделка'
           when kind = 'owner' then 'Смена ответственного' when text like '📎%' then 'Прикреплён файл' when sys then 'Изменение сделки' else 'Добавлено примечание' end ev,
         case when sys and text like 'Этап: % → %' then substring(text from '^Этап: (.+) → ') else '' end bef,
-        case when sys and text like 'Этап: % → %' then substring(text from ' → (.+)
-    e2f as (select * from e2 where coalesce(p_opt, '') = '' or kind = p_opt order by at desc limit 500),
-    e3 as (select z.* from docs d, lateral (values
-        (d.data->>'createdAt', coalesce(nullif(d.data->>'by', ''), d.data->>'owner', ''), 'task', d.data->>'deal', 'Новая задача', '', left(coalesce(d.data->>'type', '') || ': ' || coalesce(d.data->>'text', ''), 300), ''),
-        (case when d.data->>'done' = 'true' then d.data->>'doneAt' end, coalesce(d.data->>'owner', ''), 'task', d.data->>'deal', 'Завершение задачи', '', left(coalesce(d.data->>'result', d.data->>'text', ''), 300), '')
-      ) z(at, who, kind, deal, ev, bef, aft, chan)
-      where d.col = 'tasks' and d.updated_at >= p_from and (coalesce(p_opt, '') = '' or p_opt = 'task') and z.at >= f and z.at < t and (coalesce(p_arg, '') = '' or z.who = p_arg)),
-    al as (select * from e1 union all select * from e2f union all select * from e3 order by at desc limit 500)
-    select jsonb_build_object('items', coalesce(jsonb_agg(jsonb_build_object('at', al.at, 'who', al.who, 'kind', al.kind, 'deal', al.deal, 'ev', al.ev, 'bef', al.bef, 'aft', al.aft, 'chan', al.chan,
-      'title', (select dd.data->>'title' from docs dd where dd.col = 'deals' and dd.id = al.deal)) order by al.at desc), '[]'::jsonb)) into r from al;
-
-  else raise exception 'Неизвестный отчёт: %', p_kind;
-  end if;
-
-  insert into public.stat_cache(k, v, at) values (ck, r, now()) on conflict (k) do update set v = excluded.v, at = excluded.at;
-  delete from public.stat_cache where at < now() - interval '1 day';
-  return r;
-end $$;
-revoke all on function public.stats_report(text, timestamptz, timestamptz, text, text) from public, anon;
-grant execute on function public.stats_report(text, timestamptz, timestamptz, text, text) to authenticated;
-grant execute on function public.can_reports() to authenticated;
-select 'ok' as result;
-) else left(text, 300) end aft,
+        case when sys and text like 'Этап: % → %' then substring(text from ' → (.+)$') else left(text, 300) end aft,
         '' chan
       from note_log where at >= f and at < t and (coalesce(p_arg, '') = '' or by = p_arg) and (coalesce(p_opt, '') = '' or p_opt in ('stage', 'note', 'deal'))),
     e2f as (select * from e2 where coalesce(p_opt, '') = '' or kind = p_opt order by at desc limit 500),
