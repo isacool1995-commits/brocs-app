@@ -339,6 +339,9 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);min-width:0}
 .panel>header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line)}
 .panel>header h2{font-size:15px;font-weight:800;margin-right:auto}
+.rep-range{gap:8px;flex-wrap:wrap}
+.rep-range label{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-weight:600}
+.rep-range .inp{width:auto}
 .panels.folds{grid-template-columns:minmax(0,1fr);gap:10px}
 .panel>header.fold{cursor:pointer;user-select:none}
 .panel>header.fold[aria-expanded="false"]{border-bottom:0}
@@ -1822,15 +1825,23 @@ function vContacts(){
   const dash=v=>v?esc(v):'<span style="color:var(--muted)">—</span>';
   return h+'<div class="tablewrap"><table style="min-width:900px"><thead><tr><th>Бренд</th><th>Город</th><th>ИП / ТОО</th><th>Режим</th><th>Кто платит</th><th>Оплата</th><th class="r">Сделок</th></tr></thead><tbody>'+cos.slice(0,LIM).map(c=>'<tr data-a="open-company" data-id="'+esc(c.id)+'"><td><b>'+esc(c.name)+'</b>'+(c.bin?'<div class="num" style="color:var(--muted);font-size:12.5px">БИН/ИИН '+esc(c.bin)+'</div>':'')+'</td><td>'+dash(c.city)+'</td><td>'+dash(c.form)+'</td><td>'+(c.tax?'<span class="pill'+(c.tax===TAX[0]?' warn':'')+'">'+esc(c.tax===TAX[0]?'Общеустановленный':'Спецрежим')+'</span>':dash(''))+'</td><td>'+dash(c.payer)+'</td><td>'+(c.pay?'<span class="tag">'+esc(c.pay)+'</span>':dash(''))+'</td><td class="r num">'+dealCount('company',c.id)+'</td></tr>').join('')+'</tbody></table></div>' }
 
+// Свой период: даты «с» и «по» включительно, по умолчанию с начала месяца по сегодня
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const ymdDate=v=>{ const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||''); return m?new Date(+m[1],+m[2]-1,+m[3]):null };
+function repRange(){ const t=dayStart(), m1=new Date(t.getFullYear(),t.getMonth(),1);
+  let a=ymdDate(S.repFrom)||m1, b=ymdDate(S.repTo)||t; if(a>b){ const x=a; a=b; b=x }
+  return {a:ymd(a),b:ymd(b),from:a,to:new Date(b.getFullYear(),b.getMonth(),b.getDate()+1)} }
 const repOpen=()=>{ if(!S.repOpen){ try{ S.repOpen=JSON.parse(localStorage.getItem('broks.repOpen')||'[]') }catch(e){ S.repOpen=[] } } return S.repOpen };
 function vReports(){
   if(!allowedViews().includes('reports')) return '<div class="vh"><h1>Аналитика</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Доступ к аналитике открывает руководитель.')+'</div>';
-  const from={month:(()=>{const d=dayStart();d.setDate(1);return d})(),quarter:(()=>{const d=dayStart();d.setDate(1);d.setMonth(Math.floor(d.getMonth()/3)*3);return d})(),year:(()=>{const d=dayStart();d.setMonth(0,1);return d})(),all:new Date(0)}[S.period];
+  const rg=repRange(), from=S.period==='custom'?rg.from:{month:(()=>{const d=dayStart();d.setDate(1);return d})(),quarter:(()=>{const d=dayStart();d.setDate(1);d.setMonth(Math.floor(d.getMonth()/3)*3);return d})(),year:(()=>{const d=dayStart();d.setMonth(0,1);return d})(),all:new Date(0)}[S.period]||new Date(0);
+  const till=S.period==='custom'?rg.to:new Date(8.64e15);
   const deals=vis('deals'), open=deals.filter(isOpen);
-  const closed=deals.filter(d=>!isOpen(d)&&d.closedAt&&new Date(d.closedAt)>=from);
+  const closed=deals.filter(d=>{ if(isOpen(d)||!d.closedAt) return false; const t=new Date(d.closedAt); return t>=from&&t<till });
   const won=closed.filter(d=>d.stage===WON), lost=closed.filter(d=>d.stage===LOST);
   const sum=a=>a.reduce((s,d)=>s+(+d.budget||0),0);
-  let h='<div class="vh"><h1>Аналитика</h1><div class="seg">'+[['month','Месяц'],['quarter','Квартал'],['year','Год'],['all','Всё время']].map(([k,l])=>'<button data-a="period" data-v="'+k+'" aria-pressed="'+(S.period===k)+'">'+l+'</button>').join('')+'</div></div>';
+  let h='<div class="vh"><h1>Аналитика</h1><div class="seg">'+[['month','Месяц'],['quarter','Квартал'],['year','Год'],['all','Всё время'],['custom','Период']].map(([k,l])=>'<button data-a="period" data-v="'+k+'" aria-pressed="'+(S.period===k)+'">'+l+'</button>').join('')+'</div>'+
+    (S.period==='custom'?'<div class="crow rep-range"><label>с <input type="date" class="inp" data-a="rep-date" data-k="from" value="'+esc(rg.a)+'" max="'+esc(rg.b)+'"></label><label>по <input type="date" class="inp" data-a="rep-date" data-k="to" value="'+esc(rg.b)+'" min="'+esc(rg.a)+'"></label></div>':'')+'</div>';
   h+='<div class="tiles">'+tile('Выручка',rub(sum(won)),won.length+' '+plural(won.length,'успешная сделка','успешные сделки','успешных сделок'))+tile('Средний чек',won.length?rub(sum(won)/won.length):'—','по успешным сделкам')+tile('Конверсия',closed.length?Math.round(won.length/closed.length*100)+'%':'—',won.length+' успешно из '+closed.length)+tile('Потеряно',rub(sum(lost)),lost.length+' '+plural(lost.length,'отказ','отказа','отказов'))+'</div>';
   h+='<div class="panels folds">'+pipelines().map(p=>{ const po=open.filter(d=>dealPipe(d)===p.id);
     const st=stagesOf(p.id).map(s=>{ const ds=po.filter(d=>d.stage===s.id); return {s,n:ds.length,v:sum(ds)} }); const maxN=Math.max(1,...st.map(x=>x.n));
@@ -1840,7 +1851,8 @@ function vReports(){
     return {m,open:my.filter(isOpen).length,won:w.length,rev:sum(w),od:vis('tasks').filter(t=>t.owner===m.id&&bucket(t)==='overdue').length} }).sort((a,b)=>b.rev-a.rev);
   const byPay=PAYS.concat(['Не указано']).map(p=>{ const ds=won.filter(d=>{ const co=S.companies[d.company]; return ((co&&co.pay)||'Не указано')===p }); return {p,n:ds.length,v:sum(ds)} }); const maxP=Math.max(1,...byPay.map(x=>x.v));
   h+='<section class="panel"><header><h2>Выручка по способам оплаты</h2></header>'+(won.length?'<div class="bars">'+byPay.map((x,i)=>'<div class="bar"><span class="lbl">'+esc(x.p)+'</span><span class="track"><span class="fill" style="display:block;width:'+(x.v/maxP*100)+'%;background:'+['#D2504B','#D59A1F','#2BA3C4','#7A869A'][i]+'"></span></span><span class="val num"><b style="color:var(--fg)">'+rub(x.v)+'</b> · '+x.n+'</span></div>').join('')+'</div>':emptyBox('Нет успешных сделок за период','Здесь появится выручка по Kaspi Gold, рассрочке и счетам.'))+'</section>';
-  h+='<section class="panel"><header><h2>Сотрудники</h2></header><div style="overflow-x:auto"><table style="min-width:460px"><thead><tr><th>Сотрудник</th><th class="r">В работе</th><th class="r">Успешно</th><th class="r">Выручка</th><th class="r">Просрочено</th></tr></thead><tbody>'+ms.map(x=>'<tr data-a="nav" data-v="team"><td><span style="display:inline-flex;align-items:center;gap:8px">'+avatar(x.m.id,'sm')+esc(memberName(x.m.id))+'</span></td><td class="r num">'+x.open+'</td><td class="r num">'+x.won+'</td><td class="r num"><b>'+rub(x.rev)+'</b></td><td class="r num"'+(x.od?' style="color:var(--bad);font-weight:800"':'')+'>'+x.od+'</td></tr>').join('')+'</tbody></table></div></section></div>';
+  const deps=departments(), known=new Set(deps.map(d=>d.id)), groups=deps.map(d=>[d.name,ms.filter(x=>x.m.dept===d.id)]).concat([['Без отдела',ms.filter(x=>!known.has(x.m.dept))]]).filter(g=>g[1].length);
+  h+=groups.map(([title,gm])=>'<section class="panel"><header><h2>Сотрудники: '+esc(title)+'</h2><span class="pill num">'+gm.length+' · '+rub(gm.reduce((a,x)=>a+x.rev,0))+'</span></header><div style="overflow-x:auto"><table style="min-width:460px"><thead><tr><th>Сотрудник</th><th class="r">В работе</th><th class="r">Успешно</th><th class="r">Выручка</th><th class="r">Просрочено</th></tr></thead><tbody>'+gm.map(x=>'<tr data-a="nav" data-v="team"><td><span style="display:inline-flex;align-items:center;gap:8px">'+avatar(x.m.id,'sm')+esc(memberName(x.m.id))+'</span></td><td class="r num">'+x.open+'</td><td class="r num">'+x.won+'</td><td class="r num"><b>'+rub(x.rev)+'</b></td><td class="r num"'+(x.od?' style="color:var(--bad);font-weight:800"':'')+'>'+x.od+'</td></tr>').join('')+'</tbody></table></div></section>').join('')+'</div>';
   return h }
 
 function vTeam(){
@@ -3208,6 +3220,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
     saveConfig('messaging',{numbers:v}).then(ok=>{ if(ok) toast(v?'Номер сохранён':'Номер очищен') }) }
   else if(a==='msg-owner'){ saveConfig('messaging',{newOwner:el.value}).then(ok=>{ if(ok) toast(el.value?'Новые сделки из мессенджеров: '+memberName(el.value):'Ответственный за новые сделки не назначается') }) }
   else if(a==='pbx-owner'){ saveConfig('pbx',{owner:el.value}).then(ok=>{ if(ok) toast(el.value?'Ответственный по умолчанию: '+memberName(el.value):'Ответственный по умолчанию не назначается') }) }
+  else if(a==='rep-date'){ if(el.value){ if(el.dataset.k==='from') S.repFrom=el.value; else S.repTo=el.value } render(true) }
   else if(a==='integ-set'){ const k=el.dataset.k, id=el.dataset.id;
     const patch=k==='on'?{off:!el.checked}:k==='taskMin'?{taskMin:Number(el.value)||0}:k==='pipeline'?{pipeline:el.value,stage:''}:{[k]:el.value};
     saveInteg(id,patch).then(ok=>{ if(ok) toast(k==='on'?(el.checked?'Приём заявок включён':'Приём заявок выключен'):'Сохранено') }) }
