@@ -1250,7 +1250,7 @@ function subscribe(){
   live=sb.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{
     dataChanged();
     if(p.eventType==='DELETE'){ const o=p.old||{}; if(S[o.col]) delete S[o.col][o.id] }
-    else { const n=p.new||{}; if(n.col==='chat'&&n.data&&n.data.imp&&!(S.overlay&&S.overlay.id===n.data.deal)) return; if(n.col==='mail'&&n.data&&n.data.hist) return; // старые письма при загрузке истории приходят тысячами — их приносит loadAll const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
+    else { const n=p.new||{}; if(n.col==='chat'&&n.data&&n.data.imp&&!(S.overlay&&S.overlay.id===n.data.deal)) return; if(n.col==='mail'&&n.data&&n.data.hist) return; const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
       const imported=n.data&&(n.data.amoId||n.data.imp||(n.data.call&&n.data.call.amo));
       if(!imported&&(fresh||n.col==='deals'||n.col==='config'&&(n.id==='pbx_ring'||n.id==='pbx_end'))) try{ ntfLive(n) }catch(e){}
       if(imported) return }
