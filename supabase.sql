@@ -203,6 +203,7 @@ create policy docs_select on public.docs for select to authenticated using (
   case when col in ('members','pipelines','depts','roles','config') then public.is_active()
        when col = 'mail' then public.can_mail()
        when col = 'chat' then public.can_see_chat(data)
+       when col = 'imsg' then data->>'to' = auth.uid()::text or data->>'by' = auth.uid()::text
        else public.can_do(col, 'view', data) end);
 
 create policy docs_insert on public.docs for insert to authenticated with check (
@@ -415,7 +416,8 @@ select 'ok' as result;
 -- свежие сообщения сначала отбираются по индексу дат, потом читаются по ключу.
 create or replace function public.docs_can_view(p_col text, d_data jsonb) returns boolean
 language sql stable security definer set search_path = public as $$
-  select case when public.is_admin() then true
+  select case when p_col = 'imsg' then d_data->>'to' = auth.uid()::text or d_data->>'by' = auth.uid()::text
+              when public.is_admin() then true
               when p_col in ('members','pipelines','depts','roles','config') then public.is_active()
               when p_col = 'mail' then public.can_mail()
               when p_col = 'chat' then public.can_see_chat(d_data)

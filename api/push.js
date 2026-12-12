@@ -1,6 +1,6 @@
 // Push-уведомления: ключ для браузера, подписка устройства, проверка и напоминания по расписанию (tick).
 const crypto = require('crypto');
-const { SRV, sb, caller, getDoc, putDoc, isAdmin, body, configured } = require('./_sb');
+const { SRV, URL_, ANON, sb, caller, getDoc, putDoc, isAdmin, body, configured } = require('./_sb');
 const { vapid, subId, sendPush } = require('./_push');
 
 // Подпись вызова по расписанию (pg_cron в Supabase): знает только сервер
@@ -67,6 +67,24 @@ module.exports = async (req, res) => {
       if (!sub.endpoint || !/^https:\/\//.test(sub.endpoint) || !sub.keys || !sub.keys.p256dh || !sub.keys.auth) return res.status(400).json({ error: 'Неверная подписка.' });
       await putDoc('push', subId(sub.endpoint), { uid: user.id, sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } }, ua: String(b.ua || '').slice(0, 200), at: new Date().toISOString() });
       return res.json({ ok: true });
+    }
+    if (a === 'imsg') {
+      // Сообщение коллеге по сделке: примечание «💬» в ленте сделки, запись col='imsg' для адресата (видят только он и автор) и push
+      const text = String(b.text || '').trim().slice(0, 4000), dealId = String(b.deal || ''), to = [...new Set((Array.isArray(b.to) ? b.to : [b.to]).map(String))].filter(x => x && x !== user.id).slice(0, 20);
+      if (!text || !dealId || !to.length) return res.status(400).json({ error: 'Выберите сотрудника и напишите сообщение.' });
+      // Писать можно только по сделке, которую сотрудник видит (проверяем его же правами в базе)
+      const tok = String(req.headers.authorization || '').replace(/^Bearer /, '');
+      const vr = await fetch(URL_ + '/rest/v1/docs?col=eq.deals&id=eq.' + encodeURIComponent(dealId) + '&select=id', { headers: { apikey: ANON, Authorization: 'Bearer ' + tok } }).then(r => r.json()).catch(() => []);
+      if (!Array.isArray(vr) || !vr.length) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
+      const deal = await getDoc('deals', dealId); if (!deal) return res.status(404).json({ error: 'Сделка не найдена.' });
+      const ok = []; for (const id of to) { const m = await getDoc('members', id); if (m && !m.blocked && !m.pending) ok.push(id); }
+      if (!ok.length) return res.status(400).json({ error: 'Сотрудник не найден или отключён.' });
+      const at = new Date().toISOString(), rid = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+      deal.notes = (deal.notes || []).concat([{ kind: 'msg', by: user.id, to: ok, at, text }]).slice(-300); deal.updatedAt = at;
+      const w = await putDoc('deals', dealId, deal); if (w && w.ok === false) return res.status(500).json({ error: 'Не удалось сохранить сообщение.' });
+      for (const id of ok) await putDoc('imsg', rid + '-' + id, { by: user.id, to: id, deal: dealId, title: String(deal.title || '').slice(0, 200), text, at });
+      const sentN = await sendPush(ok, { title: '💬 ' + (me.name || 'Коллега') + ' · ' + String(deal.title || 'Сделка').slice(0, 60), body: text.slice(0, 180), url: '/#deals?o=deal:' + dealId, tag: 'imsg-' + dealId }).catch(() => 0);
+      return res.json({ ok: true, to: ok, push: sentN });
     }
     if (a === 'unsub') {
       if (b.endpoint) await sb('/rest/v1/docs?col=eq.push&id=eq.' + subId(b.endpoint) + '&data->>uid=eq.' + encodeURIComponent(user.id), { method: 'DELETE' });

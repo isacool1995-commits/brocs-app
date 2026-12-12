@@ -691,6 +691,9 @@ body.rail-min .drawer.page{left:0}
 .msgrow .msg{max-width:min(520px,calc(100vw - 120px))}
 .msgrow .av{flex:0 0 auto;margin-top:2px}
 .fi.note{border-left:3px solid #E0B63B}
+.fi.note.imsg{border-left-color:#2F6FDB}
+.fi.note.imsg .fh b{color:#2F6FDB}
+.fi .lnk{border:0;background:none;padding:0;color:var(--accent);font:inherit;font-weight:700;cursor:pointer}
 .fi.note .fh b{color:#9A7400}
 .x{white-space:pre-wrap;overflow-wrap:anywhere}
 .fi{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:9px 12px;display:flex;align-items:center;gap:10px;max-width:640px;width:100%;align-self:center}
@@ -963,7 +966,7 @@ const DEFAULT_STAGES=[
 const PALETTE=['#5B7CE6','#2BA3C4','#1C9E7E','#7DB547','#D59A1F','#E0703A','#D2504B','#B865D6','#7A869A'];
 const WON='won', LOST='lost', COLD='cold'; // COLD — папка «Холодная»: закрытые сделки, к которым можно вернуться
 const TASK_TYPES=['Связаться','Звонок','Встреча','Презентация','Письмо','Срочно','Важно','IDPOS','BROCS','Отзыв','Каспи','Дело'];
-const COLS=['deals','contacts','companies','tasks','members','pipelines','depts','roles','config','mail','chat'];
+const COLS=['deals','contacts','companies','tasks','members','pipelines','depts','roles','config','mail','chat','imsg'];
 const FORMS=['ИП','ТОО','Другое'];
 const TAX=['Общеустановленный режим','Не общеустановленный (спецрежим)'];
 const PAYERS=['Юридическое лицо','Физическое лицо'];
@@ -2636,13 +2639,14 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   const coOpts='<option value="">Клиент не выбран</option>'+vis('companies').sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')).map(c=>'<option value="'+esc(c.id)+'"'+(d.company===c.id?' selected':'')+'>'+esc(c.name)+(c.city?' · '+esc(c.city):'')+'</option>').join('')+'<option value="__new">+ Новый клиент…</option>';
   const composer=o.isNew?'<div class="composer"><p style="margin:0;color:var(--muted)">Переписка, примечания и задачи появятся после создания сделки.</p></div>':
    '<div class="composer">'+
-    '<div class="ctabs" role="tablist"><button role="tab" data-a="ctab" data-v="wa" aria-selected="true"><i class="dot" id="waDot"></i>WhatsApp</button><button role="tab" data-a="ctab" data-v="note" aria-selected="false">Примечание</button><button role="tab" data-a="ctab" data-v="task" aria-selected="false">Задача</button><button role="tab" data-a="ctab" data-v="tpl" aria-selected="false">Шаблоны</button>'+(allowedViews().includes('mail')?'<button type="button" data-a="deal-mail" title="Написать письмо клиенту">✉ Письмо</button>':'')+'</div>'+
+    '<div class="ctabs" role="tablist"><button role="tab" data-a="ctab" data-v="wa" aria-selected="true"><i class="dot" id="waDot"></i>WhatsApp</button><button role="tab" data-a="ctab" data-v="note" aria-selected="false">Примечание</button><button role="tab" data-a="ctab" data-v="im" aria-selected="false" title="Сообщение коллеге по этой сделке">Сотруднику</button><button role="tab" data-a="ctab" data-v="task" aria-selected="false">Задача</button><button role="tab" data-a="ctab" data-v="tpl" aria-selected="false">Шаблоны</button>'+(allowedViews().includes('mail')?'<button type="button" data-a="deal-mail" title="Написать письмо клиенту">✉ Письмо</button>':'')+'</div>'+
     '<div id="cp-wa" class="cpane"><div class="crow" id="waFile"></div>'+
      '<textarea class="inp" id="waText" rows="2" placeholder="Сообщение клиенту…"></textarea>'+
      '<div class="crow"><span class="waTo" id="waTo"></span>'+(dealContacts(d).length>1?'<select class="inp" id="waToSel" data-a="wa-to" style="width:auto;height:30px;max-width:240px" aria-label="Кому писать">'+dealContacts(d).map(id=>{ const c=S.contacts[id]||{}; return '<option value="'+esc(id)+'"'+(id===(dealContacts(d).includes(o.waTo)?o.waTo:d.contact)?' selected':'')+'>Кому: '+esc(c.name||'Контакт')+(c.phone?' · '+esc(c.phone):'')+'</option>' }).join('')+'</select>':'')+(waNumbers().length>1?'<select class="inp" id="waFromSel" data-a="wa-from" style="width:auto;height:30px" aria-label="С какого номера WhatsApp">'+waNumbers().map(n=>'<option value="'+esc(n)+'"'+(n===o.waFrom?' selected':'')+'>С номера '+esc(fmtPhone(n))+' · '+waViaName(n)+'</option>').join('')+'</select>':'')+'<select class="inp" id="chatChannel" style="width:auto;height:30px" aria-label="Мессенджер">'+[['whatsapp','WhatsApp'],['telegram','Telegram'],['max','MAX']].map(([k,l])=>'<option value="'+k+'"'+(k===lastChannel(o.id)?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
      (wzOn()?'<button type="button" class="btn sm ghost" data-a="wz-history" title="Вся переписка с клиентом из Wazzup">💬 Вся переписка</button>':'')+
      '<button type="button" class="btn sm ghost" data-a="tpl-open" title="Все шаблоны сообщений">📋 Шаблоны</button><a class="btn sm ghost" id="waSend" data-a="wa-send" href="#" target="_blank" rel="noopener" title="Открыть чат в приложении WhatsApp">Открыть WhatsApp</a><button type="button" class="btn sm wa" data-a="chat-send">Отправить</button></div></div>'+
     '<div id="cp-tpl" class="cpane" hidden><div class="tpl-list">'+msgTemplates().map(t=>'<button type="button" class="tpl-item" data-a="tpl" data-id="'+esc(t.id)+'" title="'+esc(String(t.text||'').slice(0,300))+'"><b>'+esc(t.name)+'</b><span>'+esc(String(t.text||'').replace(/\s+/g,' ').slice(0,160))+'</span>'+(t.file?'<em>'+fileIcon(t.file)+' '+esc(t.file.name)+'</em>':'')+'</button>').join('')+'</div>'+(isBoss()?'<span class="set-hint" style="margin:0">Свои шаблоны с файлами добавляются в «Настройки → Шаблоны».</span>':'')+'</div>'+
+    '<div id="cp-im" class="cpane" hidden><textarea class="inp" id="imText" rows="2" placeholder="Сообщение коллеге по этой сделке. Клиент его не видит."></textarea><div class="crow"><select class="inp" id="imTo" style="width:auto;height:30px;max-width:260px" aria-label="Кому"><option value="">Кому написать…</option>'+team().filter(m=>m.id!==S.me).sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru')).map(m=>'<option value="'+esc(m.id)+'"'+(m.id===(o.imTo||(d.owner!==S.me?d.owner:''))?' selected':'')+'>'+esc(memberName(m.id))+(m.id===d.owner?' · ответственный':'')+'</option>').join('')+'</select><span class="waTo"></span><button type="button" class="btn sm primary" data-a="im-send">Отправить сотруднику</button></div></div>'+
     '<div id="cp-note" class="cpane" hidden><textarea class="inp" id="noteText" rows="2" placeholder="Что обсудили с клиентом? Примечание видит вся команда."></textarea><div class="crow"><span class="waTo"></span><button type="button" class="btn sm primary" data-a="note-add">Добавить примечание</button></div></div>'+
     '<div id="cp-task" class="cpane" hidden><input class="inp" id="qt-text" placeholder="Что сделать: позвонить, отправить КП…"><div class="crow"><select class="inp" id="qt-type" style="width:auto">'+TASK_TYPES.map(x=>'<option>'+x+'</option>').join('')+'</select><input class="inp" id="qt-due" type="datetime-local" style="width:auto" value="'+toLocalInput((()=>{const x=new Date();x.setDate(x.getDate()+1);x.setHours(10,0,0,0);return x.toISOString()})())+'"><select class="inp" id="qt-owner" style="width:auto">'+memberOptions(d.owner||S.me,true)+'</select><button type="button" class="btn sm primary" data-a="qt-add">Поставить задачу</button></div></div>'+
    '</div>';
@@ -2780,6 +2784,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
       h+='<div class="msgrow '+(c.dir==='in'?'in':'out')+'">'+(c.dir==='in'?'<span class="av sm" style="background:#128C7E">'+esc(ini)+'</span>':avatar(c.by,'sm'))+'<div class="msg '+(c.dir==='in'?'in':'out')+' chatmsg ch-'+esc(c.channel)+'">'+'<div class="mh">'+(c.channel==='whatsapp'?'<i class="wa-ic" aria-hidden="true"></i>':'')+esc(c.dir==='in'?(c.name||(S.contacts[c.contact]||{}).name||clientName(d)):(who||'Менеджер'))+'</div>'+(c.text?'<div class="x">'+esc(c.text)+'</div>':'')+media+'<div class="mt">'+esc([tm(c.at),chl+route,c.dir==='out'?st:''].filter(Boolean).join(' · '))+(c.status==='failed'&&c.error?' — '+esc(c.error):'')+'</div></div></div>' }
     else if(it.kind==='mail'){ const m=it.m; h+='<div class="msg '+(m.folder==='out'?'out':'in')+' mailmsg" data-a="mail-goto" data-id="'+esc(m.id)+'"><div class="mh">✉ '+esc(m.subject||'(без темы)')+'</div><div class="x">'+esc(String(m.text||'').slice(0,400))+(String(m.text||'').length>400?'…':'')+'</div><div class="mt">'+esc(fmtTime(m.date))+' · почта · '+esc(m.folder==='out'?'отправлено':'от '+(m.from.name||m.from.email))+'</div></div>' }
     else if(it.kind==='task'){ const t=it.t, b=bucket(t); const tOpen=o.taskOpen===t.id&&!t.done; h+='<div class="fi task'+(t.done?' done':'')+(tOpen?' open':'')+'" data-a="'+(tOpen?'':'task-inline')+'" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button><div class="grow"><div class="fh">Задача · '+esc(t.type||'Дело')+' · '+esc(memberName(t.owner))+'</div><div class="t">'+esc(t.text)+'</div></div><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span>'+(tOpen?taskEditHtml(t):'')+'</div>' }
+    else if(it.kind==='msg') h+='<div class="fi note imsg">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>💬 Сотруднику</b> · '+esc(memberName(n.by))+' → '+esc((n.to||[]).map(memberName).join(', '))+' · '+esc(tm(n.at))+((n.to||[]).includes(S.me)&&n.by!==S.me?' · <button type="button" class="lnk" data-a="im-reply" data-id="'+esc(n.by)+'">Ответить</button>':'')+'</div><div class="x">'+esc(n.text)+'</div></div></div>';
     else h+='<div class="fi note">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>📝 Примечание</b> · '+esc(n.by?memberName(n.by):(n.amoBy||'amoCRM'))+' · '+esc(tm(n.at))+'</div><div class="x">'+esc(n.text)+'</div></div></div>' });
   const pb=$('#pinBox'), pins=d.pinned||[];
   if(pb){ const pinH=S.pinH==null?(S.pinH=+(localStorage.getItem('broks.pinH')||0)):S.pinH;
@@ -2941,9 +2946,11 @@ const CH_NAMES={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'};
 function chatNtf(c){ const d=S.deals[c.deal];
   if(c.type==='call') return {at:c.at,icon:'📞',title:'Пропущенный звонок · '+(c.name||clientName(d)),text:fmtPhone((c.call||{}).phone||'')||'Перезвоните клиенту',deal:c.deal};
   return {at:c.at,icon:'💬',title:(c.name||clientName(d))+' · '+(CH_NAMES[c.channel]||c.channel),text:c.text||'📎 Файл',deal:c.deal} }
+const imNtf=m=>({at:m.at,icon:'💬',title:'Сообщение от '+memberName(m.by),text:(m.title?m.title+': ':'')+m.text,deal:m.deal,imsg:1});
 function notifications(){ if(!S.me) return []; if(VIS._ntf) return VIS._ntf; const out=[], since=new Date(Date.now()-NTF_DAYS*864e5).toISOString(), nowIso=now();
   for(const id in S.chat){ const c=S.chat[id]; if(c.dir==='in'&&c.at&&c.at>=since&&(c.type!=='call'||(c.call||{}).missed)&&myDeal(S.deals[c.deal])) out.push(chatNtf(c)) }
   vis('deals').forEach(d=>(d.updatedAt||'')>=since&&(d.notes||[]).forEach(n=>{ if(n.kind==='owner'&&n.to===S.me&&n.by!==S.me&&(n.at||'')>=since) out.push({at:n.at,icon:'👤',title:'Вам передали сделку',text:(d.title||'Без названия')+' · от '+memberName(n.by),deal:d.id}) }));
+  Object.values(S.imsg||{}).forEach(m=>{ if(m.to===S.me&&m.by!==S.me&&(m.at||'')>=since) out.push(imNtf(m)) });
   vis('tasks').forEach(t=>{ if(t.owner!==S.me||t.done) return;
     if(t.by&&t.by!==S.me&&(t.createdAt||'')>=since) out.push({at:t.createdAt,icon:'📋',title:'Новая задача от '+memberName(t.by),text:t.text,task:t.id});
     if(t.due&&t.due<nowIso&&t.due>=since) out.push({at:t.due,icon:'⏰',title:'Задача просрочена',text:t.text,task:t.id}) });
@@ -2966,6 +2973,7 @@ setTimeout(()=>pushSync(),4000);
 function ntfToggle(open){ if(open){ S.ntfPrev=ntfSeen(); S.ntfOpen=true; ntfMark() } else { S.ntfOpen=false; ntfMark() } drawNtf(); renderBell() }
 function ntfOpenItem(x){ if(!x) return; ntfToggle(false);
   if(x.deal&&S.deals[x.deal]) openOverlay({kind:'deal',id:x.deal});
+  else if(x.imsg) toast('Эта сделка вам недоступна. Попросите автора открыть доступ.');
   else if(x.task&&S.tasks[x.task]) openOverlay({kind:'task',id:x.task});
   else if(x.mail&&S.mail[x.mail]){ if(S.overlay) closeOverlay(); S.mailFolder='in'; S.mailSel=x.mail; go('mail') } }
 // Всплывающее окно о новом событии внизу слева и уведомление Windows, если вкладка свёрнута.
@@ -3011,6 +3019,7 @@ function ntfLive(n){ const v=n.data||{}; if(n.col==='chat'&&v.type==='call') cal
   if(n.col==='config'&&n.id==='pbx_ring') ringNtf(v);
   else if(n.col==='config'&&n.id==='pbx_end') callEnded(v);
   else if(n.col==='chat'&&v.dir==='in'&&(v.type!=='call'||(v.call||{}).missed)&&myDeal(S.deals[v.deal])) ntfPopup(chatNtf(v));
+  else if(n.col==='imsg'&&v.to===S.me&&v.by!==S.me) ntfPopup(imNtf(v));
   else if(n.col==='tasks'&&v.owner===S.me&&v.by&&v.by!==S.me) ntfPopup({at:v.createdAt||now(),icon:'📋',title:'Новая задача от '+memberName(v.by),text:v.text,task:n.id});
   else if(n.col==='deals'){ const last=(v.notes||[]).slice(-1)[0], k=n.id+'|'+(last&&last.at); S.ntfShown=S.ntfShown||{};
     if(last&&last.kind==='owner'&&last.to===S.me&&last.by!==S.me&&Date.now()-new Date(last.at)<120000&&!S.ntfShown[k]&&(S.ntfShown[k]=1)) ntfPopup({at:last.at,icon:'👤',title:'Вам передали сделку',text:(v.title||'Без названия')+' · от '+memberName(last.by),deal:n.id}) } }
@@ -3068,8 +3077,11 @@ const A={
         if(await put('deals',newId(),d)) ok++; else bad++ }catch(e){ console.warn('import row',i,e); bad++ } }
     o.busy=false; o.progress='Готово: создано '+ok+(bad?', с ошибкой '+bad:''); o.parsed=null; drawImport(); render(true) },
   'deal-del':()=>{ const id=S.overlay.id; confirmBox('Удалить сделку «'+(S.deals[id]||{}).title+'»?','Удалить',async()=>{ if(await del('deals',id)){ closeOverlay(); toast('Сделка удалена') } }) },
+  'im-send':async el=>{ const t=$('#imText'), v=t.value.trim(), to=$('#imTo').value, o=S.overlay; if(!to){ toast('Выберите сотрудника'); $('#imTo').focus(); return } if(!v){ t.focus(); return }
+    el.disabled=true; try{ const j=await apiPush('imsg',{deal:o.id,to:[to],text:v}); t.value=''; o.imTo=to; toast('Отправлено: '+memberName(to)+(j.push?' · уведомление пришло на его устройство':'')) }catch(e){ toast(e.message) } el.disabled=false },
+  'im-reply':el=>{ const o=S.overlay; if(!o) return; o.imTo=el.dataset.id; const tab=document.querySelector('.ctabs [data-v="im"]'); if(tab) tab.click(); const s=$('#imTo'); if(s) s.value=el.dataset.id; const t=$('#imText'); if(t) t.focus() },
   'note-add':async()=>{ const t=$('#noteText'); const v=t.value.trim(); if(!v){ t.focus(); return } t.value=''; if(!await logNote('note',v)) t.value=v },
-  ctab:el=>{ document.querySelectorAll('.ctabs button').forEach(b=>b.setAttribute('aria-selected',String(b===el))); ['wa','note','task','tpl'].forEach(k=>{ const p=$('#cp-'+k); if(p) p.hidden=k!==el.dataset.v });
+  ctab:el=>{ document.querySelectorAll('.ctabs button').forEach(b=>b.setAttribute('aria-selected',String(b===el))); ['wa','note','im','task','tpl'].forEach(k=>{ const p=$('#cp-'+k); if(p) p.hidden=k!==el.dataset.v });
     const f=$('#cp-'+el.dataset.v+' textarea, #cp-'+el.dataset.v+' input'); if(f) f.focus() },
   tpl:el=>{ const t=msgTemplates().find(x=>x.id===el.dataset.id); if(t) applyTpl(t) },
   'wa-file-del':()=>{ if(S.overlay) S.overlay.waFile=null; drawWaFile() },
