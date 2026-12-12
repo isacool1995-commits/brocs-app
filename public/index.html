@@ -2084,7 +2084,7 @@ async function syncMail(manual){ if(!sb||S.mailSyncing) return; S.mailSyncing=tr
   try{ let total=0, j;
     for(let i=0;i<300;i++){ j=await apiMail('sync'); total+=j.added||0; S.mailProg=total; S.mailSyncedAt=Date.now();
       if(j.errors&&j.errors.length){ toast(j.errors[0]); break }
-      if(j.added&&(i%3===2||!j.more)) await loadAll();
+      if(j.added&&(i%3===2||!j.more)){ S.mail=await loadCol('mail'); dataChanged() }
       render(); if(!j.more) break }
     if(manual&&!(j&&j.errors&&j.errors.length)) toast(total?'Загружено писем: '+total:'Новых писем нет') }
   catch(e){ if(manual) toast(e.message) } S.mailSyncing=false; S.mailProg=0; render() }
@@ -2132,7 +2132,7 @@ function mailView(){ const f=mailFolder(), q=S.q.trim().toLowerCase(), boss=isBo
   if(sel) return h+'<section class="panel mail-read mail-page"><div class="mail-back"><button type="button" class="btn sm ghost" data-a="mail-back">← '+esc(mailFolderName(f))+'</button></div>'+mailReader(sel)+'</section>';
   if(!ms.length) return h+'<div class="panel">'+emptyBox(q?'Писем не найдено':f==='out'?'Исходящих пока нет':'Писем пока нет',q?'Измените поисковый запрос.':S.mailSyncing?'Письма загружаются, подождите.':'Нажмите «Проверить почту».')+'</div>';
   const byEmail={}; vis('contacts').forEach(c=>{ const e=String(c.email||'').toLowerCase(); if(e&&!byEmail[e]) byEmail[e]=c });
-  const dealOf=m=>{ if(m.deal&&S.deals[m.deal]) return Object.assign({id:m.deal},S.deals[m.deal]); const c=byEmail[String(mailPeer(m).email||'').toLowerCase()]; return c?dealForContact(c.id):null };
+  const dc={}, dealOf=m=>{ if(m.deal&&S.deals[m.deal]) return Object.assign({id:m.deal},S.deals[m.deal]); const c=byEmail[String(mailPeer(m).email||'').toLowerCase()]; return c?(c.id in dc?dc[c.id]:(dc[c.id]=dealForContact(c.id))):null };
   const lim=S.mailLim||200;
   h+='<div class="panel mail-tbl-wrap"><table class="mail-tbl"><colgroup><col style="width:24%"><col style="width:22px"><col><col style="width:30px"><col style="width:84px"></colgroup><thead><tr><th>'+(f==='out'?'Кому':'От кого')+'</th><th></th><th>Сделка, тема и сообщение</th><th></th><th class="r">Дата</th></tr></thead><tbody>'+
     ms.slice(0,lim).map(m=>{ const p=mailPeer(m), d=dealOf(m), un=m.folder==='in'&&!m.seen;
