@@ -611,22 +611,32 @@ async function mergeDupsPage(after, lim, dry) {
   const deals = Array.isArray(r.body) ? r.body : [];
   const out = { got: deals.length, last: deals.length ? deals[deals.length - 1].id : after, done: deals.length < lim, merged: 0, imported: 0, nophone: 0, noamo: 0, list: [] };
   if (!deals.length) return out;
-  let st = null, users = null;
+  const ctx = {};
   for (const d of deals) {
     const c = d.data.contact ? await getDoc('contacts', d.data.contact) : null, phone = c && (c.phoneNorm || normPhone(c.phone) || normPhone(c.chat_whatsapp)); // номер WhatsApp — из самого чата
     const l = phone ? await amoPairFor(phone, d.data.createdAt) : null;
     // Пары в amoCRM нет — последняя другая сделка того же клиента в «Брокс» (так переписка лежит и в amoCRM)
     const own = !l && d.data.contact ? await lastDealFor(d.data.contact, d.id) : null;
     if (!l && !own) { out[phone ? 'noamo' : 'nophone']++; continue; }
+    await mergeInto(d, c, l, own, out, dry, ctx);
+  }
+  return out;
+}
+
+// Слить сделку-копию «Брокс» d (контакт c) в сделку amoCRM l (или в другую сделку клиента own) и убрать копию (резерв — col='merged').
+async function mergeInto(d, c, l, own, out, dry, ctx) {
+  {
     const tid = l ? 'a' + l.id : own.id;
     out.list.push(d.id + '>' + tid);
-    if (dry) { out.merged++; continue; }
+    if (dry) { out.merged++; return; }
     let t = await getDoc('deals', tid);
     if (!t && l) {
+      let st = ctx.st, users = ctx.users;
       if (!st) { st = (await getDoc('config', 'amo_struct')) || await importStructure(); const df = ((await getDoc('config', 'dealfields')) || {}).list || []; st.lostField = (df.find(x => norm(x.name) === 'причина отказа') || {}).id || ''; }
       if (!users) { const um = ((await getDoc('config', 'amo_users')) || {}).map || {}, names = {}; list(await amo('users?limit=250'), 'users').forEach(x => { names[String(x.id)] = x.name; }); users = { map: um, names }; }
+      ctx.st = st; ctx.users = users;
       await importLeads('filter[id][]=' + l.id, st, users); out.imported++;
-      t = await getDoc('deals', tid); if (!t) { out.noamo++; continue; }
+      t = await getDoc('deals', tid); if (!t) { out.noamo++; return; }
     }
     const rows = [];
     // Переписка и задачи — в сделку из amoCRM
@@ -642,7 +652,7 @@ async function mergeDupsPage(after, lim, dry) {
       lastMsgAt: [t.lastMsgAt, d.data.lastMsgAt].filter(Boolean).sort().pop() || t.lastMsgAt }) });
     if (t.contact && t.contact !== d.data.contact) {
       const tc = await getDoc('contacts', t.contact);
-      if (tc) { const add = {}; Object.keys(c).filter(k => /^(chat|wzch)_/.test(k)).forEach(k => { if (!tc[k]) add[k] = c[k]; }); if (Object.keys(add).length) rows.push({ col: 'contacts', id: t.contact, data: Object.assign({}, tc, add) }); }
+      if (tc) { const add = {}; Object.keys(c || {}).filter(k => /^(chat|wzch)_/.test(k)).forEach(k => { if (!tc[k]) add[k] = c[k]; }); if (Object.keys(add).length) rows.push({ col: 'contacts', id: t.contact, data: Object.assign({}, tc, add) }); }
     }
     rows.push({ col: 'merged', id: d.id, data: { deal: d.data, into: tid, at: now } });
     await bulk(rows);
@@ -650,7 +660,6 @@ async function mergeDupsPage(after, lim, dry) {
     if (!del.ok) throw new Error('Не удалось убрать копию ' + d.id + ': ' + del.status);
     out.merged++;
   }
-  return out;
 }
 
 // «Неразобранное» первой воронки: у каждой сделки ищем сделки клиента в amoCRM по телефону и считаем сообщения amoCRM,
@@ -955,6 +964,17 @@ module.exports = async (req, res) => {
       return res.json(Object.assign({ ok: true, page, got: got.length, done: got.length < 40 }, await importFresh(got, st, um, names)));
     }
     if (a === 'unsorted') return res.json(Object.assign({ ok: true }, await unsortedPage(String(req.query.after || ''), Math.min(10, Number(req.query.limit) || 6))));
+    if (a === 'merge-pairs') {
+      // Только копии, что всё ещё лежат в первом этапе первой воронки: сделку, которую уже взяли в работу, не трогаем
+      const st0 = await getDoc('pipelines', 'main'), first = st0 && st0.stages && st0.stages[0] ? st0.stages[0].id : 'b01';
+      const out = { merged: 0, imported: 0, noamo: 0, skipped: 0, list: [] }, ctx = {};
+      for (const pair of String(req.query.ids || '').split(',').filter(Boolean).slice(0, 4)) {
+        const [bid, aid] = pair.split(':'); const dd = bid && /^d+$/.test(aid || '') ? await getDoc('deals', bid) : null;
+        if (!dd || dd.pipeline !== 'main' || dd.stage !== first || /^ad+$/.test(bid)) { out.skipped++; continue; }
+        await mergeInto({ id: bid, data: dd }, dd.contact ? await getDoc('contacts', dd.contact) : null, { id: Number(aid) }, null, out, req.query.dry === '1', ctx);
+      }
+      return res.json(Object.assign({ ok: true }, out));
+    }
     if (a === 'chats-fill') {
       const ids = String(req.query.ids || '').split(',').filter(Boolean).slice(0, 5), out = [];
       for (const pair of ids) {
