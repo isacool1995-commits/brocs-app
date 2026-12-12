@@ -1,6 +1,6 @@
 // Перенос данных из amoCRM (REST API v4) в «Брокс». Только чтение amoCRM; запускает администратор.
 // scan — разведка: воронки, пользователи, поля и количество записей, ничего не переносит.
-const { caller, getDoc, putDoc, isAdmin, configured, sb, URL_, SRV } = require('./_sb');
+const { caller, getDoc, putDoc, isAdmin, configured, sb, URL_, SRV, body } = require('./_sb');
 const { lastDealFor } = require('./_chat');
 const FOREVER = '876000h';
 
@@ -647,8 +647,9 @@ async function mergeInto(d, c, l, own, out, dry, ctx) {
     // Примечания, непрочитанные и номер WhatsApp контакта
     const now = new Date().toISOString();
     const notes = (t.notes || []).concat((d.data.notes || []).filter(n => !/^Сделка создана из/.test(n.text || '')),
-      [{ sys: true, by: '', at: now, text: 'Объединено со сделкой «' + (d.data.title || '') + '» из WhatsApp («Брокс»)' }]).sort((a, b) => String(a.at).localeCompare(String(b.at)));
-    rows.push({ col: 'deals', id: tid, data: Object.assign({}, t, { notes, unread: (Number(t.unread) || 0) + (Number(d.data.unread) || 0),
+      [{ sys: true, by: ctx.by || '', at: now, text: 'Объединено со сделкой «' + (d.data.title || '') + '»' + (ctx.by ? '' : ' из WhatsApp («Брокс»)') }]).sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const tags = [...new Set((t.tags || []).concat(d.data.tags || []))];
+    rows.push({ col: 'deals', id: tid, data: Object.assign({}, t, tags.length ? { tags } : {}, !Number(t.budget) && Number(d.data.budget) ? { budget: d.data.budget } : {}, { updatedAt: now, notes, unread: (Number(t.unread) || 0) + (Number(d.data.unread) || 0),
       lastMsgAt: [t.lastMsgAt, d.data.lastMsgAt].filter(Boolean).sort().pop() || t.lastMsgAt }) });
     if (t.contact && t.contact !== d.data.contact) {
       const tc = await getDoc('contacts', t.contact);
@@ -964,6 +965,18 @@ module.exports = async (req, res) => {
       return res.json(Object.assign({ ok: true, page, got: got.length, done: got.length < 40 }, await importFresh(got, st, um, names)));
     }
     if (a === 'unsorted') return res.json(Object.assign({ ok: true }, await unsortedPage(String(req.query.after || ''), Math.min(10, Number(req.query.limit) || 6))));
+    if (a === 'merge-deals') {
+      // Из «Поиска дублей»: сделки ids сливаются в keep, копии уходят в резерв (col='merged')
+      const b = body(req), keep = String(b.keep || ''), ids = (Array.isArray(b.ids) ? b.ids : []).map(String).filter(x => x && x !== keep).slice(0, 20);
+      const t = keep ? await getDoc('deals', keep) : null;
+      if (!t) return res.status(404).json({ error: 'Сделка, которую оставляем, не найдена. Обновите страницу.' });
+      const out = { merged: 0, imported: 0, noamo: 0, skipped: 0, list: [] }, ctx = { by: user.id };
+      for (const id of ids) {
+        const dd = await getDoc('deals', id); if (!dd) { out.skipped++; continue; }
+        await mergeInto({ id, data: dd }, dd.contact ? await getDoc('contacts', dd.contact) : null, null, { id: keep }, out, false, ctx);
+      }
+      return res.json(Object.assign({ ok: true }, out));
+    }
     if (a === 'merge-pairs') {
       // Только копии, что всё ещё лежат в первом этапе первой воронки: сделку, которую уже взяли в работу, не трогаем
       const st0 = await getDoc('pipelines', 'main'), first = st0 && st0.stages && st0.stages[0] ? st0.stages[0].id : 'b01';

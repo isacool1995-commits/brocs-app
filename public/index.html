@@ -1616,9 +1616,9 @@ function drawBulk(){ const o=S.overlay, n=bulkDeals().length, pid=S.pipe;
 function drawDups(){ const by={};
   vis('deals').filter(isOpen).forEach(d=>{ const k=dealPhone(d)||(d.contact?'c:'+d.contact:''); if(k) (by[k]=by[k]||[]).push(d) });
   const groups=Object.entries(by).filter(([,a])=>a.length>1).sort((a,b)=>b[1].length-a[1].length);
-  const body=groups.length?'<p class="set-hint" style="margin:0 0 10px">Открытые сделки одного клиента: '+groups.length+' '+plural(groups.length,'группа','группы','групп')+'. Откройте лишнюю сделку и закройте её или удалите.</p>'+
+  const body=groups.length?'<p class="set-hint" style="margin:0 0 10px">Открытые сделки одного клиента: '+groups.length+' '+plural(groups.length,'группа','группы','групп')+'. '+(isBoss()?'Нажмите «Оставить эту» у главной сделки: остальные сделки клиента сольются в неё — переписка, задачи и примечания.':'Откройте лишнюю сделку и закройте её. Объединить сделки может руководитель.')+'</p>'+
     groups.slice(0,100).map(([k,a])=>'<div class="dup-g"><div><b>'+esc(clientName(a[0]))+'</b> <span class="num m">'+(k.startsWith('c:')?'':esc(fmtPhone(k)))+'</span></div>'+
-      a.sort((x,y)=>(y.updatedAt||'').localeCompare(x.updatedAt||'')).map(d=>'<div class="row" data-a="open-deal" data-id="'+esc(d.id)+'" style="cursor:pointer"><div class="grow"><div class="t">'+esc(d.title)+'</div><div class="m">'+esc(pipeOf(dealPipe(d)).name+' · '+stageOf(d.stage).name+' · '+memberName(d.owner)+' · изменена '+fmtDate(d.updatedAt))+'</div></div><span class="num">'+rub(d.budget)+'</span></div>').join('')+'</div>').join('')
+      a.sort((x,y)=>(y.updatedAt||'').localeCompare(x.updatedAt||'')).map(d=>'<div class="row" data-a="open-deal" data-id="'+esc(d.id)+'" style="cursor:pointer"><div class="grow"><div class="t">'+esc(d.title)+'</div><div class="m">'+esc(pipeOf(dealPipe(d)).name+' · '+stageOf(d.stage).name+' · '+memberName(d.owner)+' · изменена '+fmtDate(d.updatedAt))+'</div></div><span class="num">'+rub(d.budget)+'</span>'+(isBoss()?'<button type="button" class="btn sm" data-a="dup-keep" data-id="'+esc(d.id)+'" data-g="'+esc(a.map(x=>x.id).join(','))+'" title="Остальные сделки группы сольются в эту">Оставить эту</button>':'')+'</div>').join('')+'</div>').join('')
     :emptyBox('Дублей нет','У каждого клиента одна открытая сделка.');
   modal('Поиск дублей',body,'<button class="btn" data-a="close">Закрыть</button>') }
 // Импорт сделок из Excel или CSV: колонки узнаём по заголовкам, контакт ищем по телефону, сделки ложатся на первый этап воронки.
@@ -3039,6 +3039,10 @@ const A={
       return [d.title,pipeOf(dealPipe(d)).name,stageOf(d.stage).name,d.budget||0,memberName(d.owner),co.name,c.name,c.phone||co.phone,c.email,(d.tags||[]).join(', '),fmtDate(d.createdAt,true),fmtDate(d.updatedAt,true),d.lastMsgAt?fmtDate(d.lastMsgAt,true):'',t?(t.due?fmtDate(t.due,true)+' ':'')+(t.text||''):''].concat(fs.map(x=>fieldText((d.f||{})[x.id]))) }));
     download('sdelki-'+pipeOf(S.pipe).name.replace(/[^\wа-яё-]+/gi,'_')+'-'+now().slice(0,10)+'.csv','\ufeff'+rows.map(r=>r.map(q).join(';')).join('\r\n'),'text/csv'); toast('Скачано сделок: '+ds.length+'. Файл открывается в Excel') },
   'dup-find':()=>openOverlay({kind:'dups'}),
+  'dup-keep':el=>{ const keep=el.dataset.id, ids=el.dataset.g.split(',').filter(x=>x&&x!==keep), d=S.deals[keep]; if(!d||!ids.length) return;
+    confirmBox('Объединить '+(ids.length+1)+' '+plural(ids.length+1,'сделку','сделки','сделок')+' в «'+(d.title||'')+'»?','Объединить',async()=>{
+      try{ const j=await apiAmo('merge-deals',{keep,ids}); ids.forEach(id=>{ delete S.deals[id] }); toast('Объединено: '+j.merged); render(true) }
+      catch(e){ toast(e.message) } },'Переписка, задачи и примечания перейдут в эту сделку, остальные исчезнут из списка. Копии сохраняются в резерве.') },
   'card-view':()=>{ if(isBoss()) openOverlay({kind:'cardview'}) },
   'cv-save':async()=>{ const hide=[...document.querySelectorAll('input[name="cv"]')].filter(i=>!i.checked).map(i=>i.value); if(await saveConfig('cardview',{hide})){ toast('Вид карточки сохранён'); closeOverlay(); render(true) } },
   'deals-import':()=>{ if(isBoss()) openOverlay({kind:'imp'}) },
