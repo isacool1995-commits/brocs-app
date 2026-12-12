@@ -673,7 +673,7 @@ async function unsortedPage(after, lim) {
   const chatOf = async id => { const q = await sb('/rest/v1/docs?col=eq.chat&data->>deal=eq.' + encodeURIComponent(id) + '&select=data->>at,data->>dir,data->>text&limit=3000'); return Array.isArray(q.body) ? q.body : []; };
   for (const d of deals) {
     const c = d.data.contact ? await getDoc('contacts', d.data.contact) : null;
-    const phone = c && (c.phoneNorm || normPhone(c.phone) || (String(c.chat_whatsapp || '').replace(/D/g, '').length <= 12 ? normPhone(c.chat_whatsapp) : ''));
+    const phone = c && (c.phoneNorm || normPhone(c.phone) || (String(c.chat_whatsapp || '').replace(/\D/g, '').length <= 12 ? normPhone(c.chat_whatsapp) : ''));
     const row = { id: d.id, at: d.data.createdAt || '', own: await chatOf(d.id).then(x => x.length), phone: !!phone, leads: 0, pairs: [] };
     if (phone) {
       const j = await amo('contacts?with=leads&limit=50&query=' + encodeURIComponent(phone.slice(-10)));
@@ -701,7 +701,7 @@ async function unsortedPage(after, lim) {
 async function syncOpenPage(after, lim) {
   const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=gt.' + encodeURIComponent(after || 'a') + '&id=lt.b&data->>stage=not.in.(won,lost,cold)&order=id&limit=' + lim);
   if (!r.ok) throw new Error('База: ' + (r.body && r.body.message || r.status));
-  const deals = (Array.isArray(r.body) ? r.body : []).filter(d => /^ad+$/.test(d.id));
+  const deals = (Array.isArray(r.body) ? r.body : []).filter(d => /^a\d+$/.test(d.id));
   const out = { got: r.body.length, last: r.body.length ? r.body[r.body.length - 1].id : after, done: r.body.length < lim, fixed: 0, gone: 0, list: [] };
   if (!deals.length) return out;
   const st = (await getDoc('config', 'amo_struct')) || await importStructure(), um = ((await getDoc('config', 'amo_users')) || {}).map || {};
@@ -969,8 +969,8 @@ module.exports = async (req, res) => {
       const st0 = await getDoc('pipelines', 'main'), first = st0 && st0.stages && st0.stages[0] ? st0.stages[0].id : 'b01';
       const out = { merged: 0, imported: 0, noamo: 0, skipped: 0, list: [] }, ctx = {};
       for (const pair of String(req.query.ids || '').split(',').filter(Boolean).slice(0, 4)) {
-        const [bid, aid] = pair.split(':'); const dd = bid && /^d+$/.test(aid || '') ? await getDoc('deals', bid) : null;
-        if (!dd || dd.pipeline !== 'main' || dd.stage !== first || /^ad+$/.test(bid)) { out.skipped++; continue; }
+        const [bid, aid] = pair.split(':'); const dd = bid && /^\d+$/.test(aid || '') ? await getDoc('deals', bid) : null;
+        if (!dd || dd.pipeline !== 'main' || dd.stage !== first || /^a\d+$/.test(bid)) { out.skipped++; continue; }
         await mergeInto({ id: bid, data: dd }, dd.contact ? await getDoc('contacts', dd.contact) : null, { id: Number(aid) }, null, out, req.query.dry === '1', ctx);
       }
       return res.json(Object.assign({ ok: true }, out));
