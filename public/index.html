@@ -1654,10 +1654,8 @@ function tfApply(ts,f){ f=f||tfGet(); const ow=tfOwners(f), nowIso=now();
   return ts }
 // Выполненные задачи при входе не загружаются — берём из базы по условиям фильтра (до 1000, новые сначала)
 async function tfLoadDone(f){ if(!sb||f.status==='open'){ S.tkDone=null; return } const seq=(S.tkDoneSeq=(S.tkDoneSeq||0)+1); S.tkDoneLoading=true; render(true);
-  try{ let q=sb.from('docs').select('id,data').eq('col','tasks').eq('data->>done','true');
-    const r=dfRange(f.per,f.pFrom,f.pTo); if(r[0]) q=q.gte('data->>due',r[0].toISOString()); if(r[1]) q=q.lt('data->>due',r[1].toISOString());
-    const ow=[...tfOwners(f)].filter(x=>x!=='none'); if(ow.length) q=q.in('data->>owner',ow);
-    const res=await q.order('data->>due',{ascending:false}).limit(1000); if(seq!==S.tkDoneSeq) return; if(res.error) throw res.error;
+  try{ const r=dfRange(f.per,f.pFrom,f.pTo), ow=[...tfOwners(f)].filter(x=>x!=='none');
+    const res=await sb.rpc('tasks_done',{p_from:(r[0]||new Date(Date.now()-90*864e5)).toISOString(),p_to:r[1]?r[1].toISOString():null,p_owners:ow.length?ow:null}); if(seq!==S.tkDoneSeq) return; if(res.error) throw res.error;
     const m={}; res.data.forEach(x=>{ m[x.id]=x.data }); S.tkDone=m }
   catch(e){ toast('Выполненные задачи не загрузились: '+errText(e)) } if(seq===S.tkDoneSeq){ S.tkDoneLoading=false; dataChanged(); render(true) } }
 function tfConds(f){ const n=[], per=k=>(DF_PERIODS.find(p=>p[0]===k)||[])[1];
@@ -1840,7 +1838,7 @@ function vTasks(){
   const mb=(v,l)=>'<button data-a="task-mode" data-v="'+v+'" aria-pressed="'+(mode===v)+'">'+l+'</button>';
   let h='<div class="vh tk-vh"><h1>Задачи</h1><div class="seg" aria-label="Вид">'+mb('board','▥ Столбики')+mb('list','☰ Список')+'</div><div class="seg" aria-label="Календарь">'+mb('day','День')+mb('week','Неделя')+mb('month','Месяц')+'</div>'+
     '<span class="dh-sum num">'+(tf.status==='open'?open:ts).length+' '+plural((tf.status==='open'?open:ts).length,'задача','задачи','задач')+'</span><button class="btn primary" data-a="new-task">+ Добавить задачу</button></div>';
-  h+='<div class="df-sum"><button type="button" class="pill ok" data-a="df-toggle" style="border:0;cursor:pointer">'+esc(tfLabel())+'</button>'+conds.map(c=>'<span class="pill">'+esc(c)+'</span>').join('')+(S.tkDoneLoading?'<span class="num" style="color:var(--muted)">загружаем выполненные…</span>':'')+(tf.status!=='open'&&S.tkDone&&Object.keys(S.tkDone).length>=1000?'<span class="num" style="color:var(--muted)">показаны последние 1000 выполненных — уточните период</span>':'')+((tf.preset!=='all'||conds.length)?'<button type="button" class="btn sm ghost" data-a="tf-clear">Все задачи</button>':'')+'</div>';
+  h+='<div class="df-sum"><button type="button" class="pill ok" data-a="df-toggle" style="border:0;cursor:pointer">'+esc(tfLabel())+'</button>'+conds.map(c=>'<span class="pill">'+esc(c)+'</span>').join('')+(S.tkDoneLoading?'<span class="num" style="color:var(--muted)">загружаем выполненные…</span>':'')+(tf.status!=='open'&&tf.per==='all'?'<span class="num" style="color:var(--muted)">выполненные — за последние 3 месяца; для других дат выберите период</span>':'')+(tf.status!=='open'&&S.tkDone&&Object.keys(S.tkDone).length>=1000?'<span class="num" style="color:var(--muted)">показаны последние 1000 выполненных — уточните период</span>':'')+((tf.preset!=='all'||conds.length)?'<button type="button" class="btn sm ghost" data-a="tf-clear">Все задачи</button>':'')+'</div>';
   if(mode==='board'&&tf.status!=='open') S.taskMode='list';
   if(mode==='board'&&tf.status==='open'){
     const cols=[['overdue','Просроченные','var(--bad)'],['today','На сегодня','#2F9E44'],['tomorrow','На завтра','#2E7DD7'],['week','На этой неделе','#7048E8'],['later','Позже','#868E96'],['nodue','Без срока','#ADB5BD']];

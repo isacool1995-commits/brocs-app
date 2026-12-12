@@ -799,3 +799,19 @@ language sql stable security definer set search_path = public as $$
   select split_part(g.id, ':', 1), substr(g.id, strpos(g.id, ':') + 1) from public.docs g where g.col = 'gone' and g.updated_at > p_since
 $$;
 grant execute on function public.docs_gone(timestamptz) to authenticated;
+
+-- Выполненные задачи для фильтра «Задачи» (при входе они не грузятся): по сроку, новые сначала, до 1000.
+-- Функция, а не запрос к таблице: под правами строк условия по data->> не доходят до индекса docs_tasks_due и база перебирает все задачи.
+create or replace function public.tasks_done(p_from text default null, p_to text default null, p_owners text[] default null)
+returns table(id text, data jsonb)
+language sql stable security definer set search_path = public as $$
+  select d.id, d.data from public.docs d
+  where d.col = 'tasks' and d.data->>'done' = 'true'
+    and (p_from is null or d.data->>'due' >= p_from) and (p_to is null or d.data->>'due' < p_to)
+    and (p_owners is null or d.data->>'owner' = any(p_owners))
+    and public.docs_can_view('tasks', d.data)
+  order by d.data->>'due' desc
+  limit 1000
+$$;
+revoke all on function public.tasks_done(text, text, text[]) from public, anon;
+grant execute on function public.tasks_done(text, text, text[]) to authenticated;
