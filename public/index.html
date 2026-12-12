@@ -741,6 +741,12 @@ body.rail-min .drawer.page{left:0}
 .stage-row{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .stage-row:last-child{border-bottom:0}
 .stage-row .inp{flex:1;min-width:160px}
+.tk-all{align-self:flex-start;border:0;background:none;color:var(--accent);font:inherit;font-size:12px;font-weight:700;cursor:pointer;padding:0 2px;white-space:nowrap}
+.tk-all:hover{text-decoration:underline}
+.tk-bulk{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:12px;font-size:13px;color:var(--muted)}
+.tk-bulk b{color:var(--text);margin-left:6px}
+.tk-table td[data-a="tk-sel"]{cursor:pointer;text-align:center}
+.tk-table tr.sel td{background:var(--accent-soft)}
 .mail-top{display:flex;align-items:center;gap:10px;margin:0 0 12px;flex-wrap:wrap}
 .mail-fold{list-style:none;cursor:pointer;font-weight:800;font-size:15px;letter-spacing:.02em;padding:6px 4px;user-select:none}
 .mail-fold::-webkit-details-marker{display:none}
@@ -1738,6 +1744,11 @@ const colMore=n=>n>0?'<p class="more-note">Ещё '+n+' — прокрутите
 window.addEventListener('scroll',()=>{ if(S.view!=='deals'&&S.view!=='tasks') return; if(!document.querySelector('.board .more-note')||S.colMoreT) return;
   if(window.innerHeight+window.scrollY<document.documentElement.scrollHeight-500) return;
   S.colMoreT=setTimeout(()=>{ S.colMoreT=null; S.colLim=S.colLim||{}; S.colLim[S.view]=colLim()+COL_STEP; render() },60) },{passive:true});
+// Отметить задачи выполненными пачками по 200 (только администратор)
+async function tasksDone(ids){ if(!isBoss()) return; const at=now(); let ok=0;
+  for(let i=0;i<ids.length;i+=200){ const rows=ids.slice(i,i+200).filter(id=>S.tasks[id]).map(id=>({col:'tasks',id,data:Object.assign({},S.tasks[id],{done:true,doneAt:at,doneBy:S.me})}));
+    const {error}=await sb.from('docs').upsert(rows); if(error){ toast(errText(error)); break } rows.forEach(r=>{ S.tasks[r.id]=r.data }); ok+=rows.length }
+  if(S.tkSel) S.tkSel.clear(); dataChanged(); render(true); if(ok) toast('Выполнено задач: '+ok) }
 function tcard(t){ const k=taskCol(t), ob=taskObj(t), col=TT_COLOR[t.type]||'var(--muted)';
   const due=t.due?(k==='today'||k==='overdue'&&dayKey(t.due)===dayKey(new Date())?'Сегодня, '+fmtTime(t.due):fmtDate(t.due,true)):'Без срока';
   return '<article class="card tcard'+(t.done?' done':'')+'" draggable="'+(!t.done&&can('tasks','edit',t))+'" data-id="'+esc(t.id)+'" data-a="open-task" title="'+esc(t.text||'')+'">'+
@@ -1761,17 +1772,21 @@ function vTasks(){
     '<span class="dh-sum num">'+open.length+' '+plural(open.length,'задача','задачи','задач')+'</span><button class="btn primary" data-a="new-task">+ Добавить задачу</button></div>';
   if(mode==='board'){
     const cols=[['overdue','Просроченные','var(--bad)'],['today','На сегодня','#2F9E44'],['tomorrow','На завтра','#2E7DD7'],['week','На этой неделе','#7048E8'],['later','Позже','#868E96'],['nodue','Без срока','#ADB5BD']];
-    const by={}; open.forEach(t=>{ const k=taskCol(t); (by[k]=by[k]||[]).push(t) });
+    const by={}; open.forEach(t=>{ const k=taskCol(t); (by[k]=by[k]||[]).push(t) }); S.tkCols=by;
     h+='<div class="boardwrap"><div class="board tk-board">'+cols.map(([k,l,c])=>{ const g=(by[k]||[]).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
-      return '<section class="col" style="--c:'+c+'"'+(k==='today'||k==='tomorrow'?' data-drop="t:'+k+'"':'')+'><div class="col-h"><b>'+l+'</b><span class="num">'+g.length+' '+plural(g.length,'задача','задачи','задач')+'</span></div><div class="col-b">'+g.slice(0,colLim()).map(tcard).join('')+colMore(g.length-colLim())+'</div></section>' }).join('')+'</div></div>';
+      return '<section class="col" style="--c:'+c+'"'+(k==='today'||k==='tomorrow'?' data-drop="t:'+k+'"':'')+'><div class="col-h"><b>'+l+'</b><span class="num">'+g.length+' '+plural(g.length,'задача','задачи','задач')+'</span>'+(isBoss()&&g.length?'<button type="button" class="tk-all" data-a="tasks-done-col" data-k="'+k+'" data-l="'+esc(l)+'" title="Отметить выполненными все задачи столбца">✓ Выполнить все</button>':'')+'</div><div class="col-b">'+g.slice(0,colLim()).map(tcard).join('')+colMore(g.length-colLim())+'</div></section>' }).join('')+'</div></div>';
     return h }
   if(mode==='list'){
     const rows=(S.taskDone?ts:open).slice().sort((a,b)=>S.taskDone?(b.doneAt||b.due||'').localeCompare(a.doneAt||a.due||''):(a.due||'9').localeCompare(b.due||'9'));
-    h+='<div class="df-sum"><label class="chk-l"><input type="checkbox" data-a="task-done-show"'+(S.taskDone?' checked':'')+'> Показать выполненные</label></div>';
+    const bulk=isBoss()&&!S.taskDone, sel=S.tkSel||(S.tkSel=new Set()); [...sel].forEach(id=>{ if(!S.tasks[id]||S.tasks[id].done) sel.delete(id) });
+    S.tkRows=rows.map(t=>t.id);
+    h+='<div class="df-sum"><label class="chk-l"><input type="checkbox" data-a="task-done-show"'+(S.taskDone?' checked':'')+'> Показать выполненные</label>'+
+      (bulk?'<span class="tk-bulk">Выбрать: <button type="button" class="btn sm ghost" data-a="tk-pick" data-v="overdue">просроченные</button><button type="button" class="btn sm ghost" data-a="tk-pick" data-v="today">на сегодня</button><button type="button" class="btn sm ghost" data-a="tk-pick" data-v="all">все</button>'+
+        (sel.size?'<button type="button" class="btn sm ghost" data-a="tk-pick" data-v="none">снять</button><b class="num">Выбрано: '+sel.size+'</b><button type="button" class="btn sm primary" data-a="tasks-done-sel">✓ Выполнить '+sel.size+'</button>':'')+'</span>':'')+'</div>';
     if(!rows.length) return h+'<div class="panel">'+emptyBox('Задач нет','Создайте задачу: звонок, встречу или письмо клиенту.')+'</div>';
-    h+='<div class="tablewrap"><table class="lf-table tk-table"><colgroup><col style="width:44px"><col style="width:140px"><col style="width:150px"><col style="width:24%"><col style="width:120px"><col><col style="width:18%"></colgroup><thead><tr><th></th><th>Дата исполнения</th><th>Ответственный</th><th>Объект</th><th>Тип задачи</th><th>Текст задачи</th><th>Результат</th></tr></thead><tbody>'+
+    h+='<div class="tablewrap"><table class="lf-table tk-table"><colgroup>'+(bulk?'<col style="width:36px">':'')+'<col style="width:44px"><col style="width:140px"><col style="width:150px"><col style="width:24%"><col style="width:120px"><col><col style="width:18%"></colgroup><thead><tr>'+(bulk?'<th><input type="checkbox" data-a="tk-pick-all" aria-label="Выбрать все"'+(rows.length&&rows.slice(0,LIM).every(t=>sel.has(t.id))?' checked':'')+'></th>':'')+'<th></th><th>Дата исполнения</th><th>Ответственный</th><th>Объект</th><th>Тип задачи</th><th>Текст задачи</th><th>Результат</th></tr></thead><tbody>'+
       rows.slice(0,LIM).map(t=>{ const ob=taskObj(t), late=!t.done&&t.due&&new Date(t.due)<new Date();
-        return '<tr class="'+(t.done?'done':'')+'" data-a="open-task" data-id="'+esc(t.id)+'"><td><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button></td>'+
+        return '<tr class="'+(t.done?'done':'')+(bulk&&sel.has(t.id)?' sel':'')+'" data-a="open-task" data-id="'+esc(t.id)+'">'+(bulk?'<td data-a="tk-sel" data-id="'+esc(t.id)+'"><input type="checkbox" tabindex="-1" aria-label="Выбрать задачу"'+(sel.has(t.id)?' checked':'')+'></td>':'')+'<td><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button></td>'+
           '<td class="num'+(late?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</td><td>'+esc(memberName(t.owner))+'</td><td>'+(ob?'<button type="button" class="tdeal" data-a="'+ob.a+'" data-id="'+esc(ob.id)+'">'+esc(ob.name)+'</button>':'—')+'</td>'+
           '<td><span class="tk-ty" style="--tc:'+(TT_COLOR[t.type]||'var(--muted)')+'">'+esc(t.type||'Дело')+'</span></td><td title="'+esc(t.text||'')+'">'+esc(t.text||'')+'</td><td class="muted" title="'+esc(t.result||'')+'">'+esc(t.result||'')+'</td></tr>' }).join('')+'</tbody></table></div>'+(rows.length>LIM?'<p class="more-note">Показаны первые '+LIM+' из '+rows.length+'. Уточните поиск или выберите сотрудника.</p>':'');
     return h }
@@ -3230,6 +3245,11 @@ const A={
   'open-task':async el=>{ const t=S.tasks[el.dataset.id];
     if(t&&t.deal&&!(S.overlay&&S.overlay.kind==='deal')){ if(!S.deals[t.deal]&&sb) await loadDealFull(t.deal); if(S.deals[t.deal]){ openOverlay({kind:'deal',id:t.deal}); return } }
     const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id:S.overlay.id}:null; openOverlay({kind:'task',id:el.dataset.id,back}) },
+  'tasks-done-col':el=>{ const ts=((S.tkCols||{})[el.dataset.k]||[]).filter(t=>!t.done); if(ts.length) confirmBox('Выполнить '+ts.length+' '+plural(ts.length,'задачу','задачи','задач')+' из столбца «'+el.dataset.l+'»?','Выполнить',()=>tasksDone(ts.map(t=>t.id)),'Задачи будут отмечены выполненными. Вернуть каждую можно галочкой в списке выполненных.') },
+  'tasks-done-sel':()=>{ const ids=[...(S.tkSel||[])].filter(id=>S.tasks[id]&&!S.tasks[id].done); if(ids.length) confirmBox('Выполнить '+ids.length+' '+plural(ids.length,'задачу','задачи','задач')+'?','Выполнить',()=>tasksDone(ids),'Задачи будут отмечены выполненными. Вернуть каждую можно галочкой в списке выполненных.') },
+  'tk-sel':(el,e)=>{ e.stopPropagation(); const sel=S.tkSel||(S.tkSel=new Set()), id=el.dataset.id; if(sel.has(id)) sel.delete(id); else sel.add(id); render(true) },
+  'tk-pick-all':(el,e)=>{ e.stopPropagation(); const sel=S.tkSel||(S.tkSel=new Set()), ids=(S.tkRows||[]).slice(0,LIM); if(ids.every(id=>sel.has(id))) ids.forEach(id=>sel.delete(id)); else ids.forEach(id=>sel.add(id)); render(true) },
+  'tk-pick':el=>{ const v=el.dataset.v, sel=S.tkSel=new Set(); if(v!=='none') (S.tkRows||[]).forEach(id=>{ const t=S.tasks[id]; if(t&&!t.done&&(v==='all'||taskCol(t)===v)) sel.add(id) }); render(true) },
   'toggle-task':async(el,e)=>{ e.stopPropagation(); const id=el.dataset.id; if(!can('tasks','edit',S.tasks[id])){ toast('Нет прав на изменение этой задачи'); return } const t=Object.assign({},S.tasks[id]); t.done=!t.done; if(t.done) t.doneAt=now(); else delete t.doneAt; if(await put('tasks',id,t)){ toast(t.done?'Задача выполнена':'Задача снова в работе'); renderDealLive() } },
   'task-type':el=>{ $('#t-type').value=el.dataset.v; document.querySelectorAll('[data-a="task-type"]').forEach(b=>b.classList.toggle('primary',b===el)) },
   'task-save':()=>saveTask(),
