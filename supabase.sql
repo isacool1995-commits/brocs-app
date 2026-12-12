@@ -492,30 +492,50 @@ $$;
 
 -- Поиск по всей базе. Сделки: по словам названия (в любом порядке), номеру сделки, имени и телефону контакта.
 -- Контакты: по имени, почте, телефону (8… и +7… — один номер). До 100 результатов, облегчённые.
+-- Каждая ветка идёт по своему индексу (триграммы по самому длинному слову, номер, контакт), иначе перебор 43 тыс. сделок.
 create or replace function public.docs_search(p_col text, p_q text)
 returns table(id text, data jsonb)
-language sql stable security definer set search_path = public as $$
-  with q0 as (select trim(coalesce(p_q, '')) t, regexp_replace(coalesce(p_q, ''), '\D', '', 'g') dg),
-  q as (select t, dg, case when length(dg) = 11 and left(dg, 1) = '8' then '7' || substr(dg, 2) else dg end ph,
-    array_remove(regexp_split_to_array(lower(t), '\s+'), '') ws from q0),
-  cm as (select c.id from public.docs c, q where p_col = 'deals' and c.col = 'contacts' and length(q.t) >= 2
-    and ((length(q.ph) >= 5 and (c.data->>'phoneNorm') like '%' || q.ph || '%')
-      or (q.dg = '' and not exists (select 1 from unnest(q.ws) w where coalesce(c.data->>'name', '') not ilike '%' || w || '%')))
-    limit 300)
-  select d.id, public.docs_lite(p_col, 'lite', d.data) from public.docs d, q
-  where d.col = p_col and length(q.t) >= 2
-    and (case when p_col = 'deals' then (d.data->>'title') ilike '%' || q.t || '%'
-                or not exists (select 1 from unnest(q.ws) w where coalesce(d.data->>'title', '') not ilike '%' || w || '%')
-                or (q.dg <> '' and d.id = 'a' || q.dg) or (d.data->>'contact') in (select cm.id from cm)
-              when p_col = 'contacts' then (d.data->>'name') ilike '%' || q.t || '%' or (d.data->>'email') ilike '%' || q.t || '%'
-                or (q.dg = '' and not exists (select 1 from unnest(q.ws) w where coalesce(d.data->>'name', '') not ilike '%' || w || '%'))
-                or (length(q.ph) >= 5 and (d.data->>'phoneNorm') like '%' || q.ph || '%')
-              when p_col = 'companies' then (d.data->>'name') ilike '%' || q.t || '%'
-              else false end)
-    and public.docs_can_view(p_col, d.data)
-  order by d.data->>'updatedAt' desc nulls last
-  limit 100
-$$;
+language plpgsql stable security definer set search_path = public, extensions as $$
+declare
+  t text := trim(coalesce(p_q, ''));
+  dg text := regexp_replace(coalesce(p_q, ''), '\D', '', 'g');
+  ph text;
+  ws text[] := array_remove(regexp_split_to_array(lower(trim(coalesce(p_q, ''))), '\s+'), '');
+  lw text;
+  ids text[] := '{}';
+  cids text[] := '{}';
+begin
+  if length(t) < 2 then return; end if;
+  ph := case when length(dg) = 11 and left(dg, 1) = '8' then '7' || substr(dg, 2) else dg end;
+  select w into lw from unnest(ws) w order by length(w) desc limit 1;
+  if p_col in ('deals', 'contacts') then
+    -- контакты: по телефону или по всем словам имени
+    if length(ph) >= 5 then
+      cids := cids || array(select c.id from docs c where c.col = 'contacts' and (c.data->>'phoneNorm') like '%' || ph || '%' limit 300);
+    end if;
+    if dg = '' and length(lw) >= 2 then
+      cids := cids || array(select c.id from docs c where c.col = 'contacts' and (c.data->>'name') ilike '%' || lw || '%'
+        and not exists (select 1 from unnest(ws) w where (c.data->>'name') not ilike '%' || w || '%') limit 300);
+    end if;
+  end if;
+  if p_col = 'deals' then
+    if length(lw) >= 2 then
+      ids := ids || array(select d.id from docs d where d.col = 'deals' and (d.data->>'title') ilike '%' || lw || '%'
+        and not exists (select 1 from unnest(ws) w where (d.data->>'title') not ilike '%' || w || '%') limit 300);
+    end if;
+    if dg <> '' then ids := ids || ('a' || dg); end if;
+    if array_length(cids, 1) > 0 then
+      ids := ids || array(select d.id from docs d where d.col = 'deals' and (d.data->>'contact') = any(cids) limit 300);
+    end if;
+  elsif p_col = 'contacts' then
+    ids := cids || array(select c.id from docs c where c.col = 'contacts' and (c.data->>'email') ilike '%' || t || '%' limit 100);
+  elsif p_col = 'companies' then
+    ids := array(select c.id from docs c where c.col = 'companies' and (c.data->>'name') ilike '%' || t || '%' limit 300);
+  end if;
+  return query select d.id, public.docs_lite(p_col, 'lite', d.data) from docs d
+    where d.col = p_col and d.id = any(ids) and public.docs_can_view(p_col, d.data)
+    order by d.data->>'updatedAt' desc nulls last limit 100;
+end $$;
 
 revoke all on function public.docs_by_ids(text, text[]) from public, anon;
 revoke all on function public.docs_search(text, text) from public, anon;
