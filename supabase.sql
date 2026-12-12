@@ -490,16 +490,27 @@ language sql stable security definer set search_path = public as $$
   where d.col = p_col and d.id = any(p_ids[1:1000]) and public.docs_can_view(p_col, d.data)
 $$;
 
--- Поиск по всей базе: сделки по названию, контакты по имени, телефону, почте. До 100 результатов, облегчённые.
+-- Поиск по всей базе. Сделки: по словам названия (в любом порядке), номеру сделки, имени и телефону контакта.
+-- Контакты: по имени, почте, телефону (8… и +7… — один номер). До 100 результатов, облегчённые.
 create or replace function public.docs_search(p_col text, p_q text)
 returns table(id text, data jsonb)
 language sql stable security definer set search_path = public as $$
-  select d.id, public.docs_lite(p_col, 'lite', d.data) from public.docs d
-  where d.col = p_col and length(trim(coalesce(p_q, ''))) >= 2
-    and (case when p_col = 'deals' then (d.data->>'title') ilike '%' || p_q || '%' or d.id = 'a' || regexp_replace(p_q, '\D', '', 'g')
-              when p_col = 'contacts' then (d.data->>'name') ilike '%' || p_q || '%' or (d.data->>'email') ilike '%' || p_q || '%'
-                or (length(regexp_replace(p_q, '\D', '', 'g')) >= 5 and (d.data->>'phoneNorm') like '%' || regexp_replace(p_q, '\D', '', 'g') || '%')
-              when p_col = 'companies' then (d.data->>'name') ilike '%' || p_q || '%'
+  with q0 as (select trim(coalesce(p_q, '')) t, regexp_replace(coalesce(p_q, ''), '\D', '', 'g') dg),
+  q as (select t, dg, case when length(dg) = 11 and left(dg, 1) = '8' then '7' || substr(dg, 2) else dg end ph,
+    array_remove(regexp_split_to_array(lower(t), '\s+'), '') ws from q0),
+  cm as (select c.id from public.docs c, q where p_col = 'deals' and c.col = 'contacts' and length(q.t) >= 2
+    and ((length(q.ph) >= 5 and (c.data->>'phoneNorm') like '%' || q.ph || '%')
+      or (q.dg = '' and not exists (select 1 from unnest(q.ws) w where coalesce(c.data->>'name', '') not ilike '%' || w || '%')))
+    limit 300)
+  select d.id, public.docs_lite(p_col, 'lite', d.data) from public.docs d, q
+  where d.col = p_col and length(q.t) >= 2
+    and (case when p_col = 'deals' then (d.data->>'title') ilike '%' || q.t || '%'
+                or not exists (select 1 from unnest(q.ws) w where coalesce(d.data->>'title', '') not ilike '%' || w || '%')
+                or (q.dg <> '' and d.id = 'a' || q.dg) or (d.data->>'contact') in (select cm.id from cm)
+              when p_col = 'contacts' then (d.data->>'name') ilike '%' || q.t || '%' or (d.data->>'email') ilike '%' || q.t || '%'
+                or (q.dg = '' and not exists (select 1 from unnest(q.ws) w where coalesce(d.data->>'name', '') not ilike '%' || w || '%'))
+                or (length(q.ph) >= 5 and (d.data->>'phoneNorm') like '%' || q.ph || '%')
+              when p_col = 'companies' then (d.data->>'name') ilike '%' || q.t || '%'
               else false end)
     and public.docs_can_view(p_col, d.data)
   order by d.data->>'updatedAt' desc nulls last

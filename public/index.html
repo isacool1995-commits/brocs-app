@@ -1360,9 +1360,15 @@ document.addEventListener('pointercancel',()=>{ ptrDown=false },true);
 document.addEventListener('focusout',()=>{ setTimeout(()=>{ if(pendingRender&&!ptrDown) render() },0) });
 
 const match=(...xs)=>{ const q=S.q.trim().toLowerCase(); if(!q) return true; return xs.some(x=>String(x||'').toLowerCase().includes(q)) };
-function dealMatches(d){ const c=S.contacts[d.contact], co=S.companies[d.company], xs=(d.contacts||[]).map(id=>S.contacts[id]).filter(Boolean).map(x=>(x.name||'')+' '+(x.phone||'')).join(' ');
+const qDigits=s=>{ let x=String(s||'').replace(/\D/g,''); if(x.length===11&&x[0]==='8') x='7'+x.slice(1); return x };
+function dealMatches(d){ const q=S.q.trim().toLowerCase(); if(!q) return true;
+  const cs=[S.contacts[d.contact]].concat((d.contacts||[]).map(id=>S.contacts[id])).filter(Boolean), co=S.companies[d.company];
   const fv=Object.values(d.f||{}).map(v=>Array.isArray(v)?v.join(' '):v).join(' ');
-  return match(d.title,c&&c.name,c&&c.phone,xs,co&&co.name,co&&co.city,co&&co.bin,co&&co.pay,(d.tags||[]).join(' '),fv) }
+  const text=[d.title,cs.map(c=>(c.name||'')+' '+(c.email||'')).join(' '),co&&co.name,co&&co.city,co&&co.bin,co&&co.pay,(d.tags||[]).join(' '),fv].join(' ').toLowerCase();
+  const nums=cs.map(c=>[c.phone,c.phoneNorm,c.chat_whatsapp].concat(c.phones||[]).map(qDigits).join(' ')).join(' ')+' '+String(d.id).replace(/^a/,'')+' '+(d.amoId||'');
+  if(text.includes(q)) return true;
+  const qd=qDigits(q); if(qd.length>=4&&qd.length>=q.replace(/[\s()+-]/g,'').length&&nums.includes(qd)) return true;
+  return q.split(/\s+/).every(w=>text.includes(w)||(/^\d{4,}$/.test(w)&&nums.includes(qDigits(w)))) }
 
 // ---------- Поля сделки ----------
 const FIELD_TYPES=[['text','Строка'],['textarea','Текст'],['number','Число'],['select','Список (один вариант)'],['multiselect','Список (несколько вариантов)'],['checkbox','Флажок (да/нет)'],['date','Дата'],['url','Ссылка']];
@@ -1504,7 +1510,7 @@ function dealsList(all,pid){ const lf=lfGet(), sts=stagesOf(pid), fs=dealFields(
   const W={title:'34%',stage:'150px',budget:'110px',contact:'170px',owner:'150px',createdAt:'100px',updatedAt:'100px'};
   h+='<div class="tablewrap"><table class="lf-table"><colgroup>'+cols.map(c=>'<col style="width:'+(W[c[0]]||'150px')+'">').join('')+'</colgroup><thead><tr>'+cols.map(th).join('')+'</tr></thead><tbody>'+deals.slice(0,LIM).map(d=>{ const st=stageOf(d.stage), c=S.contacts[d.contact], co=S.companies[d.company];
     return '<tr data-a="open-deal" data-id="'+esc(d.id)+'"'+(S.bulk&&S.bulk.has(d.id)?' class="sel"':'')+'><td title="'+esc(d.title+(co?' · '+co.name:''))+'"><div class="lt"><span class="ttl">'+esc(d.title)+'</span>'+(d.unread>0?'<span class="pill ok">💬 '+d.unread+'</span>':'')+(d.tags||[]).slice(0,2).map(t=>tagHtml(t)).join('')+((d.tags||[]).length>2?'<span class="tag-more">+'+(d.tags.length-2)+'</span>':'')+'</div></td>'+
-      '<td><span class="pill '+(d.stage===WON?'ok':d.stage===LOST?'bad':'')+'"><i style="background:'+st.color+'"></i>'+esc(st.name)+'</span></td><td class="r num"><b>'+rub(d.budget)+'</b></td><td title="'+esc(c?(c.name+(c.phone?' · '+c.phone:'')):'')+'">'+esc(c?c.name:'—')+'</td><td>'+esc(memberName(d.owner))+'</td>'+
+      '<td title="'+esc(pipeOf(dealPipe(d)).name+' · '+st.name)+'"><span class="pill '+(d.stage===WON?'ok':d.stage===LOST?'bad':'')+'"><i style="background:'+st.color+'"></i>'+esc((dealPipe(d)!==pid?pipeOf(dealPipe(d)).name+' · ':'')+st.name)+'</span></td><td class="r num"><b>'+rub(d.budget)+'</b></td><td title="'+esc(c?(c.name+(c.phone?' · '+c.phone:'')):'')+'">'+esc(c?c.name:'—')+'</td><td>'+esc(memberName(d.owner))+'</td>'+
       '<td class="num muted">'+esc(fmtDate(d.createdAt))+'</td><td class="num muted">'+esc(fmtDate(d.updatedAt))+'</td>'+
       lf.cols.map(id=>fs.some(f=>f.id===id)?'<td>'+esc(fieldText((d.f||{})[id])||'—')+'</td>':'').join('')+'</tr>' }).join('')+'</tbody></table></div>';
   return h }
@@ -1643,14 +1649,16 @@ function vDeals(){
   const vp=pipelines().filter(p=>pipeOk(p.id));
   if(!vp.length) return '<div class="vh"><h1>Сделки</h1></div><div class="panel">'+emptyBox('Нет доступных воронок','Попросите руководителя открыть вам доступ к воронке.')+'</div>';
   const pid=(vp.find(p=>p.id===S.pipe)||vp[0]).id; S.pipe=pid;
-  const deals=dfApply(vis('deals').filter(d=>dealPipe(d)===pid).filter(dealMatches)), conds=dfConds(dfGet());
-  const shown=S.dealsMode==='board'?deals.filter(isOpen):deals;
+  const srch=S.q.trim().length>=2, df0=dfGet();
+  const deals=srch?dfApply(vis('deals').filter(dealMatches),Object.assign({},df0,{preset:'all',stages:[]})):dfApply(vis('deals').filter(d=>dealPipe(d)===pid).filter(dealMatches)), conds=dfConds(df0);
+  const shown=S.dealsMode==='board'&&!srch?deals.filter(isOpen):deals;
   let h='<div class="dh">'+pipeSwitch(pid)+'<span class="dh-sum num">'+shown.length+' '+plural(shown.length,'сделка','сделки','сделок')+': '+rub(shown.reduce((s,d)=>s+(+d.budget||0),0))+'</span>'+
     '<div class="dh-r"><div class="seg" aria-label="Вид"><button data-a="deals-mode" data-v="board" aria-pressed="'+(S.dealsMode==='board')+'">▥ Воронка</button><button data-a="deals-mode" data-v="list" aria-pressed="'+(S.dealsMode==='list')+'">☰ Список</button></div>'+moreMenu()+'<button class="btn primary" data-a="new-deal">+ Новая сделка</button></div></div>';
   const df=dfGet();
   if(df.preset!=='open'||S.q.trim()) h+='<div class="df-sum"><button type="button" class="pill ok" data-a="df-toggle" style="border:0;cursor:pointer">'+esc(dfLabel())+'</button>'+conds.map(c=>'<span class="pill">'+esc(c)+'</span>').join('')+
     (S.q.trim()?'<span class="pill">Поиск: '+esc(S.q.trim())+'</span>':'')+'<span class="num" style="color:var(--muted);font-weight:600">'+deals.length+' '+plural(deals.length,'сделка','сделки','сделок')+' · '+rub(deals.reduce((s,d)=>s+(+d.budget||0),0))+'</span><button type="button" class="btn sm ghost" data-a="df-clear">Сбросить</button></div>';
-  if(S.dealsMode==='board'){
+  if(srch) h+='<p class="set-hint" style="margin:0 0 8px">Поиск по всем воронкам, включая закрытые сделки'+(S.searching?' · ищем в архиве…':'')+'</p>';
+  if(S.dealsMode==='board'&&!srch){
     const open=deals.filter(isOpen);
     const byStage={}; open.forEach(d=>{ (byStage[d.stage]=byStage[d.stage]||[]).push(d) });
     h+='<div class="boardwrap"><div class="board">'+stagesOf(pid).map(st=>{ const ds=dsSort(byStage[st.id]||[]);
