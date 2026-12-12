@@ -101,10 +101,16 @@ body.rail-min .ntf-pop{left:80px}
 .ntf>header{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
 .ntf>header h2{font-size:17px;margin-right:auto}
 .ntf-kinds{display:flex;gap:4px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line)}
-.ntf-kinds button{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:3px 10px;font:inherit;font-size:12.5px;font-weight:600;color:var(--fg);cursor:pointer;white-space:nowrap}
-.ntf-kinds button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
-.ntf-kinds button .num{font-weight:800;color:var(--accent)}
-.ntf-kinds button[aria-selected="true"] .num{color:#fff}
+.ntf-kinds{align-items:center;font-size:13px;color:var(--muted)}
+.ntf-dd{position:relative}
+.ntf-dd summary{list-style:none;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ntf-dd summary::-webkit-details-marker{display:none}
+.ntf-dd-pop{position:absolute;top:calc(100% + 4px);left:0;z-index:5;min-width:240px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.2);padding:6px;display:flex;flex-direction:column}
+.ntf-opt{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:6px;cursor:pointer;color:var(--fg);font-weight:600}
+.ntf-opt:hover{background:var(--surface-2)}
+.ntf-opt span:first-of-type{flex:1}
+.ntf-opt .num{color:var(--accent);font-weight:800}
+.ntf-dd-pop small{padding:6px 8px 2px;color:var(--muted);font-size:11.5px;line-height:1.35}
 .ntf-list{overflow-y:auto;flex:1;display:flex;flex-direction:column}
 .ntf-it{display:flex;gap:10px;align-items:flex-start;text-align:left;width:100%;border:0;border-bottom:1px solid var(--line);background:none;font:inherit;color:var(--fg);padding:11px 16px;cursor:pointer}
 .ntf-it:hover{background:var(--surface-2)}
@@ -3088,11 +3094,18 @@ function ntfMark(){ try{ localStorage.setItem(ntfKey(),now()) }catch(e){} }
 const myDeal=d=>!!d&&(d.owner===S.me||!d.owner);
 const CH_NAMES={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'};
 function chatNtf(c){ const d=S.deals[c.deal], who=c.name||clientName(d), head=d&&d.title?d.title:who;
-  if(c.type==='call') return {at:c.at,icon:'📞',title:head,text:'Пропущенный звонок'+((c.call||{}).phone?' · '+fmtPhone(c.call.phone):''),deal:c.deal};
-  return {at:c.at,icon:'💬',title:head+' · '+(CH_NAMES[c.channel]||c.channel),text:(d&&d.title&&who&&who!==d.title?who+': ':'')+(c.text||'📎 Файл'),deal:c.deal} }
-const imNtf=m=>({at:m.at,icon:'💬',title:'Сообщение от '+memberName(m.by),text:(m.title?m.title+': ':'')+m.text,deal:m.deal,imsg:1});
+  if(c.type==='call') return {at:c.at,icon:'📞',title:head,text:'Пропущенный звонок'+((c.call||{}).phone?' · '+fmtPhone(c.call.phone):''),deal:c.deal,kind:'call'};
+  return {at:c.at,icon:'💬',title:head+' · '+(CH_NAMES[c.channel]||c.channel),text:(d&&d.title&&who&&who!==d.title?who+': ':'')+(c.text||'📎 Файл'),deal:c.deal,kind:'msg'} }
+const imNtf=m=>({at:m.at,icon:'💬',title:'Сообщение от '+memberName(m.by),text:(m.title?m.title+': ':'')+m.text,deal:m.deal,imsg:1,kind:'staff'});
 const NTF_KINDS=[['all','Все'],['msg','💬 Сообщения'],['call','📞 Звонки'],['mail','✉ Письма'],['task','📋 Задачи'],['deal','👤 Сделки'],['staff','🗨 Коллеги']];
-const ntfKind=()=>{ if(S.ntfKind==null){ try{ S.ntfKind=localStorage.getItem('broks.ntfKind')||'all' }catch(e){ S.ntfKind='all' } } return NTF_KINDS.some(k=>k[0]===S.ntfKind)?S.ntfKind:'all' };
+// Выбранные виды (пусто — все); помним в этом браузере
+function ntfKinds(){ if(!S.ntfKinds){ let v=[]; try{ v=JSON.parse(localStorage.getItem('broks.ntfKinds')||'[]') }catch(e){} S.ntfKinds=Array.isArray(v)?v.filter(k=>NTF_KINDS.some(x=>x[0]===k&&k!=='all')):[] } return S.ntfKinds }
+const ntfAllowed=kind=>{ const ks=ntfKinds(); return !ks.length||!kind||ks.includes(kind) };
+// Уведомления по выбранным видам: все виды — по сделке одна строка; иначе — строки выбранных видов
+function ntfShown(){ const ks=ntfKinds(); if(!ks.length||ks.length>=NTF_KINDS.length-1) return notifications('all');
+  const ck='_ntf_sel_'+ks.join(','); if(VIS[ck]) return VIS[ck];
+  return VIS[ck]=ks.flatMap(k=>notifications(k)).sort((a,b)=>String(b.at)>String(a.at)?1:String(b.at)<String(a.at)?-1:0).slice(0,80) }
+const ntfKindsLabel=()=>{ const ks=ntfKinds(); return !ks.length||ks.length>=NTF_KINDS.length-1?'Все':ks.map(k=>(NTF_KINDS.find(x=>x[0]===k)||[])[1].replace(/^\S+ /,'')).join(', ') };
 // fk — фильтр: «все» — по сделке одна строка; «сообщения» и «звонки» — по сделке своя строка каждого вида
 function notifications(fk){ fk=fk||'all'; if(!S.me) return []; const ck='_ntf_'+fk; if(VIS[ck]) return VIS[ck]; const out=[], since=new Date(Date.now()-NTF_DAYS*864e5).toISOString(), nowIso=now();
   // Сообщения и пропущенные звонки клиента — одной строкой на сделку: последнее событие и время всех (для счётчика новых)
@@ -3114,19 +3127,22 @@ const ntfWhen=iso=>fmtDate(iso)===fmtDate(now())?fmtTime(iso):fmtDate(iso,true);
 const ntfItem=(x,attr,isNew,prev)=>{ const n=x.ats?x.ats.filter(a=>a>(prev||'')).length:0;
   return '<button type="button" class="ntf-it'+(isNew?' new':'')+'" '+attr+'><span class="ntf-ic" aria-hidden="true">'+x.icon+'</span><span class="grow"><b>'+esc(x.title)+'</b><span class="ntf-tx">'+esc(x.text)+'</span></span><span class="ntf-side"><time class="num">'+esc(ntfWhen(x.at))+'</time>'+(n>1?'<span class="ntf-n num" title="Новых сообщений: '+n+'">'+n+'</span>':'')+'</span></button>' };
 function renderBell(){ const b=$('#bell'); if(!b) return; b.hidden=!S.me; if(!S.me) return;
-  const seen=ntfSeen(), n=S.ntfOpen?0:notifications().filter(x=>x.at>seen).length;
+  const seen=ntfSeen(), n=S.ntfOpen?0:ntfShown().filter(x=>x.at>seen).length;
   b.innerHTML=icon('bell')+'<span class="lbl">Уведомления</span>'+(n?'<span class="cnt num">'+(n>99?'99+':n)+'</span>':'');
   b.setAttribute('aria-expanded',String(!!S.ntfOpen)); b.setAttribute('aria-label','Уведомления'+(n?': новых '+n:'')); b.title='Уведомления' }
 function drawNtf(){ const L=$('#ntfLayer'); if(!S.ntfOpen){ L.innerHTML=''; return }
-  const fk=ntfKind(), items=notifications(fk), prev=S.ntfPrev||''; S.ntfItems=items;
-  const chips='<div class="ntf-kinds" role="tablist" aria-label="Что показывать">'+NTF_KINDS.map(([k,l])=>{ const n=notifications(k).filter(x=>x.at>prev).length;
-    return '<button type="button" role="tab" data-a="ntf-kind" data-v="'+k+'" aria-selected="'+(fk===k)+'">'+l+(n?' <span class="num">'+n+'</span>':'')+'</button>' }).join('')+'</div>';
+  const ks=ntfKinds(), items=ntfShown(), prev=S.ntfPrev||''; S.ntfItems=items;
+  const chips='<div class="ntf-kinds"><span>Показывать:</span><details class="ntf-dd"'+(S.ntfDdOpen?' open':'')+'><summary class="btn sm">'+esc(ntfKindsLabel())+' ▾</summary><div class="ntf-dd-pop">'+
+    '<label class="ntf-opt"><input type="checkbox" data-a="ntf-kind" value="all"'+(ks.length?'':' checked')+'><span>Все</span></label>'+
+    NTF_KINDS.filter(k=>k[0]!=='all').map(([k,l])=>{ const n=notifications(k).filter(x=>x.at>prev).length;
+      return '<label class="ntf-opt"><input type="checkbox" data-a="ntf-kind" value="'+k+'"'+(ks.includes(k)?' checked':'')+'><span>'+l+'</span>'+(n?'<span class="num">'+n+'</span>':'')+'</label>' }).join('')+
+    '<small>Выбор действует всё время: на счётчик колокольчика и всплывающие окна</small></div></details></div>';
   const perm=!S.pushOn&&(!('Notification' in window)||Notification.permission!=='granted'||PUSH_OK);
   L.innerHTML='<div class="ntf-scrim" data-a="ntf-close"></div><aside class="ntf" role="dialog" aria-label="Уведомления"><header><h2>Уведомления</h2><button type="button" class="btn sm ghost" data-a="ntf-close" aria-label="Закрыть">✕</button></header>'+
     (S.pushOn||pushOff()||(perm&&!(IS_IOS&&!IS_APP))?'<button type="button" class="ntf-sw" data-a="push-toggle" role="switch" aria-checked="'+!!S.pushOn+'"><span><b>📱 Уведомления на этом устройстве</b><small>'+(S.pushOn?'Включены: приходят, даже когда «Брокс» закрыт':'Выключены')+'</small></span><span class="sw'+(S.pushOn?' on':'')+'"></span></button>'+(S.pushOn?'<button type="button" class="ntf-test" data-a="push-test">Прислать проверочное уведомление</button>':''):perm?'<button type="button" class="ntf-perm" data-a="ntf-perm">🔔 Как получать уведомления на iPhone</button>':'')+
     chips+'<div class="ntf-list">'+(items.length?items.map((x,i)=>ntfItem(x,'data-a="ntf-go" data-i="'+i+'"',x.at>prev,prev)).join(''):emptyBox('Уведомлений нет','Здесь появятся сообщения клиентов, переданные вам сделки, задачи и письма за последние '+NTF_DAYS+' дней.'))+'</div></aside>' }
 setTimeout(()=>pushSync(),4000);
-function ntfToggle(open){ if(open){ S.ntfPrev=ntfSeen(); S.ntfOpen=true; ntfMark() } else { S.ntfOpen=false; ntfMark() } drawNtf(); renderBell() }
+function ntfToggle(open){ S.ntfDdOpen=false; if(open){ S.ntfPrev=ntfSeen(); S.ntfOpen=true; ntfMark() } else { S.ntfOpen=false; ntfMark() } drawNtf(); renderBell() }
 function ntfOpenItem(x){ if(!x) return; ntfToggle(false);
   if(x.deal&&S.deals[x.deal]) openOverlay({kind:'deal',id:x.deal});
   else if(x.imsg) toast('Эта сделка вам недоступна. Попросите автора открыть доступ.');
@@ -3159,7 +3175,7 @@ async function pushDisable(){ try{ localStorage.setItem('broks.pushOff','1') }ca
   try{ const r=swReg||await navigator.serviceWorker.ready, sub=r&&await r.pushManager.getSubscription();
     if(sub){ await apiPush('unsub',{endpoint:sub.endpoint}).catch(()=>{}); await sub.unsubscribe() } }catch(e){ console.warn('push',e) }
   toast('Уведомления на этом устройстве выключены') }
-function ntfPopup(x){ const id='p'+(++popSeq), box=$('#ntfPop');
+function ntfPopup(x){ if(!ntfAllowed(x.kind)) return; const id='p'+(++popSeq), box=$('#ntfPop');
   if(x.deal&&(x.icon==='💬'||x.icon==='📞')) Object.keys(S.ntfPops).forEach(k=>{ const p=S.ntfPops[k]; if(p&&p.deal===x.deal&&(p.icon==='💬'||p.icon==='📞')){ const el=document.getElementById(k); if(el) el.remove(); delete S.ntfPops[k] } });
   S.ntfPops[id]=x;
   box.insertAdjacentHTML('afterbegin',ntfItem(x,'data-a="ntf-pop" data-id="'+id+'" id="'+id+'"',true));
@@ -3178,9 +3194,9 @@ function ntfLive(n){ const v=n.data||{}; if(n.col==='chat'&&v.type==='call') cal
   else if(n.col==='config'&&n.id==='pbx_end') callEnded(v);
   else if(n.col==='chat'&&v.dir==='in'&&(v.type!=='call'||(v.call||{}).missed)&&myDeal(S.deals[v.deal])) ntfPopup(chatNtf(v));
   else if(n.col==='imsg'&&v.to===S.me&&v.by!==S.me) ntfPopup(imNtf(v));
-  else if(n.col==='tasks'&&v.owner===S.me&&v.by&&v.by!==S.me) ntfPopup({at:v.createdAt||now(),icon:'📋',title:'Новая задача от '+memberName(v.by),text:v.text,task:n.id});
+  else if(n.col==='tasks'&&v.owner===S.me&&v.by&&v.by!==S.me) ntfPopup({at:v.createdAt||now(),icon:'📋',title:'Новая задача от '+memberName(v.by),text:v.text,task:n.id,kind:'task'});
   else if(n.col==='deals'){ const last=(v.notes||[]).slice(-1)[0], k=n.id+'|'+(last&&last.at); S.ntfShown=S.ntfShown||{};
-    if(last&&last.kind==='owner'&&last.to===S.me&&last.by!==S.me&&Date.now()-new Date(last.at)<120000&&!S.ntfShown[k]&&(S.ntfShown[k]=1)) ntfPopup({at:last.at,icon:'👤',title:'Вам передали сделку',text:(v.title||'Без названия')+' · от '+memberName(last.by),deal:n.id}) } }
+    if(last&&last.kind==='owner'&&last.to===S.me&&last.by!==S.me&&Date.now()-new Date(last.at)<120000&&!S.ntfShown[k]&&(S.ntfShown[k]=1)) ntfPopup({kind:'deal',at:last.at,icon:'👤',title:'Вам передали сделку',text:(v.title||'Без названия')+' · от '+memberName(last.by),deal:n.id}) } }
 
 let toastT; function toast(t){ $('#toastLayer').innerHTML='<div class="toast" role="status">'+esc(t)+'</div>'; clearTimeout(toastT); toastT=setTimeout(()=>{$('#toastLayer').innerHTML=''},2600) }
 
@@ -3477,7 +3493,9 @@ const A={
   'rail-toggle':()=>setRailMin(!document.body.classList.contains('rail-min'),true),
   'ntf-toggle':()=>ntfToggle(!S.ntfOpen),
   'ntf-close':()=>ntfToggle(false),
-  'ntf-kind':el=>{ S.ntfKind=el.dataset.v; try{ localStorage.setItem('broks.ntfKind',S.ntfKind) }catch(e){} drawNtf() },
+  'ntf-kind':el=>{ let ks=ntfKinds().slice(); const v=el.value;
+    if(v==='all') ks=[]; else { if(el.checked) ks.push(v); else ks=ks.filter(k=>k!==v); if(ks.length>=NTF_KINDS.length-1) ks=[] }
+    S.ntfKinds=ks; S.ntfDdOpen=true; try{ localStorage.setItem('broks.ntfKinds',JSON.stringify(ks)) }catch(e){} drawNtf(); renderBell() },
   'ntf-go':el=>ntfOpenItem((S.ntfItems||[])[+el.dataset.i]),
   'ntf-pop':el=>{ const x=S.ntfPops[el.dataset.id]; el.remove(); ntfOpenItem(x) },
   'ntf-perm':()=>{ if(IS_IOS&&!IS_APP){ modal('Уведомления на iPhone','<ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px"><li>Откройте brocs-app.vercel.app в <b>Safari</b>.</li><li>Нажмите «Поделиться» (квадрат со стрелкой) → <b>«На экран Домой»</b>.</li><li>Откройте «Брокс» с этой иконки, войдите и нажмите 🔔 «Получать уведомления».</li></ol><p class="set-hint" style="margin:10px 0 0">Нужен iOS 16.4 или новее. Ярлык из Chrome на iPhone уведомления не получает.</p>','<button class="btn primary" data-a="close">Понятно</button>'); return } pushEnable() },
@@ -3600,6 +3618,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='dial-f'){ const D=dialState(); D.f[el.dataset.k]=el.value; if(el.dataset.k==='pipe') D.f.stages=[]; D.found=null; dialSave(); if(el.dataset.k!=='tag') render(true) }
   else if(a==='dial-st'){ const D=dialState(); D.f.stages=[...document.querySelectorAll('input[data-a="dial-st"]:checked')].map(x=>x.value); D.found=null; dialSave() }
   else if(a==='task-owner'){ S.taskOwner=el.value; render(true) }
+  else if(a==='ntf-kind') A['ntf-kind'](el);
   else if(a==='task-done-show'){ S.taskDone=el.checked; render(true) }
   else if(a==='wa-to'){ const o=S.overlay; if(o){ o.waTo=el.value; updateWa() } }
   else if(a==='wa-from'){ S.overlay.waFrom=el.value; updateWa() }
