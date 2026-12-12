@@ -3097,8 +3097,9 @@ function notifications(){ if(!S.me) return []; if(VIS._ntf) return VIS._ntf; con
   vis('tasks').forEach(t=>{ if(t.owner!==S.me||t.done) return;
     if(t.by&&t.by!==S.me&&(t.createdAt||'')>=since) out.push({at:t.createdAt,icon:'📋',title:'Новая задача от '+memberName(t.by),text:t.text,task:t.id});
     if(t.due&&t.due<nowIso&&t.due>=since) out.push({at:t.due,icon:'⏰',title:'Задача просрочена',text:t.text,task:t.id}) });
-  if(allowedViews().includes('mail')) vis('mail').forEach(m=>{ if(m.folder!=='in'||m.seen||!m.date||m.date<since) return; const f=m.from||{};
-    out.push({at:m.date,icon:'✉',title:'Письмо от '+(f.name||f.email||'неизвестного'),text:m.subject||'(без темы)',mail:m.id}) });
+  // Непрочитанные письма — одной строкой на отправителя: последнее письмо и число новых
+  if(allowedViews().includes('mail')){ const byFrom={}; vis('mail').forEach(m=>{ if(m.folder!=='in'||m.seen||!m.date||m.date<since) return; const k=String((m.from||{}).email||m.id).toLowerCase(), g=byFrom[k]||(byFrom[k]={last:m,ats:[]}); g.ats.push(m.date); if(m.date>g.last.date) g.last=m });
+    Object.values(byFrom).forEach(g=>{ const m=g.last, f=m.from||{}; out.push({at:m.date,icon:'✉',title:'Письмо от '+(f.name||f.email||'неизвестного'),text:m.subject||'(без темы)',mail:m.id,ats:g.ats}) }) }
   return VIS._ntf=out.sort((a,b)=>String(b.at)>String(a.at)?1:String(b.at)<String(a.at)?-1:0).slice(0,80) }
 const ntfWhen=iso=>fmtDate(iso)===fmtDate(now())?fmtTime(iso):fmtDate(iso,true);
 const ntfItem=(x,attr,isNew,prev)=>{ const n=x.ats?x.ats.filter(a=>a>(prev||'')).length:0;
