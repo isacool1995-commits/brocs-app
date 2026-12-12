@@ -1635,12 +1635,12 @@ const TF_BY=[['created','Созданы'],['due','Срок'],['done','Выпол
 const TF_STATUS=[['open','Не завершённые'],['done','Завершённые'],['any','Все']];
 const tfBlank=p=>({preset:p||'',per:'all',pFrom:'',pTo:'',by:'due',types:[],pipes:[],status:'open',owners:[],authors:[]});
 function tfPresetVals(p){ const f=tfBlank(p); if(p==='mine') f.owners=[S.me]; if(p==='overdue') f.over=true; if(p==='done') f.status='done'; return f }
-function tfGet(){ if(!S.tf){ let x=null; try{ x=JSON.parse(localStorage.getItem('broks.tf')||'null') }catch(e){} S.tf=x?Object.assign(tfBlank(''),x):tfPresetVals('mine') } return S.tf }
+function tfGet(){ if(!S.me) return tfBlank('all'); if(!S.tf){ let x=null; try{ x=JSON.parse(localStorage.getItem('broks.tf')||'null') }catch(e){} S.tf=x?Object.assign(tfBlank(''),x):tfPresetVals('mine') } return S.tf }
 function tfSet(f){ const same=f.preset?[f.preset]:TF_PRESETS.find(([k])=>JSON.stringify(Object.assign({},tfPresetVals(k),{preset:''}))===JSON.stringify(Object.assign({},f,{preset:''})));
   f.preset=same?same[0]:''; S.tf=f; try{ localStorage.setItem('broks.tf',JSON.stringify(f)) }catch(e){}
   if(f.status!=='open'&&S.taskMode==='board') S.taskMode='list'; tfLoadDone(f) }
 // Ответственные: «Весь отдел» раскрывается в сотрудников отдела
-function tfOwners(f){ const out=new Set(); (f.owners||[]).forEach(v=>{ if(v.startsWith('dept:')) team().filter(m=>(m.dept||'')===v.slice(5)).forEach(m=>out.add(m.id)); else out.add(v) }); return out }
+function tfOwners(f){ const out=new Set(); (f.owners||[]).filter(Boolean).forEach(v=>{ if(v.startsWith('dept:')) team().filter(m=>(m.dept||'')===v.slice(5)).forEach(m=>out.add(m.id)); else out.add(v) }); return out }
 function tfApply(ts,f){ f=f||tfGet(); const ow=tfOwners(f), nowIso=now();
   if(f.status!=='open') ts=ts.concat(Object.keys(S.tkDone||{}).filter(id=>!S.tasks[id]).map(id=>Object.assign({id},S.tkDone[id])));
   ts=ts.filter(t=>f.status==='any'||(f.status==='done'?!!t.done:!t.done));
@@ -1666,7 +1666,7 @@ function tfConds(f){ const n=[], per=k=>(DF_PERIODS.find(p=>p[0]===k)||[])[1];
   if(f.status!=='open') n.push((TF_STATUS.find(x=>x[0]===f.status)||[])[1]);
   if(f.types.length) n.push('Типы: '+f.types.join(', '));
   if(f.pipes.length) n.push('Воронки: '+f.pipes.map(p=>pipeOf(p).name).join(', '));
-  if(f.owners.length) n.push('Ответственные: '+f.owners.map(o=>o.startsWith('dept:')?'отдел «'+((S.depts[o.slice(5)]||{}).name||'')+'»':o===S.me?'я':o==='none'?'без ответственного':memberName(o)).join(', '));
+  if(f.owners.length) n.push('Ответственные: '+f.owners.filter(Boolean).map(o=>o.startsWith('dept:')?'отдел «'+((S.depts[o.slice(5)]||{}).name||'')+'»':o===S.me?'я':o==='none'?'без ответственного':memberName(o)).join(', '));
   if(f.authors.length) n.push('Авторы: '+f.authors.map(o=>o===S.me?'я':memberName(o)).join(', '));
   return n }
 function tfLabel(){ const f=tfGet(); if(f.preset) return TF_PRESETS.find(p=>p[0]===f.preset)[1]; const n=tfConds(f).length; return n?'Фильтр · '+n+' '+plural(n,'условие','условия','условий'):'Открытые задачи' }
