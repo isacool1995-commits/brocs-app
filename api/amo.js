@@ -294,11 +294,12 @@ function lineOf(chats, chatId, nums) {
   const from = dg.length >= 10 ? normPhone(dg) : dg.length >= 3 ? (nums.find(n => n.endsWith(dg)) || '') : '';
   return { from, line };
 }
-async function saveChats(id, items) {
+async function saveChats(id, items, also) {
   const deal = await getDoc('deals', id); if (!deal) return 0;
-  // Сообщения, что уже пришли в «Брокс» через Wazzup/ProfitBot, не дублируем (тот же текст ±3 минуты).
-  const ex = await sb('/rest/v1/docs?col=eq.chat&data->>deal=eq.' + encodeURIComponent(id) + '&select=id,data->>at,data->>dir,data->>text&limit=2000');
-  const have = (Array.isArray(ex.body) ? ex.body : []), haveIds = new Set(have.map(x => x.id));
+  // Сообщения, что уже пришли в «Брокс» через Wazzup/ProfitBot, не дублируем (тот же текст ±3 минуты) — и в этой сделке, и в её копии (also).
+  let have = [];
+  for (const k of [id].concat(also || [])) { const ex = await sb('/rest/v1/docs?col=eq.chat&data->>deal=eq.' + encodeURIComponent(k) + '&select=id,data->>at,data->>dir,data->>text&limit=2000'); have = have.concat(Array.isArray(ex.body) ? ex.body : []); }
+  const haveIds = new Set(have.map(x => x.id));
   const dup = (dir, text, at) => have.some(h => h.dir === dir && (h.text || '').trim() === (text || '').trim() && Math.abs(new Date(h.at) - new Date(at)) < 180000);
   const rows = []; let last = deal.lastMsgAt || ''; const nums = await ourLines();
   for (const x of items) {
@@ -955,15 +956,16 @@ module.exports = async (req, res) => {
     }
     if (a === 'unsorted') return res.json(Object.assign({ ok: true }, await unsortedPage(String(req.query.after || ''), Math.min(10, Number(req.query.limit) || 6))));
     if (a === 'chats-fill') {
-      const ids = String(req.query.ids || '').split(',').map(Number).filter(Boolean).slice(0, 5), out = [];
-      for (const id of ids) {
+      const ids = String(req.query.ids || '').split(',').filter(Boolean).slice(0, 5), out = [];
+      for (const pair of ids) {
+        const id = Number(pair.split(':')[0]), copy = pair.split(':')[1] || ''; if (!id) continue;
         if (!(await getDoc('deals', 'a' + id))) {
           const st = (await getDoc('config', 'amo_struct')) || await importStructure(), um = ((await getDoc('config', 'amo_users')) || {}).map || {}, names = {};
           list(await amo('users?limit=250'), 'users').forEach(x => { names[String(x.id)] = x.name; });
           await importLeads('filter[id][]=' + id, st, { map: um, names });
         }
         const items = await timelineAll(id), chats = items.filter(x => x && (x.type === 89 || x.type === 90)); chats.chats = items.chats;
-        out.push({ id, msgs: chats.length, saved: chats.length && (await getDoc('deals', 'a' + id)) ? await saveChats('a' + id, chats) : 0 });
+        out.push({ id, msgs: chats.length, saved: chats.length && (await getDoc('deals', 'a' + id)) ? await saveChats('a' + id, chats, copy ? [copy] : []) : 0 });
       }
       return res.json({ ok: true, list: out });
     }
