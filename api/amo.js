@@ -652,6 +652,41 @@ async function mergeDupsPage(after, lim, dry) {
   return out;
 }
 
+// «Неразобранное» первой воронки: у каждой сделки ищем сделки клиента в amoCRM по телефону и считаем сообщения amoCRM,
+// которых нет в «Брокс» (ни в этой сделке, ни в той же сделке amoCRM, перенесённой в «Брокс»). Ничего не меняет.
+async function unsortedPage(after, lim) {
+  const st0 = await getDoc('pipelines', 'main'), stage = st0 && st0.stages && st0.stages[0] ? st0.stages[0].id : 'b01';
+  const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&data->>pipeline=eq.main&data->>stage=eq.' + encodeURIComponent(stage) + (after ? '&id=gt.' + encodeURIComponent(after) : '') + '&order=id&limit=' + lim);
+  if (!r.ok) throw new Error('База: ' + (r.body && r.body.message || r.status));
+  const deals = Array.isArray(r.body) ? r.body : [];
+  const out = { got: deals.length, last: deals.length ? deals[deals.length - 1].id : after, done: deals.length < lim, list: [] };
+  const chatOf = async id => { const q = await sb('/rest/v1/docs?col=eq.chat&data->>deal=eq.' + encodeURIComponent(id) + '&select=data->>at,data->>dir,data->>text&limit=3000'); return Array.isArray(q.body) ? q.body : []; };
+  for (const d of deals) {
+    const c = d.data.contact ? await getDoc('contacts', d.data.contact) : null;
+    const phone = c && (c.phoneNorm || normPhone(c.phone) || (String(c.chat_whatsapp || '').replace(/D/g, '').length <= 12 ? normPhone(c.chat_whatsapp) : ''));
+    const row = { id: d.id, at: d.data.createdAt || '', own: await chatOf(d.id).then(x => x.length), phone: !!phone, leads: 0, pairs: [] };
+    if (phone) {
+      const j = await amo('contacts?with=leads&limit=50&query=' + encodeURIComponent(phone.slice(-10)));
+      const phones = x => ((x.custom_fields_values || []).find(y => y.field_code === 'PHONE') || { values: [] }).values.map(v => normPhone(v.value));
+      const ids = [...new Set(list(j, 'contacts').filter(x => phones(x).includes(phone)).flatMap(x => ((x._embedded && x._embedded.leads) || []).map(l => l.id)))];
+      row.leads = ids.length;
+      const leads = ids.length ? list(await amo('leads?limit=250&' + ids.slice(0, 50).map(id => 'filter[id][]=' + id).join('&')), 'leads') : [];
+      leads.sort((a, b) => b.updated_at - a.updated_at);
+      const mine = await chatOf(d.id);
+      for (const l of leads.slice(0, 5)) {
+        const items = (await timelineAll(l.id)).filter(x => x && (x.type === 89 || x.type === 90));
+        const inBroks = await getDoc('deals', 'a' + l.id), have = mine.concat(inBroks ? await chatOf('a' + l.id) : []);
+        const miss = items.filter(x => { const dir = x.type === 89 ? 'in' : 'out', at = iso(x.date_create), t = String(((x.data || {}).message || {}).text || (x.data || {}).text || '').trim();
+          return !have.some(h => h.dir === dir && (h.text || '').trim() === t && Math.abs(new Date(h.at) - new Date(at)) < 180000); });
+        row.pairs.push({ amo: l.id, pipe: l.pipeline_id, status: l.status_id, inBroks: !!inBroks, amoMsgs: items.length, missing: miss.length,
+          lastMiss: miss.length ? iso(Math.max(...miss.map(x => x.date_create))) : '' });
+      }
+    }
+    out.list.push(row);
+  }
+  return out;
+}
+
 // Открытые в «Брокс» сделки из amoCRM: страница по ключу в диапазоне «a…», сверяем с amoCRM и правим расхождения.
 async function syncOpenPage(after, lim) {
   const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=gt.' + encodeURIComponent(after || 'a') + '&id=lt.b&data->>stage=not.in.(won,lost,cold)&order=id&limit=' + lim);
@@ -918,6 +953,7 @@ module.exports = async (req, res) => {
       if (!got.length) return res.json({ ok: true, page, got: 0, done: true });
       return res.json(Object.assign({ ok: true, page, got: got.length, done: got.length < 40 }, await importFresh(got, st, um, names)));
     }
+    if (a === 'unsorted') return res.json(Object.assign({ ok: true }, await unsortedPage(String(req.query.after || ''), Math.min(10, Number(req.query.limit) || 6))));
     if (a === 'sync-open') return res.json(Object.assign({ ok: true }, await syncOpenPage(String(req.query.after || ''), 200)));
     if (a === 'merge-dups') {
       // Страница по 8 сделок «Брокс» (не из amoCRM) в открытых этапах; dry=1 — только показать пары
