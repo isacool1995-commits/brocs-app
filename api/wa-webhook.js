@@ -76,7 +76,7 @@ async function onMessage(ev) {
     from: instancePhone, chatId, name: contactIn.name || ev.sender_name || '',
     source: ev.manager ? ev.manager.source : '', at: now
   });
-  if (dir === 'in') await notifyDeal(deal.id, ddata, { title: (contactIn.name || ev.sender_name || cdata.name || 'Клиент') + ' · ' + CHANNELS[channel], body: String(m.text || m.caption || '').slice(0, 200) || '📎 Файл' });
+  if (dir === 'in') await notifyDeal(deal.id, ddata, { kind: 'msg', title: (contactIn.name || ev.sender_name || cdata.name || 'Клиент') + ' · ' + CHANNELS[channel], body: String(m.text || m.caption || '').slice(0, 200) || '📎 Файл' });
 }
 
 module.exports = async (req, res) => {

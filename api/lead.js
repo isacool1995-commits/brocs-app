@@ -99,7 +99,7 @@ async function takeLead(integ, f) {
     });
   }
   if (f.tranid) await putDoc('leadlog', integ.id + ':' + f.tranid, { deal: deal.id, at: now });
-  await notifyDeal(deal.id, ddata, { title: '🌐 ' + (isNew ? 'Новая заявка' : 'Повторная заявка') + ' · ' + integ.name, body: name + (f.phone ? ' · +' + f.phone : '') });
+  await notifyDeal(deal.id, ddata, { kind: 'deal', title: '🌐 ' + (isNew ? 'Новая заявка' : 'Повторная заявка') + ' · ' + integ.name, body: name + (f.phone ? ' · +' + f.phone : '') });
   return { deal: deal.id, isNew };
 }
 
@@ -160,7 +160,7 @@ async function siteLead(integ, b) {
     const min = Number(integ.taskMin) || 0;
     if (min > 0 && owner) await putDoc('tasks', 'ld_' + newId(), { text: 'Связаться: ' + (name || '') + (phone ? ' (+' + phone + ')' : '') + ', заявка с сайта', type: 'Звонок', due: new Date(Date.now() + min * 60000).toISOString(), owner, deal: id, done: false, by: '', createdAt: now, auto: 'lead' });
     if (leadId) await putDoc('leadlog', logId, { deal: id, at: now });
-    await notifyDeal(id, ddata, { title: '🌐 Новая заявка с сайта', body: (name || 'Клиент') + (phone ? ' · +' + phone : '') });
+    await notifyDeal(id, ddata, { kind: 'deal', title: '🌐 Новая заявка с сайта', body: (name || 'Клиент') + (phone ? ' · +' + phone : '') });
     return { deal: id };
   } catch (e) {
     if (leadId) await sb('/rest/v1/docs?col=eq.leadlog&id=eq.' + encodeURIComponent(logId), { method: 'DELETE' }); // чтобы сайт мог прислать заявку снова

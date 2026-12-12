@@ -19,9 +19,16 @@ function vapid() {
 const subId = endpoint => 'p_' + crypto.createHash('sha256').update(String(endpoint)).digest('hex').slice(0, 40);
 
 // Отправить уведомление сотрудникам (id сотрудников = id входа). Мёртвые подписки удаляем.
+// payload.kind — вид (msg, call, mail, task, deal, staff): кто в «Уведомлениях» выбрал другие виды, тому push не шлём
 async function sendPush(uids, payload) {
   uids = [...new Set((uids || []).filter(Boolean))];
   if (!uids.length || !SRV) return 0;
+  if (payload && payload.kind) {
+    const pr = await sb('/rest/v1/docs?col=eq.pushpref&select=id,data&id=in.(' + uids.map(encodeURIComponent).join(',') + ')');
+    const pref = {}; (Array.isArray(pr.body) ? pr.body : []).forEach(x => { pref[x.id] = (x.data && x.data.kinds) || []; });
+    uids = uids.filter(u => !(pref[u] || []).length || pref[u].includes(payload.kind));
+    if (!uids.length) return 0;
+  }
   const r = await sb('/rest/v1/docs?col=eq.push&select=id,data&data->>uid=in.(' + uids.map(encodeURIComponent).join(',') + ')');
   const subs = Array.isArray(r.body) ? r.body : [];
   if (!subs.length) return 0;

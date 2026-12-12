@@ -20,7 +20,7 @@ async function tick() {
     const ms = new Date(d.due).getTime() - now, k = (ms > 60000 ? 'soon:' : 'due:') + t.id + ':' + d.due;
     if (sent[k]) continue; mark(k);
     const mins = Math.max(1, Math.round(ms / 60000));
-    out.push([[d.owner], { title: ms > 60000 ? '⏰ Через ' + mins + ' мин: ' + (d.type || 'задача') : '⏰ Срок задачи: ' + (d.type || 'задача'), body: d.text || 'Задача',
+    out.push([[d.owner], { title: ms > 60000 ? '⏰ Через ' + mins + ' мин: ' + (d.type || 'задача') : '⏰ Срок задачи: ' + (d.type || 'задача'), kind: 'task', body: d.text || 'Задача',
       url: d.deal ? '/#deals?o=deal:' + d.deal : '/#tasks', tag: 'task-' + t.id }]);
   }
   // Новые задачи от коллег и переданные сделки — по записям, изменённым за 10 минут
@@ -31,14 +31,14 @@ async function tick() {
     if (now - new Date(d.createdAt || 0).getTime() > 15 * 60000) continue;
     const k = 'new:' + t.id; if (sent[k]) continue; mark(k);
     const m = await getDoc('members', d.by);
-    out.push([[d.owner], { title: '📋 Новая задача от ' + ((m && m.name) || 'коллеги'), body: (d.type ? d.type + ': ' : '') + (d.text || ''),
+    out.push([[d.owner], { kind: 'task', title: '📋 Новая задача от ' + ((m && m.name) || 'коллеги'), body: (d.type ? d.type + ': ' : '') + (d.text || ''),
       url: d.deal ? '/#deals?o=deal:' + d.deal : '/#tasks', tag: 'task-' + t.id }]);
   }
   const deals = await q('/rest/v1/docs?col=eq.deals&select=id,data->>title,data->>owner,data->notes&updated_at=gte.' + since + '&limit=300');
   for (const x of deals) {
     const n = (Array.isArray(x.notes) ? x.notes : []).filter(n => n && n.kind === 'owner' && n.to && n.to === x.owner && n.by !== n.to && now - new Date(n.at || 0).getTime() < 15 * 60000).pop();
     if (!n) continue; const k = 'own:' + x.id + ':' + n.at; if (sent[k]) continue; mark(k);
-    out.push([[x.owner], { title: '👤 Вам передали сделку', body: x.title || 'Сделка', url: '/#deals?o=deal:' + x.id, tag: 'deal-' + x.id }]);
+    out.push([[x.owner], { kind: 'deal', title: '👤 Вам передали сделку', body: x.title || 'Сделка', url: '/#deals?o=deal:' + x.id, tag: 'deal-' + x.id }]);
   }
   let ok = 0;
   for (const [to, p] of out) ok += await sendPush(to, p).catch(() => 0);
@@ -83,8 +83,14 @@ module.exports = async (req, res) => {
       deal.notes = (deal.notes || []).concat([{ kind: 'msg', by: user.id, to: ok, at, text }]).slice(-300); deal.updatedAt = at;
       const w = await putDoc('deals', dealId, deal); if (w && w.ok === false) return res.status(500).json({ error: 'Не удалось сохранить сообщение.' });
       for (const id of ok) await putDoc('imsg', rid + '-' + id, { by: user.id, to: id, deal: dealId, title: String(deal.title || '').slice(0, 200), text, at });
-      const sentN = await sendPush(ok, { title: '💬 ' + (me.name || 'Коллега') + ' · ' + String(deal.title || 'Сделка').slice(0, 60), body: text.slice(0, 180), url: '/#deals?o=deal:' + dealId, tag: 'imsg-' + dealId }).catch(() => 0);
+      const sentN = await sendPush(ok, { kind: 'staff', title: '💬 ' + (me.name || 'Коллега') + ' · ' + String(deal.title || 'Сделка').slice(0, 60), body: text.slice(0, 180), url: '/#deals?o=deal:' + dealId, tag: 'imsg-' + dealId }).catch(() => 0);
       return res.json({ ok: true, to: ok, push: sentN });
+    }
+    if (a === 'prefs') {
+      // Какие виды уведомлений сотрудник выбрал в колокольчике (пусто — все)
+      const ok = ['msg', 'call', 'mail', 'task', 'deal', 'staff'], kinds = (Array.isArray(b.kinds) ? b.kinds : []).map(String).filter(k => ok.includes(k));
+      await putDoc('pushpref', user.id, { kinds: kinds.length >= ok.length ? [] : kinds, at: new Date().toISOString() });
+      return res.json({ ok: true });
     }
     if (a === 'unsub') {
       if (b.endpoint) await sb('/rest/v1/docs?col=eq.push&id=eq.' + subId(b.endpoint) + '&data->>uid=eq.' + encodeURIComponent(user.id), { method: 'DELETE' });

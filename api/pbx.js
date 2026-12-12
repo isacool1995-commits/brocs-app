@@ -112,7 +112,7 @@ async function saveCall(c, exts, opt) {
     name: contact.data.name, at, by: exts[ext] || '',
     call: { uuid: c.uuid, phone, ext, dur: Number(c.duration) || 0, talk, missed, cause: c.hangup_cause || '' }
   });
-  if (missed && Date.now() - new Date(at).getTime() < 30 * 60000) await notifyDeal(deal.id, ddata, { title: '📞 Пропущенный звонок', body: contact.data.name + ' · +' + phone });
+  if (missed && Date.now() - new Date(at).getTime() < 30 * 60000) await notifyDeal(deal.id, ddata, { kind: 'call', title: '📞 Пропущенный звонок', body: contact.data.name + ' · +' + phone });
   return true;
 }
 

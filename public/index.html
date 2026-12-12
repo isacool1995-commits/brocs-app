@@ -3164,7 +3164,7 @@ const b64u=s=>{ const p='='.repeat((4-s.length%4)%4), b=atob((s+p).replace(/-/g,
 const pushOff=()=>{ try{ return localStorage.getItem('broks.pushOff')==='1' }catch(e){ return false } };
 async function pushSync(){ if(!PUSH_OK||!swReg||!sb||!S.me||Notification.permission!=='granted'||pushOff()) return;
   try{ let sub=await swReg.pushManager.getSubscription(); if(!sub){ const {key}=await apiPush('key'); sub=await swReg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(key)}) }
-    await apiPush('sub',{sub:sub.toJSON(),ua:navigator.userAgent}); S.pushOn=true; if(S.ntfOpen) drawNtf() }catch(e){ console.warn('push',e) } }
+    await apiPush('sub',{sub:sub.toJSON(),ua:navigator.userAgent}); apiPush('prefs',{kinds:ntfKinds()}).catch(()=>{}); S.pushOn=true; if(S.ntfOpen) drawNtf() }catch(e){ console.warn('push',e) } }
 async function pushEnable(){ if(!PUSH_OK){ toast(IS_IOS&&!IS_APP?'На iPhone: откройте «Брокс» в Safari → «Поделиться» → «На экран Домой» и включите уведомления из этой иконки':'Этот браузер не умеет push-уведомления'); return }
   if(!swReg) swReg=await navigator.serviceWorker.ready;
   try{ localStorage.removeItem('broks.pushOff') }catch(e){}
@@ -3495,7 +3495,7 @@ const A={
   'ntf-close':()=>ntfToggle(false),
   'ntf-kind':el=>{ let ks=ntfKinds().slice(); const v=el.value;
     if(v==='all') ks=[]; else { if(el.checked) ks.push(v); else ks=ks.filter(k=>k!==v); if(ks.length>=NTF_KINDS.length-1) ks=[] }
-    S.ntfKinds=ks; S.ntfDdOpen=true; try{ localStorage.setItem('broks.ntfKinds',JSON.stringify(ks)) }catch(e){} drawNtf(); renderBell() },
+    S.ntfKinds=ks; S.ntfDdOpen=true; try{ localStorage.setItem('broks.ntfKinds',JSON.stringify(ks)) }catch(e){} drawNtf(); renderBell(); apiPush('prefs',{kinds:ks}).catch(()=>{}) },
   'ntf-go':el=>ntfOpenItem((S.ntfItems||[])[+el.dataset.i]),
   'ntf-pop':el=>{ const x=S.ntfPops[el.dataset.id]; el.remove(); ntfOpenItem(x) },
   'ntf-perm':()=>{ if(IS_IOS&&!IS_APP){ modal('Уведомления на iPhone','<ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px"><li>Откройте brocs-app.vercel.app в <b>Safari</b>.</li><li>Нажмите «Поделиться» (квадрат со стрелкой) → <b>«На экран Домой»</b>.</li><li>Откройте «Брокс» с этой иконки, войдите и нажмите 🔔 «Получать уведомления».</li></ol><p class="set-hint" style="margin:10px 0 0">Нужен iOS 16.4 или новее. Ярлык из Chrome на iPhone уведомления не получает.</p>','<button class="btn primary" data-a="close">Понятно</button>'); return } pushEnable() },
