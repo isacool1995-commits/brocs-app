@@ -954,6 +954,19 @@ module.exports = async (req, res) => {
       return res.json(Object.assign({ ok: true, page, got: got.length, done: got.length < 40 }, await importFresh(got, st, um, names)));
     }
     if (a === 'unsorted') return res.json(Object.assign({ ok: true }, await unsortedPage(String(req.query.after || ''), Math.min(10, Number(req.query.limit) || 6))));
+    if (a === 'chats-fill') {
+      const ids = String(req.query.ids || '').split(',').map(Number).filter(Boolean).slice(0, 5), out = [];
+      for (const id of ids) {
+        if (!(await getDoc('deals', 'a' + id))) {
+          const st = (await getDoc('config', 'amo_struct')) || await importStructure(), um = ((await getDoc('config', 'amo_users')) || {}).map || {}, names = {};
+          list(await amo('users?limit=250'), 'users').forEach(x => { names[String(x.id)] = x.name; });
+          await importLeads('filter[id][]=' + id, st, { map: um, names });
+        }
+        const items = await timelineAll(id), chats = items.filter(x => x && (x.type === 89 || x.type === 90)); chats.chats = items.chats;
+        out.push({ id, msgs: chats.length, saved: chats.length && (await getDoc('deals', 'a' + id)) ? await saveChats('a' + id, chats) : 0 });
+      }
+      return res.json({ ok: true, list: out });
+    }
     if (a === 'sync-open') return res.json(Object.assign({ ok: true }, await syncOpenPage(String(req.query.after || ''), 200)));
     if (a === 'merge-dups') {
       // Страница по 8 сделок «Брокс» (не из amoCRM) в открытых этапах; dry=1 — только показать пары
