@@ -741,6 +741,30 @@ body.rail-min .drawer.page{left:0}
 .stage-row{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .stage-row:last-child{border-bottom:0}
 .stage-row .inp{flex:1;min-width:160px}
+.mail-top{display:flex;align-items:center;gap:10px;margin:0 0 12px;flex-wrap:wrap}
+.mail-fold{list-style:none;cursor:pointer;font-weight:800;font-size:15px;letter-spacing:.02em;padding:6px 4px;user-select:none}
+.mail-fold::-webkit-details-marker{display:none}
+.mail-dd{position:relative}
+.mail-dd .pipe-pop{left:0;right:auto}
+.mail-dd .pipe-pop button{justify-content:space-between}
+.mail-cnt{color:var(--muted);font-size:13px}
+.mail-tbl-wrap{padding:0;overflow:hidden}
+.mail-tbl{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13.5px}
+.mail-tbl th{text-align:left;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:9px 10px;border-bottom:1px solid var(--line)}
+.mail-tbl th.r,.mail-tbl td.r{text-align:right}
+.mail-tbl td{padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.mail-tbl tr:hover td{background:var(--accent-soft)}
+.mail-tbl td.mf{color:var(--muted)}
+.mail-tbl tr.unread td.mf{color:var(--text);font-weight:700}
+.mail-tbl .ms b{font-weight:600}
+.mail-tbl tr.unread .ms b{font-weight:800}
+.mail-tbl .mp{color:var(--muted)}
+.mail-tbl .md{color:var(--muted);font-size:12.5px}
+.mail-tbl .mdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.mail-tbl .mdeal{display:inline-block;max-width:180px;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;background:var(--accent-soft);color:var(--accent);border-radius:4px;padding:0 6px;margin-right:6px;font-size:12px;font-weight:700}
+.mail-page .mail-text{max-height:none}
+.mail-back{padding:10px 12px 0}
+@media (max-width:760px){ .mail-tbl col:nth-child(1){width:34%} .mail-tbl col:nth-child(4),.mail-tbl td:nth-child(4),.mail-tbl th:nth-child(4){display:none} .mail-tbl .mp{display:none} }
 .mailbox{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:16px;align-items:start}
 .mail-list .body{max-height:calc(100vh - 230px);overflow-y:auto}
 .mail-row.sel{background:var(--accent-soft)}
@@ -1117,7 +1141,10 @@ async function api(action,payload){
 
 // Загрузка по коллекциям параллельно, пачками по 1000 «после последнего id» (по ключу (col,id)).
 // Пропуск через offset на десятках тысяч записей заставлял базу перебирать все пропущенные строки и обрывался по таймауту.
+const MAIL_LITE='id,box:data->>box,boxEmail:data->>boxEmail,folder:data->>folder,from:data->from,to:data->to,subject:data->>subject,preview:data->>preview,date:data->>date,seen:data->seen,deal:data->>deal,by:data->>by,messageId:data->>messageId,attachments:data->attachments';
 async function loadCol(col){ const out={}; let last='';
+  if(col==='mail') for(;;){ let q=sb.from('docs').select(MAIL_LITE).eq('col','mail').order('id').limit(1000); if(last) q=q.gt('id',last);
+    const r=await q; if(r.error) throw r.error; r.data.forEach(x=>{ const id=x.id; delete x.id; out[id]=Object.assign(x,{_lite:true}) }); if(r.data.length<1000) return out; last=Object.keys(out).pop() }
   for(;;){ let q=sb.from('docs').select('id,data').eq('col',col).order('id').limit(1000); if(last) q=q.gt('id',last);
     let r=await q; if(r.error){ await new Promise(ok=>setTimeout(ok,1500)); r=await q } if(r.error) throw r.error;
     r.data.forEach(x=>{ out[x.id]=x.data }); if(r.data.length<1000) return out; last=r.data[r.data.length-1].id } }
@@ -1223,7 +1250,7 @@ function subscribe(){
   live=sb.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{
     dataChanged();
     if(p.eventType==='DELETE'){ const o=p.old||{}; if(S[o.col]) delete S[o.col][o.id] }
-    else { const n=p.new||{}; if(n.col==='chat'&&n.data&&n.data.imp&&!(S.overlay&&S.overlay.id===n.data.deal)) return; const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
+    else { const n=p.new||{}; if(n.col==='chat'&&n.data&&n.data.imp&&!(S.overlay&&S.overlay.id===n.data.deal)) return; if(n.col==='mail'&&n.data&&n.data.hist) return; // старые письма при загрузке истории приходят тысячами — их приносит loadAll const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
       const imported=n.data&&(n.data.amoId||n.data.imp||(n.data.call&&n.data.call.amo));
       if(!imported&&(fresh||n.col==='deals'||n.col==='config'&&(n.id==='pbx_ring'||n.id==='pbx_end'))) try{ ntfLive(n) }catch(e){}
       if(imported) return }
@@ -2053,9 +2080,17 @@ function contactByEmail(email){ email=String(email||'').toLowerCase(); return em
 function dealForContact(cid){ return vis('deals').filter(d=>d.contact===cid).sort((a,b)=>(isOpen(b)-isOpen(a))||(b.updatedAt||'').localeCompare(a.updatedAt||''))[0] }
 async function loadBoxes(force){ if(!sb||(S.boxes&&!force)||S.boxesLoading) return; S.boxesLoading=true;
   try{ const j=await apiMail('boxes'); S.boxes=j.boxes||[] }catch(e){ S.boxes=[]; S.mailErr=e.message } S.boxesLoading=false; render() }
-async function syncMail(manual){ if(!sb||S.mailSyncing) return; S.mailSyncing=true; S.mailSyncedAt=Date.now(); if(manual) render();
-  try{ const j=await apiMail('sync'); S.mailSyncedAt=Date.now(); if(j.errors&&j.errors.length) toast(j.errors[0]); else if(manual) toast(j.added?'Новых писем: '+j.added:'Новых писем нет'); if(j.added) await loadAll() }
-  catch(e){ if(manual) toast(e.message) } S.mailSyncing=false; render() }
+async function syncMail(manual){ if(!sb||S.mailSyncing) return; S.mailSyncing=true; S.mailSyncedAt=Date.now(); S.mailProg=0; render();
+  try{ let total=0, j;
+    for(let i=0;i<300;i++){ j=await apiMail('sync'); total+=j.added||0; S.mailProg=total; S.mailSyncedAt=Date.now();
+      if(j.errors&&j.errors.length){ toast(j.errors[0]); break }
+      if(j.added&&(i%3===2||!j.more)) await loadAll();
+      render(); if(!j.more) break }
+    if(manual&&!(j&&j.errors&&j.errors.length)) toast(total?'Загружено писем: '+total:'Новых писем нет') }
+  catch(e){ if(manual) toast(e.message) } S.mailSyncing=false; S.mailProg=0; render() }
+// Полный текст письма (при входе грузится без текста)
+async function mailFull(id){ const m=S.mail[id]; if(!m||!m._lite) return m;
+  const r=await sb.from('docs').select('data').eq('col','mail').eq('id',id).maybeSingle(); if(r.data&&r.data.data){ S.mail[id]=r.data.data; dataChanged() } return S.mail[id] }
 // ---------- Wazzup: все чаты в окне Wazzup ----------
 // Окно живёт в своём слое (#wzLayer) и только скрывается при уходе из раздела: так переписка не перезагружается.
 function wzLayer(){ let L=document.getElementById('wzLayer'); if(!L){ L=document.createElement('section'); L.id='wzLayer'; L.className='wz-layer'; L.hidden=true; L.setAttribute('aria-label','Wazzup'); document.body.appendChild(L) } return L }
@@ -2080,13 +2115,31 @@ function vMail(){
   let h='<div class="vh"><h1>Почта</h1>'+(S.boxes&&S.boxes.length?'<button class="btn" data-a="mail-sync"'+(S.mailSyncing?' disabled':'')+'>'+(S.mailSyncing?'Проверяем…':'Проверить почту')+'</button><button class="btn primary" data-a="mail-compose">Написать письмо</button>':'')+(boss?'<button class="btn ghost" data-a="mail-boxes">Почтовые ящики</button>':'')+'</div>';
   if(!S.boxes) return h+'<div class="panel">'+emptyBox('Загружаем почту…','')+'</div>';
   if(!S.boxes.length) return h+'<div class="panel">'+emptyBox('Почта не подключена',boss?'Нажмите «Почтовые ящики» и подключите ящик компании, например sales@… Письма клиентов будут приходить сюда, а отвечать можно прямо из CRM.':'Попросите руководителя подключить почтовый ящик.')+'</div>';
-  const f=mailFolder(), q=S.q.trim().toLowerCase();
-  const ms=vis('mail').filter(m=>m.folder===f).filter(m=>!q||[m.subject,m.text,mailPeer(m).email,mailPeer(m).name].join(' ').toLowerCase().includes(q)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-  const sel=S.mail[S.mailSel]?Object.assign({id:S.mailSel},S.mail[S.mailSel]):null;
-  const unread=vis('mail').filter(m=>m.folder==='in'&&!m.seen).length;
-  h+='<div class="mailbox"><section class="panel mail-list"><header><div class="seg"><button data-a="mail-folder" data-v="in" aria-pressed="'+(f==='in')+'">Входящие'+(unread?' <span class="num">'+unread+'</span>':'')+'</button><button data-a="mail-folder" data-v="out" aria-pressed="'+(f==='out')+'">Отправленные</button></div></header><div class="body">'+
-    (ms.length?ms.slice(0,300).map(m=>{ const p=mailPeer(m); return '<div class="row mail-row'+(m.id===S.mailSel?' sel':'')+(m.folder==='in'&&!m.seen?' unread':'')+'" data-a="mail-open" data-id="'+esc(m.id)+'"><div class="grow"><div class="t">'+esc(p.name||p.email||'—')+'</div><div class="m"><b>'+esc(m.subject||'(без темы)')+'</b> · '+esc(String(m.text||'').replace(/\s+/g,' ').slice(0,90))+'</div></div><span class="due num">'+esc(fmtDate(m.date))+'</span></div>' }).join(''):emptyBox(f==='in'?'Входящих пока нет':'Отправленных пока нет',f==='in'?'Нажмите «Проверить почту», чтобы загрузить новые письма.':'Отправленные из CRM письма появятся здесь.'))+
-    '</div></section><section class="panel mail-read">'+(sel?mailReader(sel):emptyBox('Выберите письмо','Его текст появится здесь.'))+'</section></div>';
+  return mailView() }
+function mailFolderName(f){ if(f==='out') return 'Исходящие'; if(f==='unread') return 'Непрочитанные'; if(f.startsWith('box:')){ const b=(S.boxes||[]).find(x=>x.id===f.slice(4)); return b?b.email:'Ящик' } return 'Все входящие' }
+function mailView(){ const f=mailFolder(), q=S.q.trim().toLowerCase(), boss=isBoss();
+  const inF=m=>f==='out'?m.folder==='out':m.folder==='in'&&(f==='unread'?!m.seen:f.startsWith('box:')?m.box===f.slice(4):true);
+  const all=vis('mail'), unread=all.filter(m=>m.folder==='in'&&!m.seen).length, cnt=fn=>all.filter(fn).length;
+  const ms=all.filter(inF).filter(m=>!q||[m.subject,m.preview,m.text,mailPeer(m).email,mailPeer(m).name].join(' ').toLowerCase().includes(q)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const sel=S.mailSel&&S.mail[S.mailSel]?Object.assign({id:S.mailSel},S.mail[S.mailSel]):null;
+  const opt=(v,l,n)=>'<button type="button" data-a="mail-folder" data-v="'+esc(v)+'" aria-current="'+(f===v)+'"><span>'+esc(l)+'</span>'+(n?'<span class="pill ok num">'+n+'</span>':'')+'</button>';
+  let h='<div class="mail-top"><details class="more-dd mail-dd"><summary class="mail-fold">'+esc(mailFolderName(f).toUpperCase())+' ▾</summary><div class="pipe-pop" role="menu"><h4>Почта</h4>'+
+    opt('in','Все входящие',unread)+(S.boxes||[]).map(b=>opt('box:'+b.id,b.email,cnt(m=>m.folder==='in'&&!m.seen&&m.box===b.id))).join('')+opt('unread','Непрочитанные',0)+opt('out','Исходящие',0)+
+    (boss?'<hr><button type="button" data-a="mail-boxes"><span>+ Добавить почту</span></button>':'')+'</div></details>'+
+    '<span class="mail-cnt num">'+ms.length+' '+plural(ms.length,'письмо','письма','писем')+(S.mailSyncing?' · загружаем'+(S.mailProg?' ('+S.mailProg+')':'')+'…':'')+'</span>'+
+    '<span class="grow"></span><button class="btn sm" data-a="mail-sync"'+(S.mailSyncing?' disabled':'')+'>'+(S.mailSyncing?'Проверяем…':'Проверить почту')+'</button>'+(boss?'<button class="btn sm ghost" data-a="mail-boxes">Настройки</button>':'')+'<button class="btn sm primary" data-a="mail-compose">Написать</button></div>';
+  if(sel&&sel._lite) mailFull(sel.id).then(()=>render(true));
+  if(sel) return h+'<section class="panel mail-read mail-page"><div class="mail-back"><button type="button" class="btn sm ghost" data-a="mail-back">← '+esc(mailFolderName(f))+'</button></div>'+mailReader(sel)+'</section>';
+  if(!ms.length) return h+'<div class="panel">'+emptyBox(q?'Писем не найдено':f==='out'?'Исходящих пока нет':'Писем пока нет',q?'Измените поисковый запрос.':S.mailSyncing?'Письма загружаются, подождите.':'Нажмите «Проверить почту».')+'</div>';
+  const byEmail={}; vis('contacts').forEach(c=>{ const e=String(c.email||'').toLowerCase(); if(e&&!byEmail[e]) byEmail[e]=c });
+  const dealOf=m=>{ if(m.deal&&S.deals[m.deal]) return Object.assign({id:m.deal},S.deals[m.deal]); const c=byEmail[String(mailPeer(m).email||'').toLowerCase()]; return c?dealForContact(c.id):null };
+  const lim=S.mailLim||200;
+  h+='<div class="panel mail-tbl-wrap"><table class="mail-tbl"><colgroup><col style="width:24%"><col style="width:22px"><col><col style="width:30px"><col style="width:84px"></colgroup><thead><tr><th>'+(f==='out'?'Кому':'От кого')+'</th><th></th><th>Сделка, тема и сообщение</th><th></th><th class="r">Дата</th></tr></thead><tbody>'+
+    ms.slice(0,lim).map(m=>{ const p=mailPeer(m), d=dealOf(m), un=m.folder==='in'&&!m.seen;
+      return '<tr class="'+(un?'unread':'')+'" data-a="mail-open" data-id="'+esc(m.id)+'"><td class="mf" title="'+esc(p.email||'')+'">'+esc(p.name||p.email||'—')+'</td><td>'+(un?'<i class="mdot" aria-label="Не прочитано"></i>':'')+'</td>'+
+        '<td class="ms">'+(d?'<span class="mdeal" title="Сделка: '+esc(d.title||'')+'">'+esc(d.title||'Сделка')+'</span>':'')+'<b>'+esc(m.subject||'(без темы)')+'</b> <span class="mp">'+esc(m.preview||String(m.text||'').replace(/\s+/g,' ').slice(0,200))+'</span></td>'+
+        '<td>'+((m.attachments||[]).length?'<span title="Вложения: '+esc(m.attachments.join(', '))+'">📎</span>':'')+'</td><td class="r num md">'+esc(fmtDate(m.date)===fmtDate(now())?fmtTime(m.date):fmtDate(m.date))+'</td></tr>' }).join('')+
+    '</tbody></table>'+(ms.length>lim?'<div style="padding:10px;text-align:center"><button type="button" class="btn sm" data-a="mail-more">Показать ещё</button></div>':'')+'</div>';
   return h }
 function mailReader(m){ const p=mailPeer(m), c=contactByEmail(p.email), d=c?dealForContact(c.id):null;
   const to=(m.to||[]).map(x=>x.name?x.name+' <'+x.email+'>':x.email).join(', ');
@@ -2094,7 +2147,7 @@ function mailReader(m){ const p=mailPeer(m), c=contactByEmail(p.email), d=c?deal
     '<div class="crow">'+(m.folder==='in'?'<button class="btn sm primary" data-a="mail-reply" data-id="'+esc(m.id)+'">Ответить</button>':'')+
     (d?'<button class="btn sm" data-a="open-deal" data-id="'+esc(d.id)+'">Открыть сделку «'+esc(d.title)+'»</button>':can('deals','create')&&p.email?'<button class="btn sm" data-a="mail-deal" data-id="'+esc(m.id)+'">Создать сделку из письма</button>':'')+'</div></div>'+
     ((m.attachments||[]).length?'<div class="mail-att">Вложения: '+m.attachments.map(esc).join(', ')+' <span style="color:var(--muted)">(откройте в почтовом ящике)</span></div>':'')+
-    '<div class="mail-text x">'+esc(m.text||'')+'</div>' }
+    '<div class="mail-text x">'+(m._lite?'<span style="color:var(--muted)">Загружаем письмо…</span>':esc(m.text||''))+'</div>' }
 function drawMailCompose(){ const o=S.overlay; const boxes=S.boxes||[];
   modal(o.reply?'Ответ на письмо':'Новое письмо',
     (boxes.length>1?'<label class="f">От кого<select class="inp" id="mc-box">'+boxes.map(b=>'<option value="'+esc(b.id)+'"'+(b.id===o.box?' selected':'')+'>'+esc(b.name?b.name+' <'+b.email+'>':b.email)+'</option>').join('')+'</select></label>':'<p style="margin:0;color:var(--muted)">От кого: <b>'+esc(boxes[0]?boxes[0].email:'')+'</b></p>')+
@@ -2782,7 +2835,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
       const clTxt=cl.phone?fmtPhone(cl.phone)+(cl.name&&dealContacts(d).length>1?' ('+cl.name+')':''):'', ourTxt=c.from?fmtPhone(normPhone(c.from)):'';
       const route=c.dir==='in'?(clTxt?' от '+clTxt:'')+(ourTxt?' на '+ourTxt:''):(ourTxt?' с '+ourTxt:'')+(clTxt?' на '+clTxt:'');
       h+='<div class="msgrow '+(c.dir==='in'?'in':'out')+'">'+(c.dir==='in'?'<span class="av sm" style="background:#128C7E">'+esc(ini)+'</span>':avatar(c.by,'sm'))+'<div class="msg '+(c.dir==='in'?'in':'out')+' chatmsg ch-'+esc(c.channel)+'">'+'<div class="mh">'+(c.channel==='whatsapp'?'<i class="wa-ic" aria-hidden="true"></i>':'')+esc(c.dir==='in'?(c.name||(S.contacts[c.contact]||{}).name||clientName(d)):(who||'Менеджер'))+'</div>'+(c.text?'<div class="x">'+esc(c.text)+'</div>':'')+media+'<div class="mt">'+esc([tm(c.at),chl+route,c.dir==='out'?st:''].filter(Boolean).join(' · '))+(c.status==='failed'&&c.error?' — '+esc(c.error):'')+'</div></div></div>' }
-    else if(it.kind==='mail'){ const m=it.m; h+='<div class="msg '+(m.folder==='out'?'out':'in')+' mailmsg" data-a="mail-goto" data-id="'+esc(m.id)+'"><div class="mh">✉ '+esc(m.subject||'(без темы)')+'</div><div class="x">'+esc(String(m.text||'').slice(0,400))+(String(m.text||'').length>400?'…':'')+'</div><div class="mt">'+esc(fmtTime(m.date))+' · почта · '+esc(m.folder==='out'?'отправлено':'от '+(m.from.name||m.from.email))+'</div></div>' }
+    else if(it.kind==='mail'){ const m=it.m; h+='<div class="msg '+(m.folder==='out'?'out':'in')+' mailmsg" data-a="mail-goto" data-id="'+esc(m.id)+'"><div class="mh">✉ '+esc(m.subject||'(без темы)')+'</div><div class="x">'+esc(String(m.text||m.preview||'').slice(0,400))+(String(m.text||'').length>400?'…':'')+'</div><div class="mt">'+esc(fmtTime(m.date))+' · почта · '+esc(m.folder==='out'?'отправлено':'от '+(m.from.name||m.from.email))+'</div></div>' }
     else if(it.kind==='task'){ const t=it.t, b=bucket(t); const tOpen=o.taskOpen===t.id&&!t.done; h+='<div class="fi task'+(t.done?' done':'')+(tOpen?' open':'')+'" data-a="'+(tOpen?'':'task-inline')+'" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button><div class="grow"><div class="fh">Задача · '+esc(t.type||'Дело')+' · '+esc(memberName(t.owner))+'</div><div class="t">'+esc(t.text)+'</div></div><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span>'+(tOpen?taskEditHtml(t):'')+'</div>' }
     else if(it.kind==='msg') h+='<div class="fi note imsg">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>💬 Сотруднику</b> · '+esc(memberName(n.by))+' → '+esc((n.to||[]).map(memberName).join(', '))+' · '+esc(tm(n.at))+((n.to||[]).includes(S.me)&&n.by!==S.me?' · <button type="button" class="lnk" data-a="im-reply" data-id="'+esc(n.by)+'">Ответить</button>':'')+'</div><div class="x">'+esc(n.text)+'</div></div></div>';
     else h+='<div class="fi note">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>📝 Примечание</b> · '+esc(n.by?memberName(n.by):(n.amoBy||'amoCRM'))+' · '+esc(tm(n.at))+'</div><div class="x">'+esc(n.text)+'</div></div></div>' });
@@ -3203,10 +3256,12 @@ const A={
   'mail-sync':()=>syncMail(true),
   'mail-compose':()=>openOverlay({kind:'mailcompose'}),
   'mail-boxes':()=>{ if(isBoss()) openOverlay({kind:'mailboxes'}) },
-  'mail-folder':el=>{ S.mailFolder=el.dataset.v; S.mailSel=null; render(true) },
-  'mail-open':el=>{ const id=el.dataset.id; S.mailSel=id; const m=S.mail[id]; if(m&&m.folder==='in'&&!m.seen) put('mail',id,Object.assign({},m,{seen:true})); else render(true) },
+  'mail-folder':el=>{ S.mailFolder=el.dataset.v; S.mailSel=null; S.mailLim=200; const dd=el.closest('details'); if(dd) dd.open=false; render(true) },
+  'mail-back':()=>{ S.mailSel=null; render(true) },
+  'mail-more':()=>{ S.mailLim=(S.mailLim||200)+200; render(true) },
+  'mail-open':async el=>{ const id=el.dataset.id; S.mailSel=id; render(true); const m=await mailFull(id); if(m&&!m._lite&&m.folder==='in'&&!m.seen) put('mail',id,Object.assign({},m,{seen:true})); else render(true) },
   'mail-goto':el=>{ const m=S.mail[el.dataset.id]; if(!m) return; closeOverlay(); S.mailFolder=m.folder; S.mailSel=el.dataset.id; go('mail') },
-  'mail-reply':el=>{ const m=S.mail[el.dataset.id]; if(!m) return;
+  'mail-reply':async el=>{ const m=await mailFull(el.dataset.id); if(!m) return;
     const quote='\n\n\n'+fmtDate(m.date,true)+', '+(m.from.name||m.from.email)+' пишет:\n'+String(m.text||'').split('\n').map(l=>'> '+l).join('\n');
     openOverlay({kind:'mailcompose',reply:true,box:m.box,to:m.from.email,subject:/^re:/i.test(m.subject||'')?m.subject:'Re: '+(m.subject||''),text:quote.slice(0,20000),inReplyTo:m.messageId}) },
   'mail-deal':async el=>{ const m=S.mail[el.dataset.id]; if(!m) return; const p=mailPeer(m); const c=contactByEmail(p.email); let cid=c&&c.id;

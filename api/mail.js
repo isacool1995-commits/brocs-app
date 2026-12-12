@@ -7,9 +7,6 @@ const { simpleParser } = require('mailparser');
 const { SRV, sb, caller, getDoc, putDoc, isAdmin, body, configured } = require('./_sb');
 
 const KEY = crypto.createHash('sha256').update('broks-mail:' + SRV).digest();
-const FIRST_SYNC_DAYS = 14;
-const FIRST_SYNC_MAX = 30;
-const SYNC_MAX = 40;
 const TEXT_MAX = 40000;
 
 function encrypt(text) {
@@ -73,49 +70,83 @@ function friendly(e) {
   return 'Почта ответила ошибкой. Проверьте настройки и повторите.';
 }
 
-async function syncAccount(acc) {
-  const pass = decrypt(acc.pass_enc);
-  const client = imapClient(acc, pass);
-  let added = 0;
-  await client.connect();
-  const lock = await client.getMailboxLock('INBOX');
-  try {
-    const box = client.mailbox;
-    let last = Number(acc.last_uid) || 0;
-    if (acc.uidvalidity && String(acc.uidvalidity) !== String(box.uidValidity)) last = 0;
-    let uids = last
-      ? await client.search({ uid: (last + 1) + ':*' }, { uid: true })
-      : await client.search({ since: new Date(Date.now() - FIRST_SYNC_DAYS * 864e5) }, { uid: true });
-    uids = (uids || []).filter(u => u > last).sort((a, b) => a - b);
-    uids = last ? uids.slice(0, SYNC_MAX) : uids.slice(-FIRST_SYNC_MAX);
-    let maxUid = last;
-    if (uids.length) {
-      for await (const msg of client.fetch(uids.join(','), { uid: true, source: true, internalDate: true }, { uid: true })) {
-        const p = await simpleParser(msg.source);
-        const text = (p.text || stripHtml(p.html) || '').slice(0, TEXT_MAX);
-        const data = {
-          box: acc.id, boxEmail: acc.email, folder: 'in',
-          from: addr(p.from)[0] || { name: '', email: '' }, to: addr(p.to), cc: addr(p.cc),
-          subject: String(p.subject || '').slice(0, 300), text,
-          date: (p.date || msg.internalDate || new Date()).toISOString(),
-          messageId: p.messageId || '', inReplyTo: p.inReplyTo || '',
-          attachments: (p.attachments || []).map(a => a.filename || 'вложение').slice(0, 20),
-          seen: false
-        };
-        await putDoc('mail', 'm_' + acc.id.slice(0, 8) + '_' + msg.uid, data);
-        added++;
-        if (msg.uid > maxUid) maxUid = msg.uid;
-      }
+// Положение загрузки по папкам — в docs col='mailsync' (id ящика): last — последний загруженный UID (новые письма идут выше),
+// hist — ниже этого UID история ещё не загружена (идём к старым порциями); 1 — история загружена вся.
+const BATCH = 40;
+const preview = t => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+async function existing(ids) {
+  if (!ids.length) return new Set();
+  const r = await sb('/rest/v1/docs?col=eq.mail&select=id&id=in.(' + ids.map(encodeURIComponent).join(',') + ')');
+  return new Set((Array.isArray(r.body) ? r.body : []).map(x => x.id));
+}
+async function storeBatch(client, acc, f, uids, hist) {
+  const pre = f.pre + acc.id.slice(0, 8) + '_', have = await existing(uids.map(u => pre + u));
+  const todo = uids.filter(u => !have.has(pre + u)); let added = 0;
+  if (!todo.length) return 0;
+  for await (const msg of client.fetch(todo.join(','), { uid: true, source: true, internalDate: true, flags: true }, { uid: true })) {
+    const p = await simpleParser(msg.source);
+    const text = (p.text || stripHtml(p.html) || '').slice(0, TEXT_MAX);
+    // Отправленное из CRM уже лежит в базе (o_…) — копию из папки «Отправленные» не дублируем
+    if (f.folder === 'out' && p.messageId) {
+      const d = await sb('/rest/v1/docs?col=eq.mail&select=id&data->>messageId=eq.' + encodeURIComponent(p.messageId) + '&limit=1');
+      if (Array.isArray(d.body) && d.body.length) continue;
     }
-    await sb('/rest/v1/mail_accounts?id=eq.' + acc.id, {
-      method: 'PATCH', headers: { Prefer: 'return=minimal' },
-      body: JSON.stringify({ last_uid: maxUid, uidvalidity: Number(box.uidValidity) || null })
-    });
-  } finally {
-    lock.release();
-    await client.logout().catch(() => {});
+    const data = {
+      box: acc.id, boxEmail: acc.email, folder: f.folder,
+      from: addr(p.from)[0] || { name: '', email: '' }, to: addr(p.to), cc: addr(p.cc),
+      subject: String(p.subject || '').slice(0, 300), text, preview: preview(text),
+      date: (p.date || msg.internalDate || new Date()).toISOString(),
+      messageId: p.messageId || '', inReplyTo: p.inReplyTo || '',
+      attachments: (p.attachments || []).map(a => a.filename || 'вложение').slice(0, 20),
+      seen: f.folder === 'out' || !!(msg.flags && msg.flags.has('\\Seen'))
+    };
+    if (hist) data.hist = true;
+    await putDoc('mail', pre + msg.uid, data);
+    added++;
   }
   return added;
+}
+async function syncAccount(acc, deadline) {
+  const client = imapClient(acc, decrypt(acc.pass_enc));
+  let added = 0, more = false;
+  await client.connect();
+  try {
+    const st = (await getDoc('mailsync', acc.id)) || {};
+    const boxes = await client.list().catch(() => []);
+    const sent = boxes.find(x => x.specialUse === '\\Sent');
+    const folders = [{ path: 'INBOX', key: 'in', folder: 'in', pre: 'm_' }].concat(sent ? [{ path: sent.path, key: 'sent', folder: 'out', pre: 'ms_' }] : []);
+    for (const f of folders) {
+      if (Date.now() > deadline) { more = true; break; }
+      const lock = await client.getMailboxLock(f.path);
+      try {
+        const box = client.mailbox, s = st[f.key] || (st[f.key] = {});
+        if (f.key === 'in' && s.last == null && acc.last_uid) { s.last = Number(acc.last_uid); s.valid = acc.uidvalidity; }
+        if (s.valid && String(s.valid) !== String(box.uidValidity)) { s.last = 0; s.hist = null; }
+        s.valid = Number(box.uidValidity) || null;
+        const top = (Number(box.uidNext) || 1) - 1;
+        if (!s.last) s.last = top;
+        if (s.hist == null) s.hist = s.last + 1;
+        // Новые письма
+        let fresh = s.last < top ? await client.search({ uid: (s.last + 1) + ':*' }, { uid: true }) : [];
+        fresh = (fresh || []).filter(u => u > s.last).sort((a, b) => a - b).slice(0, BATCH);
+        if (fresh.length) { added += await storeBatch(client, acc, f, fresh, false); s.last = fresh[fresh.length - 1]; if (fresh.length === BATCH) more = true; }
+        // История: от новых к старым
+        while (s.hist > 1 && Date.now() < deadline) {
+          const lo = Math.max(1, s.hist - 2000);
+          const got = ((await client.search({ uid: lo + ':' + (s.hist - 1) }, { uid: true })) || []).filter(u => u < s.hist).sort((a, b) => b - a).slice(0, BATCH);
+          if (!got.length) { s.hist = lo; continue; }
+          added += await storeBatch(client, acc, f, got, true);
+          s.hist = got[got.length - 1];
+          if (got.length < BATCH && lo === 1) s.hist = 1;
+        }
+        if (s.hist > 1) more = true;
+      } finally { lock.release(); }
+      await putDoc('mailsync', acc.id, Object.assign(st, { at: new Date().toISOString() }));
+    }
+  } finally {
+    await client.logout().catch(() => {});
+  }
+  return { added, more };
 }
 
 module.exports = async (req, res) => {
@@ -159,12 +190,13 @@ module.exports = async (req, res) => {
   }
 
   if (b.action === 'sync') {
-    const accs = await loadAccounts(true);
-    let added = 0; const errors = [];
+    const accs = await loadAccounts(true), deadline = Date.now() + 40000;
+    let added = 0, more = false; const errors = [];
     for (const acc of accs) {
-      try { added += await syncAccount(acc); } catch (e) { errors.push(acc.email + ': ' + friendly(e)); }
+      if (Date.now() > deadline) { more = true; break; }
+      try { const r = await syncAccount(acc, deadline); added += r.added; more = more || r.more; } catch (e) { errors.push(acc.email + ': ' + friendly(e)); }
     }
-    return res.json({ ok: true, added, errors });
+    return res.json({ ok: true, added, more, errors });
   }
 
   if (b.action === 'send') {
@@ -185,7 +217,7 @@ module.exports = async (req, res) => {
       const data = {
         box: acc.id, boxEmail: acc.email, folder: 'out',
         from: { name: acc.name || '', email: acc.email }, to: to.map(e => ({ name: '', email: e })), cc: [],
-        subject, text, date: new Date().toISOString(), messageId: info.messageId || '', inReplyTo: b.inReplyTo || '',
+        subject, text, preview: preview(text), date: new Date().toISOString(), messageId: info.messageId || '', inReplyTo: b.inReplyTo || '',
         attachments: [], seen: true, by: a.user.id, deal: String(b.deal || '')
       };
       const id = 'o_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
