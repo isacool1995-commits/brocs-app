@@ -738,6 +738,19 @@ body.rail-min .drawer.page{left:0}
 .grp-body{padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
 .grp-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
 .grp-row .m{display:block;font-size:12px;color:var(--muted)}
+.modal.wide{max-width:920px;width:94vw}
+.bt-list{display:flex;flex-direction:column;gap:10px}
+.bt-card{border:1px solid var(--line);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px;background:var(--surface)}
+.bt-head{display:flex;gap:8px;align-items:center}
+.bt-head b{flex:none;width:26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px}
+.bt-head select{flex:1}
+.bt-btns{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.bt-btn{display:inline-flex;gap:2px}
+.bt-btn .inp{width:150px;height:30px}
+.bt-conds{display:flex;flex-direction:column;gap:6px}
+.bt-cond{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.bt-cond .inp{width:auto;height:32px}
+.bt-cond .num{width:64px}
 .at-grid{display:flex;gap:10px;overflow-x:auto;padding:12px}
 .at-col{flex:0 0 220px;display:flex;flex-direction:column;gap:6px}
 .at-h{font-weight:800;font-size:12px;text-transform:uppercase;padding-bottom:6px;border-bottom:3px solid var(--c)}
@@ -2904,10 +2917,47 @@ const AT_TYPES=[['bot','🤖 Salesbot','Пишет клиенту в WhatsApp: �
 const AT_WHEN=[['create','После создания в этапе'],['move','После перехода в этап'],['both','После перехода или создания в этапе'],['msg','При входящем сообщении в этом этапе']];
 function autoList(){ const l=((S.config&&S.config.automations)||{}).list; return Array.isArray(l)?l:[] }
 function autoSummary(t){ const w=(AT_WHEN.find(x=>x[0]===t.when)||[])[1]||'', del=+t.delay?' · через '+autoDelayText(+t.delay):'';
-  const what={bot:()=>'Salesbot «'+(t.name||'бот')+'»: '+(t.steps||[]).filter(x=>x.t==='msg').length+' сообщ.',task:()=>'Задача «'+ttl(t.ttype||'Связаться')+'»'+(t.owner&&t.owner!=='deal'?' для '+memberName(t.owner):' для ответственного'),
+  const what={bot:()=>'Salesbot «'+((botList().find(b=>b.id===t.bot)||{}).name||t.name||'бот')+'»'+(t.condTag?' · тег «'+t.condTag+'»':''),task:()=>'Задача «'+ttl(t.ttype||'Связаться')+'»'+(t.owner&&t.owner!=='deal'?' для '+memberName(t.owner):' для ответственного'),
     stage:()=>{ const [p,st]=String(t.to||'').split('|'); return 'На этап «'+(stageOf(st).name||'?')+'» ('+pipeOf(p).name+')' },owner:()=>'Ответственный: '+(t.pool||[]).map(memberName).join(', ')+((t.pool||[]).length>1?' (по очереди)':''),webhook:()=>'Webhook → '+String(t.url||'').slice(0,40)}[t.type];
   return (what?what():t.type)+' · '+w+del }
 function autoDelayText(m){ return m%1440===0?m/1440+' дн.':m%60===0?m/60+' ч':m+' мин' }
+function botList(){ const l=((S.config&&S.config.bots)||{}).list; return Array.isArray(l)?l:[] }
+const BOT_TYPES=[['msg','💬 Отправить сообщение'],['wait','⏸ Прерыватель (ждать ответ / таймер)'],['task','➕ Создать задачу'],['stage','🔀 Сменить этап сделки'],['owner','👤 Сменить ответственного'],['note','📝 Примечание в сделке']];
+function botsBlock(){ const l=botList();
+  return '<div class="vh" style="margin-top:6px"><h2 style="font-size:16px;font-weight:800;margin-right:auto">Боты (Salesbot)</h2><button class="btn primary" data-a="bot-new">+ Создать бота</button></div>'+
+    '<section class="panel">'+(l.length?l.map(b=>{ const used=autoList().filter(t=>t.type==='bot'&&t.bot===b.id).length;
+      return '<div class="stage-row" style="cursor:pointer" data-a="bot-edit" data-id="'+esc(b.id)+'"><b style="flex:1">🤖 '+esc(b.name||'Бот')+'</b><span class="set-hint" style="margin:0">'+Object.keys(b.blocks||{}).length+' блок. · триггеров: '+used+'</span></div>' }).join(''):'<p class="set-hint" style="padding:12px 16px;margin:0">Ботов пока нет. Создайте бота и выберите его в триггере этапа — или запускайте вручную из сделки.</p>')+'</section>' }
+function drawBot(){ const o=S.overlay, b=o.bot, ids=Object.keys(b.blocks); const opt=(v,l,cur)=>'<option value="'+esc(v)+'"'+(String(v)===String(cur)?' selected':'')+'>'+esc(l)+'</option>';
+  const nextSel=(cur,attr)=>'<select class="inp bt-f" '+attr+'>'+opt('','— конец бота —',cur||'')+ids.map(i=>opt(i,'→ блок '+i.replace(/^b/,'')+' · '+((BOT_TYPES.find(x=>x[0]===b.blocks[i].type)||[,''])[1]).replace(/^\S+\s/,''),cur)).join('')+'</select>';
+  const mem=team().slice().sort((a,c)=>memberName(a.id).localeCompare(memberName(c.id),'ru'));
+  const body='<label class="f">Название бота<input class="inp" id="bt-name" value="'+esc(b.name||'')+'" maxlength="80" placeholder="Например: Бот Отложка"></label>'+
+    '<label class="f">Бот начинается с<select class="inp" id="bt-start">'+ids.map(i=>opt(i,'блока '+i.replace(/^b/,''),b.start)).join('')+'</select></label>'+
+    '<div class="bt-list">'+ids.map(i=>{ const x=b.blocks[i], A='data-b="'+esc(i)+'"'; let h='<div class="bt-card"><div class="bt-head"><b>'+i.replace(/^b/,'')+'</b><select class="inp bt-f" '+A+' data-k="type">'+BOT_TYPES.map(([k,l])=>opt(k,l,x.type)).join('')+'</select><button type="button" class="btn sm ghost danger" data-a="bt-del" '+A+'>✕</button></div>';
+      if(x.type==='msg') h+='<textarea class="inp bt-f" '+A+' data-k="text" rows="4" placeholder="Здравствуйте, {имя}! …">'+esc(x.text||'')+'</textarea>'+
+        '<div class="bt-btns">'+(x.buttons||[]).map((t,k)=>'<span class="bt-btn"><input class="inp bt-f" '+A+' data-k="btn" data-i="'+k+'" value="'+esc(t)+'" placeholder="Кнопка"><button type="button" class="btn sm ghost" data-a="bt-btn-del" '+A+' data-i="'+k+'">✕</button></span>').join('')+'<button type="button" class="btn sm" data-a="bt-btn-add" '+A+'>+ Добавить кнопку</button></div>'+
+        '<input class="inp bt-f" '+A+' data-k="url" value="'+esc(x.url||'')+'" placeholder="URL адрес (необязательно)">'+
+        '<p class="set-hint" style="margin:0">Кнопки уходят в WhatsApp нумерованным списком; клиент отвечает цифрой или словом — в «Прерывателе» выберите, куда вести по ответу.</p>';
+      if(x.type==='wait') h+='<div class="bt-conds">'+(x.conds||[]).map((c,k)=>{ const C='data-b="'+esc(i)+'" data-i="'+k+'"';
+          return '<div class="bt-cond"><select class="inp bt-f" '+C+' data-k="ct">'+opt('reply','Получен ответ клиента',c.t)+opt('text','Ответ содержит / кнопка',c.t)+opt('timer','Таймер',c.t)+'</select>'+
+            (c.t==='text'?'<input class="inp bt-f" '+C+' data-k="cv" value="'+esc(c.v||'')+'" placeholder="слово или текст кнопки">':'')+
+            (c.t==='timer'?'<input class="inp num bt-f" '+C+' data-k="cd" type="number" min="0" value="'+(+c.d||0)+'" title="дней"> дн <input class="inp num bt-f" '+C+' data-k="ch" type="number" min="0" value="'+(+c.h||0)+'"> ч <input class="inp num bt-f" '+C+' data-k="cm" type="number" min="0" value="'+(+c.m||0)+'"> мин':'')+
+            nextSel(c.next,C+' data-k="cnext"')+'<button type="button" class="btn sm ghost" data-a="bt-cond-del" '+C+'>✕</button></div>' }).join('')+'<button type="button" class="btn sm" data-a="bt-cond-add" '+A+'>+ Добавить условие</button></div>';
+      if(x.type==='task') h+='<div class="crow"><select class="inp bt-f" '+A+' data-k="due">'+opt('0','Сразу',x.due==='eod'?'':String(+x.dueMin||0))+opt('60','Через час',String(+x.dueMin||0))+opt('eod','До конца дня',x.due==='eod'?'eod':'')+opt('1440','Через день',String(+x.dueMin||0))+opt('4320','Через 3 дня',String(+x.dueMin||0))+'</select><select class="inp bt-f" '+A+' data-k="owner">'+opt('deal','Текущий ответственный',x.owner||'deal')+mem.map(m=>opt(m.id,memberName(m.id),x.owner)).join('')+'</select><select class="inp bt-f" '+A+' data-k="ttype">'+TASK_TYPES.map(t=>opt(t,ttl(t),x.ttype||'Связаться')).join('')+'</select></div><input class="inp bt-f" '+A+' data-k="text" value="'+esc(x.text||'')+'" placeholder="Комментарий к задаче">';
+      if(x.type==='stage') h+='<select class="inp bt-f" '+A+' data-k="to">'+opt('','Выберите этап…',x.to||'')+pipelines().map(p=>'<optgroup label="'+esc(p.name)+'">'+stagesOf(p.id).map(st=>opt(p.id+'|'+st.id,p.name+' → '+st.name,x.to)).join('')+opt(p.id+'|'+WON,p.name+' → Успешно реализовано',x.to)+opt(p.id+'|'+LOST,p.name+' → Закрыто: отказ',x.to)+'</optgroup>').join('')+'</select>';
+      if(x.type==='owner') h+='<select class="inp bt-f" '+A+' data-k="to">'+opt('','Выберите сотрудника…',x.to||'')+mem.map(m=>opt(m.id,memberName(m.id),x.to)).join('')+'</select>';
+      if(x.type==='note') h+='<input class="inp bt-f" '+A+' data-k="text" value="'+esc(x.text||'')+'" placeholder="Текст примечания">';
+      if(x.type!=='wait') h+='<label class="f" style="margin:0">Дальше'+nextSel(x.next,A+' data-k="next"')+'</label>';
+      return h+'</div>' }).join('')+'</div>'+
+    '<div class="crow">'+BOT_TYPES.map(([k,l])=>'<button type="button" class="btn sm" data-a="bt-add" data-v="'+k+'">+ '+esc(l.replace(/\s*\(.*\)/,''))+'</button>').join('')+'</div>';
+  modal('🤖 '+(b.name||'Новый бот'),body,(o.edit?'<button class="btn danger" data-a="bot-del">Удалить бота</button>':'')+'<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="bot-save">Сохранить бота</button>'); const md=$('#overlay .modal'); if(md) md.classList.add('wide') }
+function btCollect(){ const b=S.overlay.bot; b.name=(($('#bt-name')||{}).value||'').trim(); b.start=($('#bt-start')||{}).value||b.start;
+  document.querySelectorAll('.bt-f').forEach(e=>{ const x=b.blocks[e.dataset.b]; if(!x) return; const k=e.dataset.k, v=e.value;
+    if(k==='type'){ if(x.type!==v){ x.type=v; if(v==='wait'&&!x.conds) x.conds=[{t:'reply',next:''},{t:'timer',h:24,next:''}] } }
+    else if(k==='btn'){ x.buttons=x.buttons||[]; x.buttons[+e.dataset.i]=v }
+    else if(k==='due'){ if(v==='eod'){ x.due='eod'; x.dueMin=0 } else { x.due=''; x.dueMin=+v||0 } }
+    else if(k.startsWith('c')){ const c=(x.conds||[])[+e.dataset.i]; if(!c) return; ({ct:()=>c.t=v,cv:()=>c.v=v,cd:()=>c.d=+v||0,ch:()=>c.h=+v||0,cm:()=>c.m=+v||0,cnext:()=>c.next=v})[k]() }
+    else x[k]=v }); return b }
+function drawBotPick(){ const o=S.overlay; modal('🤖 Запустить бота для этой сделки','<div class="at-types">'+botList().map(b=>'<button type="button" class="at-type" data-a="bot-run-go" data-id="'+esc(b.id)+'" data-deal="'+esc(o.deal)+'"><b>🤖 '+esc(b.name||'Бот')+'</b><span>'+Object.keys(b.blocks||{}).length+' блок.</span></button>').join('')+'</div>','<button class="btn" data-a="task-back">Назад к сделке</button>') }
 function autoBlock(p,st){ const list=autoList();
   return '<div class="vh" style="margin-top:6px"><h2 style="font-size:16px;font-weight:800;margin-right:auto">Триггеры этапов</h2><button class="btn" data-a="at-log">Журнал срабатываний</button></div>'+
     '<p class="set-hint" style="margin:0">Как цифровая воронка в amoCRM: когда сделка попадает на этап, CRM сама пишет клиенту, ставит задачу, переводит дальше или меняет ответственного. Работает на сервере, даже если CRM ни у кого не открыта.</p>'+
@@ -2920,7 +2970,9 @@ function drawAuto(){ const o=S.overlay, t=o.t; const opt=(v,l,cur)=>'<option val
   const dm=+t.delay||0, du=dm&&dm%1440===0?1440:dm&&dm%60===0?60:1;
   let body='<label class="f">Выполнить<select class="inp" id="at-when">'+AT_WHEN.map(([k,l])=>opt(k,l,t.when||'both')).join('')+'</select></label>'+
     '<div class="crow"><label class="f" style="flex:1">Через<input class="inp num" id="at-delay" type="number" min="0" value="'+(dm/du)+'"></label><label class="f" style="flex:1">&nbsp;<select class="inp" id="at-du">'+opt('1','минут',String(du))+opt('60','часов',String(du))+opt('1440','дней',String(du))+'</select></label></div><p class="set-hint" style="margin:-4px 0 0">0 — сразу. Если сделка уйдёт с этапа раньше, триггер не сработает.</p>';
-  if(t.type==='bot'){ const steps=t.steps&&t.steps.length?t.steps:[{t:'msg',text:''}];
+  if(t.type==='bot'&&!(t.steps&&t.steps.length)){ const bl=botList();
+    body+='<label class="f">Salesbot<select class="inp" id="at-bot">'+opt('','Бот не выбран',t.bot||'')+bl.map(b=>opt(b.id,b.name||'Бот',t.bot)).join('')+'</select></label><div class="crow"><button type="button" class="btn sm" data-a="bot-new" data-from="trig">+ Создать нового бота</button></div>' }
+  if(t.type==='bot'&&t.steps&&t.steps.length){ const steps=t.steps;
     body+='<label class="f">Название бота<input class="inp" id="at-name" value="'+esc(t.name||'')+'" placeholder="Например: Приветствие" maxlength="60"></label>'+
       '<div class="at-steps">'+steps.map((x,i)=>x.t==='wait'?'<div class="at-step"><span>⏱ Пауза</span><input class="inp num at-sv" data-i="'+i+'" data-k="min" type="number" min="1" value="'+(+x.min||60)+'" style="width:90px"> мин <button type="button" class="btn sm ghost" data-a="at-sdel" data-i="'+i+'">✕</button></div>'
         :'<div class="at-step"><span>💬 Сообщение</span><textarea class="inp at-sv" data-i="'+i+'" data-k="text" rows="3" placeholder="Здравствуйте, {имя}! …">'+esc(x.text||'')+'</textarea><button type="button" class="btn sm ghost" data-a="at-sdel" data-i="'+i+'">✕</button></div>').join('')+'</div>'+
@@ -2934,16 +2986,21 @@ function drawAuto(){ const o=S.overlay, t=o.t; const opt=(v,l,cur)=>'<option val
   if(t.type==='stage') body+='<label class="f">Перевести на этап<select class="inp" id="at-to">'+pipelines().map(p=>'<optgroup label="'+esc(p.name)+'">'+stagesOf(p.id).map(x=>opt(p.id+'|'+x.id,p.name+' → '+x.name,t.to)).join('')+opt(p.id+'|'+WON,p.name+' → Успешно реализовано',t.to)+opt(p.id+'|'+LOST,p.name+' → Закрыто: отказ',t.to)+'</optgroup>').join('')+'</select></label>';
   if(t.type==='owner') body+='<div class="f">Ответственный (несколько — по очереди)<div class="at-pool">'+mem.map(m=>'<label class="chk-l"><input type="checkbox" class="at-pool-i" value="'+esc(m.id)+'"'+((t.pool||[]).includes(m.id)?' checked':'')+'> '+esc(memberName(m.id))+'</label>').join('')+'</div></div>';
   if(t.type==='webhook') body+='<label class="f">Адрес (https://…)<input class="inp" id="at-url" value="'+esc(t.url||'')+'" placeholder="https://"></label><p class="set-hint" style="margin:0">CRM отправит сделку методом POST в формате JSON.</p>';
+  body+='<label class="f">Для всех сделок, у которых тег (необязательно)<input class="inp" id="at-tag" list="at-tags" value="'+esc(t.condTag||'')+'" placeholder="любые сделки"><datalist id="at-tags">'+allTags().map(x=>'<option value="'+esc(x)+'">').join('')+'</datalist></label>'+
+    '<label class="chk-l"><input type="checkbox" id="at-apply"> Применить триггер ко всем сделкам в текущем этапе</label>';
   body+='<label class="chk-l"><input type="checkbox" id="at-on"'+(t.on!==false?' checked':'')+'> Триггер включён</label>';
   modal((AT_TYPES.find(x=>x[0]===t.type)||[,''])[1]+' · '+stageOf(t.stage).name+' ('+pipeOf(t.pipe).name+')',body,(o.edit?'<button class="btn danger" data-a="at-del">Удалить</button>':'')+'<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="at-save">Сохранить</button>') }
 function atCollect(){ const t=S.overlay.t, v=id=>($('#'+id)||{}).value;
   t.when=v('at-when')||'both'; t.delay=Math.max(0,Math.round((+v('at-delay')||0)*(+v('at-du')||1))); t.on=!!($('#at-on')||{}).checked;
-  if(t.type==='bot'){ t.name=(v('at-name')||'').trim(); const steps=(t.steps&&t.steps.length?t.steps:[{t:'msg',text:''}]).map(x=>Object.assign({},x)); document.querySelectorAll('.at-sv').forEach(e=>{ const x=steps[+e.dataset.i]; if(x) x[e.dataset.k]=e.dataset.k==='min'?Math.max(1,+e.value||1):e.value }); t.steps=steps; t.stopOnReply=!!($('#at-stop')||{}).checked }
+  t.condTag=(v('at-tag')||'').trim(); t.applyAll=!!($('#at-apply')||{}).checked;
+  if(t.type==='bot'&&$('#at-bot')){ t.bot=v('at-bot'); const b=botList().find(x=>x.id===t.bot); t.name=b?b.name:'' }
+  if(t.type==='bot'&&!$('#at-bot')){ t.name=(v('at-name')||'').trim(); const steps=(t.steps&&t.steps.length?t.steps:[{t:'msg',text:''}]).map(x=>Object.assign({},x)); document.querySelectorAll('.at-sv').forEach(e=>{ const x=steps[+e.dataset.i]; if(x) x[e.dataset.k]=e.dataset.k==='min'?Math.max(1,+e.value||1):e.value }); t.steps=steps; t.stopOnReply=!!($('#at-stop')||{}).checked }
   if(t.type==='task'){ const d=v('at-due'); if(d==='eod'){ t.due='eod'; t.dueMin=0 } else { t.due=''; t.dueMin=+d||0 } t.owner=v('at-owner')||'deal'; t.ttype=v('at-ttype'); t.text=(v('at-text')||'').trim() }
   if(t.type==='stage') t.to=v('at-to');
   if(t.type==='owner') t.pool=[...document.querySelectorAll('.at-pool-i:checked')].map(x=>x.value);
   if(t.type==='webhook') t.url=(v('at-url')||'').trim(); return t }
-function vSetup(){
+function vSetup(){ return vSetup0()+(isBoss()?botsBlock():'') }
+function vSetup0(){
   if(!isBoss()) return '<div class="vh"><h1>Воронки</h1></div><div class="panel">'+emptyBox('Настройка недоступна','Воронки и этапы настраивает руководитель.')+'</div>';
   const p=pipeOf(S.pipe), st=stagesOf(p.id); const cnt=id=>vis('deals').filter(d=>d.stage===id).length; const total=vis('deals').filter(d=>dealPipe(d)===p.id).length;
   let h='<div class="vh"><h1>Воронки</h1></div>'+pipeTabs(p.id,false);
@@ -2963,7 +3020,7 @@ window.addEventListener('popstate',e=>{ if(ovSkipPop){ ovSkipPop=false; return }
   // «Вперёд» на запись открытой карточки: открываем её снова, новую запись в истории не добавляем
   const o=new URLSearchParams(location.hash.split('?')[1]||'').get('o');
   if(e.state&&e.state.ov&&!S.overlay&&o&&/^(deal|contact|company|task):/.test(o)){ const i=o.indexOf(':'); ovPushed=true; S.pendingOpen={kind:o.slice(0,i),id:o.slice(i+1)}; restoreOpen() } });
-function openOverlay(o){ if(!S.overlay&&!ovPushed&&!S.pendingOpen){ try{ history.pushState({ov:1},'',location.href); ovPushed=true }catch(e){} } S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,merge:drawMerge,auto:drawAuto,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
+function openOverlay(o){ if(!S.overlay&&!ovPushed&&!S.pendingOpen){ try{ history.pushState({ov:1},'',location.href); ovPushed=true }catch(e){} } S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,merge:drawMerge,auto:drawAuto,bot:drawBot,botpick:drawBotPick,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
 function applyLock(o){ const root=$('#overlay'); applyPerms(root); const ent={deal:'deals',task:'tasks',contact:'contacts',company:'companies'}[o.kind];
   if(!ent||o.isNew||S.overlay!==o) return; const rec=S[ent][o.id]; if(!rec) return; const ed=can(ent,'edit',rec), dl=can(ent,'del',rec);
   root.querySelectorAll('[data-a="deal-del"],[data-a="task-del"],[data-a="contact-del"],[data-a="company-del"]').forEach(b=>{ b.hidden=!dl });
@@ -3112,7 +3169,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   const mp=o.isNew?'card':(o.mpane||'feed');
   $('#overlay').innerHTML='<aside class="drawer page m-'+mp+'" role="dialog" aria-label="Сделка"><div class="mtabs"><button type="button" class="btn sm ghost" data-a="close" aria-label="Закрыть">←</button><span class="mt-t">'+esc(d.title||'Новая сделка')+'</span>'+(o.isNew?'':'<div class="seg" role="tablist"><button type="button" role="tab" data-a="mpane" data-v="feed" aria-pressed="'+(mp==='feed')+'">Чат</button><button type="button" role="tab" data-a="mpane" data-v="card" aria-pressed="'+(mp==='card')+'">Карточка</button></div>')+'</div><div class="dbody">'+
    '<div class="dleft">'+
-    '<div class="dtop"><span style="display:flex;gap:4px">'+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew||!can('deals','del',d)?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
+    '<div class="dtop"><span style="display:flex;gap:4px">'+(o.isNew||!botList().length?'':'<button type="button" class="btn sm ghost" data-a="bot-run" title="Запустить Salesbot для этой сделки">🤖 Бот</button>')+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew||!can('deals','del',d)?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
     '<div class="dtrow"><button type="button" class="dback" data-a="close" aria-label="Назад" title="Назад">←</button><textarea class="dtitle" id="d-title" form="dealForm" rows="1" placeholder="Название сделки (необязательно)" aria-label="Название сделки">'+esc(d.title)+'</textarea></div>'+
     '<div class="dmeta">'+(o.isNew?'Новая сделка':(/^a\d+$/.test(o.id)?'№ '+esc(o.id.slice(1))+' · ':'')+'Создана '+esc(fmtDate(d.createdAt,true)))+'</div>'+
     '<div class="tags-row" id="dTags"></div>'+
@@ -3984,19 +4041,38 @@ const A={
     if(!on){ try{ const r=await apiWz('group-link',{deal:o.id,group:gid}); if(S.full) delete S.full[o.id]; await loadDealFull(o.id); toast('Группа привязана'+(r.moved?' · сообщений перенесено: '+r.moved:'')); o.waTo=gid }catch(e){ toast(e.message) } } else { toast('Группа отвязана'); if(o.waTo===gid) o.waTo='' }
     const gl=(o.grpList||[]).find(x=>x.id===gid); if(gl) gl.deal=on?null:{id:o.id,title:d.title}; const b=$('#grpBox'); if(b) b.remove(); drawDeal(); renderDealLive(true) },
   'grp-close':()=>{ const b=$('#grpBox'); if(b) b.remove() },
+  'bot-new':el=>{ if(!isBoss()) return; const back=el.dataset.from==='trig'?(atCollect(),S.overlay):null; openOverlay({kind:'bot',back,bot:{id:'bot_'+Date.now().toString(36),name:'',start:'b1',blocks:{b1:{type:'msg',text:'Здравствуйте, {имя}! ',buttons:[],next:''}}}}) },
+  'bot-edit':el=>{ const b=botList().find(x=>x.id===el.dataset.id); if(b) openOverlay({kind:'bot',edit:true,bot:JSON.parse(JSON.stringify(b))}) },
+  'bt-add':el=>{ const b=btCollect(); let n=1; while(b.blocks['b'+n]) n++; const id='b'+n, x={type:el.dataset.v,next:''}; if(x.type==='wait') x.conds=[{t:'reply',next:''},{t:'timer',h:24,next:''}]; if(x.type==='msg'){ x.text=''; x.buttons=[] }
+    const last=Object.keys(b.blocks).find(k=>b.blocks[k].type!=='wait'&&!b.blocks[k].next&&k!==id); if(last) b.blocks[last].next=id; b.blocks[id]=x; drawBot() },
+  'bt-del':el=>{ const b=btCollect(), id=el.dataset.b; if(Object.keys(b.blocks).length<2){ toast('В боте должен быть хотя бы один блок'); return } delete b.blocks[id];
+    Object.values(b.blocks).forEach(x=>{ if(x.next===id) x.next=''; (x.conds||[]).forEach(c=>{ if(c.next===id) c.next='' }) }); if(b.start===id) b.start=Object.keys(b.blocks)[0]; drawBot() },
+  'bt-btn-add':el=>{ const b=btCollect(), x=b.blocks[el.dataset.b]; x.buttons=(x.buttons||[]).concat(['']); drawBot() },
+  'bt-btn-del':el=>{ const b=btCollect(), x=b.blocks[el.dataset.b]; x.buttons.splice(+el.dataset.i,1); drawBot() },
+  'bt-cond-add':el=>{ const b=btCollect(), x=b.blocks[el.dataset.b]; x.conds=(x.conds||[]).concat([{t:'text',v:'',next:''}]); drawBot() },
+  'bt-cond-del':el=>{ const b=btCollect(), x=b.blocks[el.dataset.b]; x.conds.splice(+el.dataset.i,1); drawBot() },
+  'bot-save':async el=>{ const b=btCollect(); if(!b.name){ toast('Назовите бота'); $('#bt-name').focus(); return }
+    const bad=Object.entries(b.blocks).find(([,x])=>x.type==='msg'&&!String(x.text||'').trim()); if(bad){ toast('Напишите текст в блоке '+bad[0].replace(/^b/,'')); return }
+    Object.values(b.blocks).forEach(x=>{ if(x.buttons) x.buttons=x.buttons.map(t=>String(t||'').trim()).filter(Boolean) });
+    el.disabled=true; if(!await saveConfig('bots',{list:botList().filter(x=>x.id!==b.id).concat([b])})){ el.disabled=false; return }
+    toast('Бот сохранён'); const back=S.overlay.back; if(back){ back.t.bot=b.id; openOverlay(back) } else { closeOverlay(); render(true) } },
+  'bot-del':()=>{ const id=S.overlay.bot.id, used=autoList().filter(t=>t.bot===id).length; confirmBox('Удалить бота?','Удалить',async()=>{ if(await saveConfig('bots',{list:botList().filter(x=>x.id!==id)})){ toast('Бот удалён'); closeOverlay(); render(true) } },used?'Он выбран в триггерах: '+used+'. Эти триггеры перестанут работать.':'') },
+  'bot-run':()=>{ const o=S.overlay; if(!o) return; if(!botList().length){ toast('Ботов пока нет — их создаёт администратор в «Воронки»'); return } openOverlay({kind:'botpick',deal:o.id,back:{kind:'deal',id:o.id}}) },
+  'bot-run-go':async el=>{ try{ await apiWz('bot-start',{deal:el.dataset.deal,bot:el.dataset.id}); toast('Бот запущен — первое действие в течение минуты') }catch(e){ toast(e.message) } openOverlay({kind:'deal',id:el.dataset.deal}) },
   'at-new':el=>{ if(!isBoss()) return; openOverlay({kind:'auto',t:{id:'at_'+Date.now().toString(36),pipe:el.dataset.p,stage:el.dataset.s,on:true,when:'both',delay:0}}) },
   'at-edit':el=>{ const t=autoList().find(x=>x.id===el.dataset.id); if(t) openOverlay({kind:'auto',edit:true,t:JSON.parse(JSON.stringify(t))}) },
   'at-type':el=>{ const o=S.overlay; o.t.type=el.dataset.v; if(o.t.type==='bot') o.t.steps=[{t:'msg',text:'Здравствуйте, {имя}! '}]; if(o.t.type==='task'){ o.t.ttype='Связаться'; o.t.owner='deal' } drawAuto() },
   'at-sadd':el=>{ atCollect(); const t=S.overlay.t; t.steps=(t.steps||[]).concat([el.dataset.v==='wait'?{t:'wait',min:60}:{t:'msg',text:''}]); drawAuto() },
   'at-sdel':el=>{ atCollect(); const t=S.overlay.t; t.steps.splice(+el.dataset.i,1); drawAuto() },
   'at-save':async el=>{ const t=atCollect();
-    if(t.type==='bot'&&!(t.steps||[]).some(x=>x.t==='msg'&&String(x.text||'').trim())){ toast('Напишите хотя бы одно сообщение'); return }
+    if(t.type==='bot'&&!t.bot&&!(t.steps||[]).some(x=>x.t==='msg'&&String(x.text||'').trim())){ toast('Выберите бота'); return }
+    const applyAll=t.applyAll; delete t.applyAll;
     if(t.type==='stage'&&!t.to){ toast('Выберите этап'); return } if(t.type==='owner'&&!(t.pool||[]).length){ toast('Выберите сотрудника'); return }
     if(t.type==='webhook'&&!/^https:\/\//.test(t.url||'')){ toast('Адрес должен начинаться с https://'); return }
     el.disabled=true; const list=autoList().filter(x=>x.id!==t.id).concat([t]);
     if(!await saveConfig('automations',{list})){ el.disabled=false; return }
     try{ await apiWz('auto-cronsetup',{}) }catch(e){ toast('Триггер сохранён, но расписание не включилось: '+e.message); closeOverlay(); render(true); return }
-    toast('Триггер сохранён'); closeOverlay(); render(true) },
+    if(applyAll){ try{ const r=await apiWz('auto-apply',{trig:t.id}); toast('Триггер сохранён и применён к сделкам этапа: '+r.n) }catch(e){ toast('Триггер сохранён, но не применён: '+e.message) } } else toast('Триггер сохранён'); closeOverlay(); render(true) },
   'at-del':()=>{ const id=S.overlay.t.id; confirmBox('Удалить триггер?','Удалить',async()=>{ if(await saveConfig('automations',{list:autoList().filter(x=>x.id!==id)})){ toast('Триггер удалён'); closeOverlay(); render(true) } },'') },
   'at-log':async()=>{ let j; try{ j=await apiWz('auto-log') }catch(e){ toast(e.message); return } const ts=autoList();
     const st={done:'✓ выполнен',skip:'— пропущен',error:'⚠ ошибка',wait:'⏳ ждёт',run:'… выполняется'};

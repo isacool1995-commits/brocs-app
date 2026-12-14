@@ -93,7 +93,7 @@ async function onMessage(m, st) {
     from: chInfo.phone || '', chatId, name: ct.name || '', source: dir === 'in' ? '' : (m.sentFromApp ? 'phone' : m.authorName ? 'amo' : 'phone'),
     by: '', msgId: m.messageId, status: dir === 'in' ? '' : (m.status || 'sent'), provider: 'wazzup', at: now
   });
-  if (dir === 'in') await autoOnMessage(deal.id, ddata).catch(() => {});
+  if (dir === 'in') await autoOnMessage(deal.id, ddata, m.text).catch(() => {});
   if (dir === 'in') await notifyDeal(deal.id, ddata, { kind: m.type === 'missing_call' ? 'call' : 'msg', title: (ct.name || cdata.name || 'Клиент') + ' · ' + (NAMES[channel] || channel), body: String(m.text || '').slice(0, 200) || (m.type === 'missing_call' ? '📞 Пропущенный звонок' : '📎 Файл') });
   return 'ok';
 }
@@ -149,6 +149,53 @@ async function autoSend(deal, d, text) {
     from: ch.phone || '', chatId, source: 'bot', amoBy: 'Salesbot', by: '', msgId, status: 'sent', provider: 'wazzup', at: now });
   return '';
 }
+// Бот: блоки {id:{type,next,...}}; задание хранит текущий блок; «Прерыватель» ждёт ответа клиента или таймера
+async function runBot(j, d, bot) {
+  const jd = j.data, blocks = bot.blocks || {}; let id = jd.block || bot.start, guard = 0, sent = 0;
+  const save = (extra) => putDoc('autojob', j.id, Object.assign({}, jd, extra));
+  const ownerOf = o => o && o !== 'deal' ? o : d.owner || '';
+  while (id && blocks[id] && guard++ < 25) {
+    const b = blocks[id];
+    if (b.type === 'msg') {
+      const btns = (b.buttons || []).filter(x => String(x || '').trim());
+      const text = String(b.text || '') + (btns.length ? '\n\n' + btns.map((x, i) => (i + 1) + '. ' + x).join('\n') : '') + (b.url ? '\n' + b.url : '');
+      const err = await autoSend(jd.deal, d, text); if (err) return { status: 'error', why: 'блок ' + id + ': ' + err }; sent++;
+      id = b.next;
+    } else if (b.type === 'wait') {
+      const conds = Array.isArray(b.conds) ? b.conds : [], timer = conds.find(c => c.t === 'timer');
+      if (jd.waitAt === id && jd.resume === 'reply') {
+        const txt = String(jd.replyText || '').trim().toLowerCase(), num = parseInt(txt, 10);
+        const prevMsg = Object.values(blocks).find(x => x.type === 'msg' && x.next === id), btns = (prevMsg && prevMsg.buttons) || [];
+        const pick = conds.find(c => c.t === 'text' && c.v && (txt.includes(String(c.v).toLowerCase()) || (num && btns[num - 1] && String(btns[num - 1]).toLowerCase() === String(c.v).toLowerCase())))
+          || conds.find(c => c.t === 'reply');
+        if (!pick) { await save({ status: 'wait', resume: '', replyText: '', runAt: jd.timerAt || isoZ(Date.now() + 30 * 864e5) }); return { status: 'keep' }; }
+        jd.resume = ''; jd.waitAt = ''; id = pick.next;
+      } else if (jd.waitAt === id) { // время вышло
+        jd.resume = ''; jd.waitAt = ''; id = timer ? timer.next : '';
+      } else { // встали на прерыватель — ждём
+        const mins = timer ? Math.max(1, (Number(timer.h) || 0) * 60 + (Number(timer.m) || 0) + (Number(timer.d) || 0) * 1440) : 30 * 1440, runAt = isoZ(Date.now() + mins * 60000);
+        await save({ status: 'wait', block: id, waitAt: id, waitReply: conds.some(c => c.t !== 'timer'), timerAt: runAt, runAt, resume: '', since: new Date().toISOString() });
+        return { status: 'keep' };
+      }
+    } else if (b.type === 'task') {
+      const add = Number(b.dueMin) || 0; let due = new Date(Date.now() + add * 60000);
+      if (b.due === 'eod') { due = new Date(Date.now() + 5 * 3600000); due.setUTCHours(23, 59, 0, 0); due = new Date(due.getTime() - 5 * 3600000); }
+      await putDoc('tasks', newId(), { text: String(b.text || '').slice(0, 2000), type: b.ttype || 'Связаться', due: due.toISOString(), owner: ownerOf(b.owner), deal: jd.deal, done: false, createdAt: new Date().toISOString(), by: '', auto: bot.id });
+      await autoNote(jd.deal, d, 'Бот «' + (bot.name || '') + '» поставил задачу'); await putDoc('deals', jd.deal, d);
+      id = b.next;
+    } else if (b.type === 'stage') {
+      const [np, ns] = String(b.to || '').split('|'); if (np && ns) { d.pipeline = np; d.stage = ns; if (ns === 'won' || ns === 'lost') d.closedAt = new Date().toISOString(); else delete d.closedAt;
+        await autoNote(jd.deal, d, 'Бот «' + (bot.name || '') + '» сменил этап'); await putDoc('deals', jd.deal, d); }
+      id = b.next;
+    } else if (b.type === 'owner') {
+      if (b.to && b.to !== d.owner) { d.owner = b.to; await autoNote(jd.deal, d, 'Бот «' + (bot.name || '') + '» сменил ответственного'); await putDoc('deals', jd.deal, d); }
+      id = b.next;
+    } else if (b.type === 'note') {
+      await autoNote(jd.deal, d, String(b.text || '').slice(0, 2000)); await putDoc('deals', jd.deal, d); id = b.next;
+    } else break;
+  }
+  return { status: 'done' };
+}
 async function autoNote(id, d, text) { const now = new Date().toISOString(); d.notes = (d.notes || []).concat([{ sys: true, by: '', at: now, text: '⚙ ' + text }]).slice(-300); d.updatedAt = now; }
 async function autoRun() {
   const cfgDoc = (await getDoc('config', 'automations')) || {}, list = Array.isArray(cfgDoc.list) ? cfgDoc.list : [];
@@ -159,14 +206,23 @@ async function autoRun() {
     if (Date.now() - t0 > 45000) break;
     const jd = j.data, fin = async (status, extra) => { await putDoc('autojob', j.id, Object.assign({}, jd, { status, doneAt: new Date().toISOString() }, extra || {})); out[status === 'done' ? 'done' : status === 'skip' ? 'skip' : 'err']++; };
     await putDoc('autojob', j.id, Object.assign({}, jd, { status: 'run' }));
-    const t = list.find(x => x.id === jd.trig);
-    if (!t || t.on === false) { await fin('skip', { why: 'триггер выключен или удалён' }); continue; }
+    const t = jd.trig === 'manual' ? { type: 'bot', bot: jd.bot, id: 'manual' } : list.find(x => x.id === jd.trig);
+    if (!t || (t.on === false && !jd.block)) { await fin('skip', { why: 'триггер выключен или удалён' }); continue; }
     const d = await getDoc('deals', jd.deal);
     if (!d) { await fin('skip', { why: 'сделки нет' }); continue; }
     // ушла с этапа — задание этого этапа не выполняем (как в amoCRM)
-    if (d.stage !== jd.stage || (d.pipeline || 'main') !== jd.pipe) { await fin('skip', { why: 'сделка уже на другом этапе' }); continue; }
+    if (jd.trig !== 'manual' && !jd.block && (d.stage !== jd.stage || (d.pipeline || 'main') !== jd.pipe)) { await fin('skip', { why: 'сделка уже на другом этапе' }); continue; }
+    // условие триггера «Для всех сделок, у которых…»: тег
+    if (!jd.block && t.condTag && !(d.tags || []).some(x => String(x).toLowerCase() === String(t.condTag).toLowerCase())) { await fin('skip', { why: 'не подходит под условие (тег)' }); continue; }
     try {
-      if (t.type === 'bot') {
+      if (t.type === 'bot' && t.bot) {
+        const bots = ((await getDoc('config', 'bots')) || {}).list || [], bot = bots.find(x => x.id === t.bot);
+        if (!bot) { await fin('skip', { why: 'бот удалён' }); continue; }
+        if (!jd.block) { await autoNote(jd.deal, d, 'Запущен бот «' + (bot.name || 'бот') + '»'); await putDoc('deals', jd.deal, d); }
+        const r = await runBot(j, d, bot);
+        if (r.status === 'keep') { out.done++; continue; }
+        if (r.status === 'error') { await fin('error', { why: r.why }); continue; }
+      } else if (t.type === 'bot') {
         const steps = Array.isArray(t.steps) ? t.steps : []; let i = jd.step || 0, err = '';
         // клиент ответил после начала бота — останавливаемся
         if (t.stopOnReply && jd.since) { const rr = await sb('/rest/v1/docs?col=eq.chat&select=id&limit=1&data->>deal=eq.' + encodeURIComponent(jd.deal) + '&data->>dir=eq.in&data->>at=gt.' + encodeURIComponent(jd.since)); if (Array.isArray(rr.body) && rr.body.length) { await fin('skip', { why: 'клиент ответил — бот остановлен' }); continue; } }
@@ -203,7 +259,9 @@ async function autoRun() {
   return out;
 }
 // Входящее сообщение по сделке — триггеры этапа «При входящем сообщении»
-async function autoOnMessage(dealId, d) {
+async function autoOnMessage(dealId, d, text) {
+  const w = await sb('/rest/v1/docs?col=eq.autojob&select=id,data&data->>deal=eq.' + encodeURIComponent(dealId) + '&data->>status=eq.wait&data->>waitReply=eq.true&limit=10');
+  for (const j of (Array.isArray(w.body) ? w.body : [])) await putDoc('autojob', j.id, Object.assign({}, j.data, { resume: 'reply', replyText: String(text || '').slice(0, 500), runAt: isoZ(Date.now()) }));
   const cfgDoc = (await getDoc('config', 'automations')) || {}, list = Array.isArray(cfgDoc.list) ? cfgDoc.list : [];
   const pid = d.pipeline || 'main', now = Date.now();
   for (const t of list.filter(x => x.on !== false && x.when === 'msg' && x.pipe === pid && x.stage === d.stage))
@@ -317,6 +375,24 @@ module.exports = async (req, res) => {
       const r = await sb('/rest/v1/rpc/auto_cron_setup', { method: 'POST', body: JSON.stringify({ p_url: url }) });
       if (r.status >= 300) return res.status(500).json({ error: 'Не удалось включить расписание: ' + JSON.stringify(r.body).slice(0, 200) });
       return res.json({ ok: true });
+    }
+    if (a === 'bot-start') {
+      // Запустить бота вручную из карточки сделки (кто может менять сделку)
+      const b = body(req), row = await dealAs(token, b.deal);
+      if (!row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
+      const bots = ((await getDoc('config', 'bots')) || {}).list || []; if (!bots.find(x => x.id === b.bot)) return res.status(404).json({ error: 'Бот не найден.' });
+      await putDoc('autojob', 'aj_' + crypto.randomBytes(12).toString('hex'), { deal: row.id, trig: 'manual', bot: String(b.bot), pipe: row.data.pipeline || 'main', stage: row.data.stage, step: 0, status: 'wait', event: 'manual', by: user.id, runAt: isoZ(Date.now()), at: isoZ(Date.now()) });
+      return res.json({ ok: true });
+    }
+    if (a === 'auto-apply') {
+      // «Применить триггер ко всем сделкам в текущем этапе» (администратор, до 500 сделок)
+      if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
+      const b = body(req), list = (((await getDoc('config', 'automations')) || {}).list || []), t = list.find(x => x.id === b.trig);
+      if (!t) return res.status(404).json({ error: 'Сначала сохраните триггер.' });
+      const r = await sb('/rest/v1/docs?col=eq.deals&select=id&limit=500&data->>stage=eq.' + encodeURIComponent(t.stage) + (t.pipe === 'main' ? '' : '&data->>pipeline=eq.' + encodeURIComponent(t.pipe)));
+      const ids = (Array.isArray(r.body) ? r.body : []).map(x => x.id), now = Date.now();
+      for (const id of ids) await putDoc('autojob', 'aj_' + crypto.randomBytes(12).toString('hex'), { deal: id, trig: t.id, pipe: t.pipe, stage: t.stage, step: 0, status: 'wait', event: 'apply', runAt: isoZ(now + (Number(t.delay) || 0) * 60000), at: isoZ(now) });
+      return res.json({ ok: true, n: ids.length });
     }
     if (a === 'auto-log') {
       // Последние срабатывания триггеров (для «Воронки»)
