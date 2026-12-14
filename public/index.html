@@ -1202,11 +1202,14 @@ async function loadDealFull(id){ if(!sb||!id||(S.full&&S.full[id])) return; S.fu
 async function fillLite(col,id,data){ if(!sb||!data||!data._lite) return data;
   const {data:rows}=await sb.from('docs').select('data').eq('col',col).eq('id',id).limit(1); const full=rows&&rows[0]&&rows[0].data; const out=Object.assign({},data); delete out._lite;
   if(!full) return out;
-  if(col==='deals'){ const seen=new Set((full.notes||[]).map(n=>(n.at||'')+'|'+(n.text||''))); out.notes=(full.notes||[]).concat((data.notes||[]).filter(n=>!seen.has((n.at||'')+'|'+(n.text||'')))).slice(-300); if(full.extra) out.extra=full.extra; if(!('f' in data)&&full.f) out.f=full.f }
+  if(col==='deals'){ const seen=new Set((full.notes||[]).map(n=>(n.at||'')+'|'+(n.text||''))); out.notes=(full.notes||[]).concat((data.notes||[]).filter(n=>!seen.has((n.at||'')+'|'+(n.text||'')))).slice(-300); if(full.extra) out.extra=full.extra; if(!('f' in data)&&full.f) out.f=full.f; Object.keys(full).forEach(k=>{ if(!(k in data)) out[k]=full[k] }) }
   else Object.keys(full).forEach(k=>{ if(!(k in data)) out[k]=full[k] });
   return out }
 async function put(col,id,data){ data=await fillLite(col,id,data);
-  if(sb){ const {error}=await sb.from('docs').upsert({col,id,data}); if(error){ toast(errText(error)); return false } }
+  if(sb){ let {error}=await sb.from('docs').upsert({col,id,data});
+    if(error&&(col==='deals'||col==='tasks')&&/row-level security|42501/i.test((error.message||'')+' '+(error.code||''))&&S[col][id]){
+      const r=await sb.rpc('docs_bulk',{p_col:col,p_rows:[{id,set:data}]}); error=r.error||(r.data&&r.data.ok===1?null:{message:'Нет прав менять эту запись'}) }
+    if(error){ toast(errText(error)); return false } }
   S[col][id]=data; render(); return true }
 async function del(col,id){
   if(sb){ const {data,error}=await sb.from('docs').delete().eq('col',col).eq('id',id).select('id'); if(error){ toast(errText(error)); return false }
@@ -2921,8 +2924,13 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   if(o.isNew) o.tags=(d.tags||[]).slice();
   renderStageBar(d.stage); renderDealTags(true);
   if(!o.isNew){ renderDealLive(true); updateWa() }
-  dtitleFit(); requestAnimationFrame(dtitleFit); setTimeout(dtitleFit,300); if(o.isNew) $('#d-title').focus() }
+  if(!o.isNew) dealSyncAmo(o.id); dtitleFit(); requestAnimationFrame(dtitleFit); setTimeout(dtitleFit,300); if(o.isNew) $('#d-title').focus() }
 // Высота поля названия — по тексту
+// Закреплённое и переписка из amoCRM: один раз на сделку, при первом открытии
+const dealSyncAsked={};
+async function dealSyncAmo(id){ if(!sb||dealSyncAsked[id]||!/^a\d+$/.test(id)) return; const d=S.deals[id]; if(!d||d.pinsAt) return; dealSyncAsked[id]=1;
+  try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/amo?a=deal-sync&deal='+encodeURIComponent(id),{headers:{Authorization:'Bearer '+(session?session.access_token:'')}}); const j=await r.json().catch(()=>({}));
+    if(j.ok&&(j.pins||j.msgs)){ if(S.full) delete S.full[id]; await loadDealFull(id); if(S.overlay&&S.overlay.id===id){ renderDealLive(true) } } }catch(e){} }
 function dtitleFit(){ const t=$('#d-title'); if(!t) return; t.style.height='auto'; t.style.height=t.scrollHeight+'px' }
 document.addEventListener('input',e=>{ if(e.target&&e.target.id==='d-title') dtitleFit() });
 document.addEventListener('keydown',e=>{ if(e.target&&e.target.id==='d-title'&&e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); const f=$('#dealForm'); if(f&&f.requestSubmit) f.requestSubmit(); else saveDeal() } });

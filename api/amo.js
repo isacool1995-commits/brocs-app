@@ -1,6 +1,6 @@
 // Перенос данных из amoCRM (REST API v4) в «Брокс». Только чтение amoCRM; запускает администратор.
 // scan — разведка: воронки, пользователи, поля и количество записей, ничего не переносит.
-const { caller, getDoc, putDoc, isAdmin, configured, sb, URL_, SRV, body } = require('./_sb');
+const { caller, getDoc, putDoc, isAdmin, configured, sb, URL_, ANON, SRV, body } = require('./_sb');
 const { lastDealFor } = require('./_chat');
 const FOREVER = '876000h';
 
@@ -250,7 +250,9 @@ async function savePins(id, pins) {
   }
   list.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const cur = await getDoc('deals', id); if (!cur) return 0;
-  await putDoc('deals', id, Object.assign({}, cur, { pinned: list }));
+  // закреплённые вручную в «Брокс» (pinBy) не трогаем — заменяем только пришедшие из amoCRM
+  const own = (cur.pinned || []).filter(p => p && p.pinBy);
+  await putDoc('deals', id, Object.assign({}, cur, { pinned: own.concat(list), pinsAt: new Date().toISOString() }));
   return list.length;
 }
 
@@ -746,6 +748,19 @@ module.exports = async (req, res) => {
   const user = await caller(req);
   if (!user) return res.status(401).json({ error: 'Сессия истекла. Войдите заново.' });
   const me = await getDoc('members', user.id);
+  // Закреплённое и переписка из amoCRM для одной сделки — любому, кто видит сделку (проверяем его же правами)
+  if (req.query && req.query.a === 'deal-sync') {
+    if (!TOKEN) return res.json({ ok: false, error: 'нет AMO_TOKEN' });
+    const id = String(req.query.deal || ''); if (!/^a\d+$/.test(id)) return res.status(400).json({ error: 'Не сделка из amoCRM' });
+    const tok = String(req.headers.authorization || '').replace(/^Bearer /, '');
+    const vr = await fetch(URL_ + '/rest/v1/docs?col=eq.deals&id=eq.' + encodeURIComponent(id) + '&select=id', { headers: { apikey: ANON, Authorization: 'Bearer ' + tok } }).then(r => r.json()).catch(() => []);
+    if (!Array.isArray(vr) || !vr.length) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
+    try {
+      const items = await timelineAll(id.slice(1)), pins = items.filter(x => x && x.pinned), chats = items.filter(x => x && (x.type === 89 || x.type === 90)); chats.chats = items.chats;
+      const n = await savePins(id, pins), m = chats.length ? await saveChats(id, chats) : 0;
+      return res.json({ ok: true, pins: n, msgs: m });
+    } catch (e) { return res.json({ ok: false, error: e.message }); }
+  }
   if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
   if (!TOKEN) return res.status(400).json({ error: 'Нет доступа к amoCRM: добавьте AMO_TOKEN в настройках Vercel.' });
   const a = String((req.query && req.query.a) || '');
