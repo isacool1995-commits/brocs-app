@@ -105,7 +105,12 @@ body.rail-min:not(.rail-open) .ntf-pop,body.deal-open:not(.rail-open) .ntf-pop{l
 .m-aud{display:flex;align-items:center;gap:6px;margin:2px 0}
 .m-aud audio{height:36px;width:260px;max-width:100%}
 .m-aud a{text-decoration:none;color:var(--muted);font-size:16px}
-.m-img{display:block;max-width:240px;max-height:240px;border-radius:8px;margin:2px 0}
+.m-img{display:block;max-width:240px;max-height:240px;border-radius:8px;margin:2px 0;cursor:zoom-in}
+.img-view{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;cursor:zoom-out}
+.img-view img{max-width:94vw;max-height:88vh;border-radius:6px;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.img-bar{position:fixed;top:12px;right:16px;display:flex;gap:10px;align-items:center}
+.img-bar a{color:#fff;font-weight:700;font-size:13px;background:rgba(255,255,255,.15);padding:6px 12px;border-radius:6px;text-decoration:none}
+.img-bar button{border:0;background:rgba(255,255,255,.15);color:#fff;width:34px;height:34px;border-radius:50%;font-size:16px;cursor:pointer}
 .m-vid{display:block;max-width:280px;max-height:260px;border-radius:8px;margin:2px 0}
 a.js-link{color:inherit;text-decoration:none}
 .card a.t{display:block}
@@ -2596,11 +2601,16 @@ async function apiPbx(a,payload,method){ const {data:{session}}=await sb.auth.ge
   let r; try{ r=await fetch('/api/pbx?a='+a+(method==='GET'&&payload&&payload.uuid?'&uuid='+encodeURIComponent(payload.uuid):''),{method:method||'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:method==='GET'?undefined:JSON.stringify(payload||{})}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
   let j={}; try{ j=await r.json() }catch(e){} if(!r.ok) throw new Error(j.error||'Сервер не ответил. Повторите.'); return j }
 const fmtDur=s=>{ s=Math.round(+s||0); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0') };
+// Просмотр картинки на весь экран (Esc или клик — закрыть)
+function imgView(src){ if(!src) return; const L=document.createElement('div'); L.className='img-view'; L.setAttribute('role','dialog');
+  L.innerHTML='<img src="'+esc(src)+'" alt="Фото"><div class="img-bar"><a href="'+esc(src)+'" target="_blank" rel="noopener">Открыть оригинал</a><button type="button" aria-label="Закрыть">✕</button></div>';
+  const close=()=>{ L.remove(); document.removeEventListener('keydown',esc_,true) }, esc_=e=>{ if(e.key==='Escape'){ e.stopPropagation(); close() } };
+  L.addEventListener('click',e=>{ if(!e.target.closest('a')) close() }); document.addEventListener('keydown',esc_,true); document.body.appendChild(L) }
 function callHtml(c,tm){ const k=c.call||{}, inb=c.dir==='in';
   const title=k.missed?'Пропущенный звонок':inb?'Входящий звонок':k.talk?'Исходящий звонок':'Исходящий: не дозвонились';
   const who=c.by?memberName(c.by):k.ext?'внутр. '+k.ext:'';
   return '<div class="callmsg'+(k.missed?' missed':'')+'"><span class="ci" aria-hidden="true">'+(k.missed?'↙':inb?'↙':'↗')+'</span><div class="grow"><div><b>'+title+'</b>'+(k.talk?' · <span class="num">'+fmtDur(k.talk)+'</span>':'')+'</div><div class="mt">'+esc([tm(c.at),who,k.phone?fmtPhone(k.phone):''].filter(Boolean).join(' · '))+'</div><div class="rec" id="rec-'+esc(k.uuid||'')+'"></div></div>'+
-    (k.talk&&k.link?'<a class="btn sm" href="'+esc(k.link)+'" target="_blank" rel="noopener">▶ Запись</a>':k.talk&&k.uuid?'<button type="button" class="btn sm" data-a="call-rec" data-v="'+esc(k.uuid||'')+'">▶ Запись</button>':'')+'</div>' }
+    (k.talk&&k.link?'<button type="button" class="btn sm" data-a="call-play" data-v="'+esc(k.link)+'">▶ Запись</button>':k.talk&&k.uuid?'<button type="button" class="btn sm" data-a="call-rec" data-v="'+esc(k.uuid||'')+'">▶ Запись</button>':'')+'</div>' }
 const TIMEZONES=[['Asia/Almaty','(GMT +05:00) Алматы, Астана'],['Asia/Aqtobe','(GMT +05:00) Актобе, Атырау, Актау'],['Asia/Tashkent','(GMT +05:00) Ташкент'],['Asia/Bishkek','(GMT +06:00) Бишкек'],['Europe/Moscow','(GMT +03:00) Москва'],['Asia/Dubai','(GMT +04:00) Дубай'],['Europe/Istanbul','(GMT +03:00) Стамбул']];
 function vSettings(){
   if(!isBoss()) return '<div class="vh"><h1>Настройки</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Настройки меняет администратор.')+'</div>';
@@ -2943,7 +2953,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
       const st={queued:'⏳ в очереди',sent:'✓ отправлено',delivered:'✓✓ доставлено',read:'✓✓ прочитано',failed:'⚠ не доставлено'}[c.status]||'';
       const mu=esc(c.media_url||''), isAud=c.type==='voice'||c.type==='audio'||/\.(ogg|oga|opus|m4a|mp3|wav|aac)(\?|$)/i.test(c.media_url||'');
       const media=!c.media_url?'':isAud?'<div class="m-aud"><audio controls preload="none" src="'+mu+'"></audio><a href="'+mu+'" target="_blank" rel="noopener" title="Открыть файл">⤓</a></div>'
-        :c.type==='image'?'<div><a href="'+mu+'" target="_blank" rel="noopener"><img class="m-img" src="'+mu+'" loading="lazy" alt="Фото"></a></div>'
+        :(c.type==='image'||c.type==='photo'||/\.(jpe?g|png|gif|webp|bmp|heic)(\?|$)/i.test(c.media_url||''))?'<div><img class="m-img" data-a="img-view" data-src="'+mu+'" src="'+mu+'" loading="lazy" alt="Фото" title="Открыть"></div>'
         :c.type==='video'?'<div><video class="m-vid" controls preload="none" src="'+mu+'"></video></div>'
         :'<div><a href="'+mu+'" target="_blank" rel="noopener">📎 '+esc(c.file_name||'Файл')+'</a></div>';
       const who=c.dir==='in'?'':(c.source==='amo'&&c.amoBy?c.amoBy:c.source==='crm'?memberName(c.by):c.source==='phone'?'с телефона':c.source==='amo'?'из amoCRM':'менеджер');
@@ -3606,6 +3616,9 @@ const A={
   'pbx-call':async el=>{ const pIn=(el.closest('.ph-menu')&&S.phInp&&S.phInp.isConnected?S.phInp:null)||$('#d-cphone'); phMenu(false); if(SIP.state==='on'){ const o=S.overlay, ph=normPhone((pIn||{}).value||'')||(o&&!o.isNew&&dealPhone(S.deals[o.id])); if(!ph){ toast('У контакта нет телефона'); return } sipCall(ph,o&&o.id); return } const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
     try{ const j=await apiPbx('call',{deal:o.id,phone:(pIn||$('#d-cphone')).value}); toast(j.via==='mobile'?'Сначала зазвонит ваш мобильный '+fmtPhone(j.mob)+'. Ответьте — АТС соединит с клиентом':'Звоним: сначала зазвонит ваш номер '+j.ext+', затем клиент');
       callBar({dir:'out',phone:j.to,uuid:j.uuid||'',ext:j.ext,deal:o.id}) }catch(e){ toast(e.message); if(/не в сети/.test(e.message)&&SIP.state!=='on'&&myExt()) openOverlay({kind:'sip',back:{kind:'deal',id:o.id}}) } finally{ setTimeout(()=>{ el.disabled=false },4000) } },
+  'call-play':el=>{ const box=el.closest('.callmsg')&&el.closest('.callmsg').querySelector('.rec'); if(!box) return;
+    box.innerHTML='<audio controls autoplay preload="none" src="'+esc(el.dataset.v)+'"></audio>'; el.hidden=true },
+  'img-view':el=>imgView(el.dataset.src),
   'call-rec':async el=>{ const uuid=el.dataset.v, box=document.getElementById('rec-'+uuid); if(!box) return; el.disabled=true;
     try{ const j=await apiPbx('rec',{uuid},'GET'); box.innerHTML='<audio controls autoplay preload="none" src="'+esc(j.url)+'"></audio>'; el.hidden=true }catch(e){ toast(e.message); el.disabled=false } },
   'integ-add':async el=>{ const inp=$('#integ-name'), n=inp?inp.value.trim():''; const say=(text,err)=>{ S.integMsg={text,err}; render(true) };
