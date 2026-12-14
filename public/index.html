@@ -3357,20 +3357,26 @@ const safeName=n=>String(n||'file').toLowerCase().split('').map(c=>TR[c]!=null?T
 async function waUploadFile(f){ if(f.size>10*1024*1024) throw new Error('Файл больше 10 МБ — WhatsApp через Wazzup столько не пропустит');
   const path=S.me+'/'+Date.now().toString(36)+'_'+safeName(f.name); const {error}=await sb.storage.from('outgoing').upload(path,f,{contentType:f.type||'application/octet-stream',upsert:false});
   if(error) throw new Error('Файл не загрузился: '+error.message); return {url:sb.storage.from('outgoing').getPublicUrl(path).data.publicUrl,name:f.name||'Файл',type:f.type||'application/octet-stream'} }
-// Вложения примечания и сообщения сотруднику: o.att[note|im] = {f:{url,name,type}, prev}
-function attBtns(p){ return '<button type="button" class="btn sm ghost" data-a="emo" data-t="'+p+'Text" title="Эмодзи" aria-label="Эмодзи">😊</button><button type="button" class="btn sm ghost wa-rec" data-a="wa-rec" data-p="'+p+'" title="Записать голосовое">🎤</button><button type="button" class="btn sm ghost" data-a="x-attach" data-p="'+p+'" title="Прикрепить файл (до 10 МБ)" aria-label="Прикрепить файл">📎 Прикрепить</button><input type="file" id="'+p+'Attach" data-p="'+p+'" hidden>' }
+// Вложения примечания и сообщения сотруднику: o.att[note|im] = {f:{url,name,type}, prev, more:[файлы после первого]}
+function attBtns(p){ return '<button type="button" class="btn sm ghost" data-a="emo" data-t="'+p+'Text" title="Эмодзи" aria-label="Эмодзи">😊</button><button type="button" class="btn sm ghost wa-rec" data-a="wa-rec" data-p="'+p+'" title="Записать голосовое">🎤</button><button type="button" class="btn sm ghost" data-a="x-attach" data-p="'+p+'" title="Прикрепить файл (до 10 МБ)" aria-label="Прикрепить файл">📎 Прикрепить</button><input type="file" id="'+p+'Attach" data-p="'+p+'" multiple hidden>' }
 function attGet(p){ const o=S.overlay; return o&&o.att&&o.att[p]?o.att[p].f:null }
 function attSet(p,f,prev){ const o=S.overlay; if(!o) return; o.att=o.att||{}; const old=o.att[p]; if(old&&old.prev) URL.revokeObjectURL(old.prev); o.att[p]=f?{f,prev:prev||''}:null; attDraw(p) }
+function attAdd(p,f){ const o=S.overlay; if(!o) return; const a=o.att&&o.att[p]; if(!a) return attSet(p,f); (a.more=a.more||[]).push(f); attDraw(p) }
+const attMore=p=>{ const o=S.overlay; return (o&&o.att&&o.att[p]&&o.att[p].more)||[] };
+// Отправка файлов после первого — по одному; что не ушло, остаётся прикреплённым
+async function attSendMore(p,send){ const more=attMore(p); while(more.length){ await send(more[0]); more.shift() } }
 function attDraw(p){ const b=$('#'+p+'File'); if(!b) return; const o=S.overlay||{}, a=o.att&&o.att[p];
-  b.innerHTML=a?(a.prev?'<span class="pill">🎤 Голосовое</span><audio controls src="'+esc(a.prev)+'" class="wa-prev"></audio>':'<span class="pill">'+fileIcon(a.f)+' '+esc(a.f.name)+'</span>')+'<button type="button" class="btn sm ghost" data-a="x-file-del" data-p="'+p+'" aria-label="Убрать файл" title="Удалить">×</button>':'' }
+  b.innerHTML=a?(a.prev?'<span class="pill">🎤 Голосовое</span><audio controls src="'+esc(a.prev)+'" class="wa-prev"></audio>':'<span class="pill">'+fileIcon(a.f)+' '+esc(a.f.name)+'</span>')+'<button type="button" class="btn sm ghost" data-a="x-file-del" data-p="'+p+'" aria-label="Убрать файл" title="Удалить">×</button>'+(a.more||[]).map((x,i)=>'<span class="pill">'+fileIcon(x)+' '+esc(x.name)+'</span><button type="button" class="btn sm ghost" data-a="x-more-del" data-p="'+p+'" data-i="'+i+'" aria-label="Убрать файл" title="Удалить">×</button>').join(''):'' }
 // Файл, голосовое или фото в ленте (примечание, сообщение сотруднику)
 function attHtml(url,type,name){ if(!url) return ''; const mu=esc(url); type={image:'image/',photo:'image/',voice:'audio/',audio:'audio/',video:'video/'}[type]||type;
   if(/^audio\//.test(type||'')||/\.(ogg|oga|opus|m4a|mp3|wav|aac|webm)(\?|$)/i.test(url)) return '<div class="m-aud"><audio controls preload="none" src="'+mu+'"></audio><a href="'+mu+'" target="_blank" rel="noopener" title="Открыть файл">⤓</a></div>';
   if(/^image\//.test(type||'')||/\.(jpe?g|png|gif|webp|bmp)(\?|$)/i.test(url)) return '<div><img class="m-img" data-a="img-view" data-src="'+mu+'" src="'+mu+'" loading="lazy" alt="Фото" title="Открыть"></div>';
   if(/^video\//.test(type||'')) return '<div><video class="m-vid" controls preload="none" src="'+mu+'"></video></div>';
   return '<div><a href="'+mu+'" target="_blank" rel="noopener">📎 '+esc(name||'Файл')+'</a></div>' }
-document.addEventListener('change',async e=>{ const i=e.target; if(!i||!i.dataset||!i.dataset.p||!/Attach$/.test(i.id||'')||!i.files||!i.files[0]||!S.overlay) return; const f=i.files[0], p=i.dataset.p;
-  toast('Загружаем «'+f.name+'»…'); try{ attSet(p,await waUploadFile(f)); toast('Файл прикреплён') }catch(err){ toast(err.message) } i.value='' });
+document.addEventListener('change',async e=>{ const i=e.target; if(!i||!i.dataset||!i.dataset.p||!/Attach$/.test(i.id||'')||!i.files||!i.files[0]||!S.overlay) return; const o=S.overlay, p=i.dataset.p, fs=[...i.files].slice(0,10); i.value='';
+  if(i.files.length>10) toast('За раз — до 10 файлов, взяли первые 10'); let ok=0;
+  for(const f of fs){ toast('Загружаем «'+f.name+'»'+(fs.length>1?' ('+(ok+1)+' из '+fs.length+')':'')+'…'); try{ const up=await waUploadFile(f); if(S.overlay!==o) return; attAdd(p,up); ok++ }catch(err){ toast(err.message) } }
+  if(ok) toast(ok>1?'Прикреплено файлов: '+ok:'Файл прикреплён') });
 document.addEventListener('change',async e=>{ const i=e.target; if(!i||i.id!=='waAttach'||!i.files||!i.files[0]||!S.overlay) return; const o=S.overlay, fs=[...i.files].slice(0,10); i.value='';
   if(i.files.length>10) toast('За раз — до 10 файлов, взяли первые 10'); let ok=0;
   for(const f of fs){ toast('Загружаем «'+f.name+'»'+(fs.length>1?' ('+(ok+1)+' из '+fs.length+')':'')+'…'); try{ const up=await waUploadFile(f); if(S.overlay!==o) return; waAdd(up); ok++; drawWaFile() }catch(err){ toast(err.message) } }
@@ -3960,16 +3966,19 @@ const A={
     o.busy=false; o.progress='Готово: создано '+ok+(bad?', с ошибкой '+bad:''); o.parsed=null; drawImport(); render(true) },
   'deal-del':()=>{ const id=S.overlay.id; confirmBox('Удалить сделку «'+(S.deals[id]||{}).title+'»?','Удалить',async()=>{ if(await del('deals',id)){ closeOverlay(); toast('Сделка удалена') } }) },
   'im-send':async el=>{ const t=$('#imText'), v=t.value.trim(), to=$('#imTo').value, o=S.overlay; if(!to){ toast('Выберите сотрудника'); $('#imTo').focus(); return } const f=attGet('im'); if(!v&&!f){ t.focus(); return }
-    el.disabled=true; try{ const j=await apiPush('imsg',{deal:o.id,to:[to],text:v,file:f||undefined}); t.value=''; attSet('im',null); o.imTo=to; if(j.chat) S.chat[j.chat.id]=j.chat.data; if(j.parts&&S.deals[o.id]){ S.deals[o.id]=Object.assign({},S.deals[o.id],{parts:j.parts}); toast('Участник добавлен: '+memberName(to)) } dataChanged(); renderDealLive(true); toast('Отправлено: '+memberName(to)+(j.push?' · уведомление пришло на его устройство':'')) }catch(e){ toast(e.message) } el.disabled=false },
+    el.disabled=true; try{ const j=await apiPush('imsg',{deal:o.id,to:[to],text:v,file:f||undefined}); t.value=''; o.imTo=to;
+      try{ await attSendMore('im',x=>apiPush('imsg',{deal:o.id,to:[to],text:'',file:x}).then(r=>{ if(r.chat) S.chat[r.chat.id]=r.chat.data })); attSet('im',null) }catch(e){ const m=attMore('im'); attSet('im',m.shift()||null); m.forEach(x=>attAdd('im',x)); toast(e.message) } if(j.chat) S.chat[j.chat.id]=j.chat.data; if(j.parts&&S.deals[o.id]){ S.deals[o.id]=Object.assign({},S.deals[o.id],{parts:j.parts}); toast('Участник добавлен: '+memberName(to)) } dataChanged(); renderDealLive(true); toast('Отправлено: '+memberName(to)+(j.push?' · уведомление пришло на его устройство':'')) }catch(e){ toast(e.message) } el.disabled=false },
   'im-reply':el=>{ const o=S.overlay; if(!o) return; o.imTo=el.dataset.id; const tab=document.querySelector('.ctabs [data-v="im"]'); if(tab) tab.click(); const s=$('#imTo'); if(s) s.value=el.dataset.id; const t=$('#imText'); if(t) t.focus() },
   'note-edit':el=>{ const o=S.overlay; if(!o) return; o.noteEdit=el.dataset.id; o.noteForce=true; renderDealLive(); const t=$('#noteEdText'); if(t){ t.focus(); t.selectionStart=t.value.length } },
   'note-cancel':()=>{ const o=S.overlay; if(!o) return; o.noteEdit=null; o.noteForce=true; renderDealLive() },
   'note-save':async el=>{ const t=$('#noteEdText'); if(!t) return; const v=t.value.trim(); if(!v){ toast('Текст пустой — чтобы убрать примечание, нажмите 🗑'); return } el.disabled=true;
     if(await noteChange(el.dataset.id,v)) toast('Примечание изменено'); else el.disabled=false },
   'note-del':el=>{ const at=el.dataset.id; confirmBox('Удалить примечание?','Удалить',async()=>{ if(await noteChange(at,null)) toast('Примечание удалено') },'') },
-  'note-add':async()=>{ const t=$('#noteText'), f=attGet('note'); const v=t.value.trim(); if(!v&&!f){ t.focus(); return } t.value=''; if(await logNote('note',v,f?{file:f}:null)) attSet('note',null); else t.value=v },
+  'note-add':async()=>{ const t=$('#noteText'), f=attGet('note'); const v=t.value.trim(); if(!v&&!f){ t.focus(); return } t.value=''; if(!await logNote('note',v,f?{file:f}:null)){ t.value=v; return }
+    try{ await attSendMore('note',async x=>{ if(!await logNote('note','',{file:x})) throw new Error('Не все файлы сохранились — нажмите «Добавить примечание» ещё раз') }); attSet('note',null) }catch(e){ const m=attMore('note'); attSet('note',m.shift()||null); m.forEach(x=>attAdd('note',x)); toast(e.message) } },
   'x-attach':el=>{ const i=$('#'+el.dataset.p+'Attach'); if(i){ i.value=''; i.click() } },
-  'x-file-del':el=>attSet(el.dataset.p,null),
+  'x-file-del':el=>{ const p=el.dataset.p, m=attMore(p).slice(); attSet(p,m.shift()||null); m.forEach(x=>attAdd(p,x)) },
+  'x-more-del':el=>{ attMore(el.dataset.p).splice(Number(el.dataset.i),1); attDraw(el.dataset.p) },
   ctab:el=>{ document.querySelectorAll('.ctabs button').forEach(b=>b.setAttribute('aria-selected',String(b===el))); ['wa','note','im','task','tpl'].forEach(k=>{ const p=$('#cp-'+k); if(p) p.hidden=k!==el.dataset.v });
     const f=$('#cp-'+el.dataset.v+' textarea, #cp-'+el.dataset.v+' input'); if(f) f.focus() },
   tpl:el=>{ const t=msgTemplates().find(x=>x.id===el.dataset.id); if(t) applyTpl(t) },
