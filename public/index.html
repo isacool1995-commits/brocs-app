@@ -3291,7 +3291,8 @@ document.addEventListener('pointerup',e=>{ if(!dialDrag) return; const w=documen
 // после перетаскивания клик по кнопке не открывает клавиатуру
 document.addEventListener('click',e=>{ if(dialMoved&&e.target.closest&&e.target.closest('.dial-fab')){ e.stopPropagation(); e.preventDefault(); dialMoved=false } },true);
 async function padCall(){ const i=$('#dialNum'), ph=normPhone((i||{}).value||''); if(!ph){ toast('Наберите номер'); if(i) i.focus(); return }
-  const o=S.overlay, deal=o&&o.kind==='deal'&&!o.isNew?o.id:'';
+  // Звонок пишется в открытую сделку, только если набран её же номер; иначе — в сделку этого номера или в новую (по номеру, как обычный звонок)
+  const o=S.overlay, od=o&&o.kind==='deal'&&!o.isNew?S.deals[o.id]:null, nums=od?dealContacts(od).map(id=>S.contacts[id]).filter(Boolean).map(c=>normPhone(c.phoneNorm||c.phone)).filter(Boolean):[], deal=od&&nums.includes(ph)?o.id:'';
   if(SIP.state==='on'){ sipCall(ph,deal); S.dialOpen=false; dialDraw(); return }
   try{ const j=await apiPbx('call',{deal,phone:ph}); toast(j.via==='mobile'?'Сначала зазвонит ваш мобильный '+fmtPhone(j.mob)+'. Ответьте — АТС соединит с номером':'Звоним: сначала зазвонит ваш номер '+j.ext+', затем '+fmtPhone(ph));
     callBar({dir:'out',phone:j.to,uuid:j.uuid||'',ext:j.ext,deal}); S.dialOpen=false; dialDraw() }
