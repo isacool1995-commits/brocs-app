@@ -88,14 +88,14 @@ h1,h2,h3{text-wrap:balance;margin:0}
 .rail-tgl svg{width:18px;height:18px;flex:none;transition:transform .15s}
 /* Свёрнутое меню: только иконки, как в amoCRM */
 body.rail-min .app{grid-template-columns:64px minmax(0,1fr)}
-body.rail-min .rail{padding:14px 8px;padding-left:max(8px,env(safe-area-inset-left,0px));align-items:center}
-body.rail-min .brand{padding:0}
-body.rail-min .brand>span,body.rail-min .rail-foot,body.rail-min .nav a span.lbl,body.rail-min .bell .lbl,body.rail-min .rail-tgl .lbl{display:none}
-body.rail-min .nav a,body.rail-min .bell,body.rail-min .rail-tgl{justify-content:center;padding:10px;position:relative;width:auto}
-body.rail-min .nav .cnt,body.rail-min .bell .cnt{position:absolute;top:1px;right:1px;margin:0;padding:0 5px;line-height:16px;font-size:10px}
+body.rail-min .rail,body.deal-open .rail{padding:14px 8px;padding-left:max(8px,env(safe-area-inset-left,0px));align-items:center}
+body.rail-min .brand,body.deal-open .brand{padding:0}
+body.rail-min .brand>span,body.deal-open .brand>span,body.rail-min .rail-foot,body.deal-open .rail-foot,body.rail-min .nav a span.lbl,body.deal-open .nav a span.lbl,body.rail-min .bell .lbl,body.deal-open .bell .lbl,body.rail-min .rail-tgl .lbl,body.deal-open .rail-tgl .lbl{display:none}
+body.rail-min .nav a,body.deal-open .nav a,body.rail-min .bell,body.deal-open .bell,body.rail-min .rail-tgl,body.deal-open .rail-tgl{justify-content:center;padding:10px;position:relative;width:auto}
+body.rail-min .nav .cnt,body.deal-open .nav .cnt,body.rail-min .bell .cnt,body.deal-open .bell .cnt{position:absolute;top:1px;right:1px;margin:0;padding:0 5px;line-height:16px;font-size:10px}
 body.rail-min .rail-tgl svg{transform:scaleX(-1)}
-body.rail-min .ntf{left:64px;width:min(400px,calc(100vw - 64px))}
-body.rail-min .ntf-pop{left:80px}
+body.rail-min .ntf,body.deal-open .ntf{left:64px;width:min(400px,calc(100vw - 64px))}
+body.rail-min .ntf-pop,body.deal-open .ntf-pop{left:80px}
 .ntf-scrim{position:fixed;inset:0;z-index:44}
 .ntf{position:fixed;left:220px;top:0;bottom:0;width:min(400px,calc(100vw - 220px));z-index:45;background:var(--surface);border-right:1px solid var(--line);box-shadow:10px 0 30px rgba(0,0,0,.18);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
 .ntf>header{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
@@ -601,6 +601,7 @@ td.r,th.r{text-align:right}
 /* Сделка страницей: занимает всё место справа от меню, без затемнения */
 .drawer.page{left:0;width:auto;box-shadow:none;animation:none;z-index:25}
 body.rail-min .drawer.page{left:0}
+@media (min-width:761px){body.deal-open .drawer.page{left:64px;border-left:1px solid var(--line)}body.deal-open .rail{position:fixed;left:0;top:0;bottom:0;width:64px;z-index:26}}
 .drawer.page .dbody{grid-template-columns:minmax(0,390px) minmax(0,1fr) 250px}
 .dwid{overflow-y:auto;background:var(--surface-2);border-left:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:10px}
 .dwid h3{margin:0 2px 2px;font-size:15px}
@@ -3094,6 +3095,8 @@ async function saveMember(){ const o=S.overlay; const name=$('#m-name').value.tr
 function confirmBox(text,yesLabel,onYes,note){ if(note==null) note='Это действие нельзя отменить.'; $('#confirmLayer').innerHTML='<div class="scrim top2" data-a="confirm-no"></div><div class="modal confirm" role="alertdialog" aria-modal="true"><div class="mb" style="padding-top:18px"><b style="font-size:16px">'+esc(text)+'</b>'+(note?'<span style="color:var(--muted)">'+esc(note)+'</span>':'')+'</div><footer><button class="btn" data-a="confirm-no">Отмена</button><button class="btn primary" style="background:var(--bad);border-color:var(--bad);color:#fff" data-a="confirm-yes">'+esc(yesLabel)+'</button></footer></div>';
   confirmBox.cb=onYes; $('#confirmLayer [data-a="confirm-yes"]').focus() }
 // Левое меню сворачивается до иконок кнопкой внизу; выбор помним в этом браузере.
+// Сделка открыта — меню сворачивается до значков (как в amoCRM), закрыта — возвращается как было
+new MutationObserver(()=>document.body.classList.toggle('deal-open',!!document.querySelector('#overlay .drawer.page'))).observe(document.getElementById('overlay'),{childList:true});
 function setRailMin(on,save){ document.body.classList.toggle('rail-min',on); const b=$('#railTgl');
   if(b){ const t=on?'Развернуть меню':'Свернуть меню'; b.title=t; b.setAttribute('aria-label',t); b.querySelector('.lbl').textContent=t }
   if(save) try{ localStorage.setItem('broks.railMin',on?'1':'') }catch(e){} }
