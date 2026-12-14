@@ -777,6 +777,8 @@ body.rail-min .drawer.page{left:0}
 .mg-row:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
 .mg-row .m{display:block;font-size:12px;color:var(--muted)}
 .d-save.dirty{position:sticky;bottom:8px;z-index:3;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+.mic-meter{height:8px;border-radius:4px;background:var(--bg);border:1px solid var(--line);overflow:hidden}
+.mic-meter i{display:block;height:100%;width:0;background:var(--ok,#2e9e5b);transition:width .08s}
 .dtrow{display:flex;align-items:flex-start;gap:6px}
 .dtrow .dtitle{flex:1 1 auto;width:auto;min-width:0;margin-left:0}
 .dback{flex:none;border:0;background:none;cursor:pointer;font-size:20px;line-height:1;padding:6px 6px 4px;border-radius:8px;color:var(--muted)}
@@ -2760,18 +2762,33 @@ VCall.prototype.isEnded=function(){ return this.ended };
 VCall.prototype.isMuted=function(){ return {audio:this.muted} };
 VCall.prototype.mute=function(){ this.muted=true; if(this.stream) this.stream.getAudioTracks().forEach(t=>{ t.enabled=false }) };
 VCall.prototype.unmute=function(){ this.muted=false; if(this.stream) this.stream.getAudioTracks().forEach(t=>{ t.enabled=true }) };
-VCall.prototype.media=async function(){ try{ this.stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false}) }catch(e){ throw new Error('Разрешите браузеру доступ к микрофону и повторите.') }
-  const pc=this.pc=new RTCPeerConnection(SIP_PC); this.stream.getTracks().forEach(t=>pc.addTrack(t,this.stream));
+// Микрофон для звонка: подавление эха и шума, автоусиление; выбранный в «Мой телефон» микрофон
+function sipMicConstraints(){ let id=''; try{ id=localStorage.getItem('broks.mic')||'' }catch(e){} return {audio:Object.assign({echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1},id?{deviceId:{ideal:id}}:{}),video:false} }
+// Opus: защита голоса от потерь пакетов (FEC), без «тишины» в эфире, моно до 40 кбит/с — клиента слышно чище на слабом интернете
+function sipSdp(sdp){ const m=String(sdp).match(/a=rtpmap:(\d+) opus\/48000/i); if(!m) return sdp; const pt=m[1], want='useinbandfec=1;usedtx=0;stereo=0;sprop-stereo=0;maxaveragebitrate=40000;maxplaybackrate=48000';
+  const re=new RegExp('a=fmtp:'+pt+' ([^\\r\\n]*)'); return re.test(sdp)?sdp.replace(re,(x,p)=>'a=fmtp:'+pt+' '+p.split(';').filter(kv=>kv&&!/^(useinbandfec|usedtx|stereo|sprop-stereo|maxaveragebitrate|maxplaybackrate)=/.test(kv)).concat([want]).join(';'))
+    :sdp.replace(new RegExp('(a=rtpmap:'+pt+' opus\\/48000[^\\r\\n]*\\r?\\n)'),'$1a=fmtp:'+pt+' '+want+'\r\n') }
+// Качество звонка: что видит сторона клиента (потери нашего голоса) и задержка — сохраняем для «Мой телефон»
+function sipQuality(vc){ clearInterval(vc.qT); const acc={n:0,lost:0,sent:0,rtt:[],jit:[]};
+  vc.qT=setInterval(async()=>{ if(vc.ended||!vc.pc){ clearInterval(vc.qT); return } try{ const st=await vc.pc.getStats(); st.forEach(r=>{
+    if(r.type==='outbound-rtp'&&r.kind==='audio') acc.sent=r.packetsSent||acc.sent;
+    if(r.type==='remote-inbound-rtp'&&r.kind==='audio'){ acc.lost=Math.max(acc.lost,r.packetsLost||0); if(r.roundTripTime!=null) acc.rtt.push(r.roundTripTime*1000); if(r.jitter!=null) acc.jit.push(r.jitter*1000) }
+    if(r.type==='candidate-pair'&&r.nominated&&r.currentRoundTripTime!=null&&!acc.rtt.length) acc.rtt.push(r.currentRoundTripTime*1000) }); acc.n++ }catch(e){} },3000);
+  vc.on('ended',()=>{ clearInterval(vc.qT); const avg=a=>a.length?Math.round(a.reduce((x,y)=>x+y,0)/a.length):null;
+    const q={at:now(),dir:vc.dir,num:vc.num,lossPct:acc.sent?Math.round(acc.lost/acc.sent*1000)/10:null,rtt:avg(acc.rtt),jitter:avg(acc.jit)};
+    if(acc.n){ SIP.lastQ=q; try{ localStorage.setItem('broks.sipq',JSON.stringify(q)) }catch(e){} } }) }
+VCall.prototype.media=async function(){ try{ this.stream=await navigator.mediaDevices.getUserMedia(sipMicConstraints()) }catch(e){ try{ this.stream=await navigator.mediaDevices.getUserMedia({audio:true,video:false}) }catch(x){ throw new Error('Разрешите браузеру доступ к микрофону и повторите.') } }
+  const pc=this.pc=new RTCPeerConnection(SIP_PC); this.stream.getTracks().forEach(t=>{ try{ t.contentHint='speech' }catch(e){} pc.addTrack(t,this.stream) }); sipQuality(this);
   pc.addEventListener('track',ev=>{ const a=$('#sipAudio'); if(a&&ev.streams[0]){ a.srcObject=ev.streams[0]; a.play&&a.play().catch(()=>{}) } }) };
 VCall.prototype.gathered=function(){ const pc=this.pc; return new Promise(ok=>{ if(pc.iceGatheringState==='complete') return ok();
   const t=setTimeout(ok,2500); pc.addEventListener('icegatheringstatechange',()=>{ if(pc.iceGatheringState==='complete'){ clearTimeout(t); ok() } }) }) };
 VCall.prototype.dialog=function(){ const ext=myExt(); return {callID:this.id,destination_number:this.num,caller_id_name:memberName(S.me),caller_id_number:ext,remote_caller_id_name:this.name||'',remote_caller_id_number:this.num,login:ext+'@'+pbxDom(),useVideo:false,useStereo:false,screenShare:false,useCamera:false,useMic:'any',useSpeak:'any',tag:'sipAudio',videoParams:{},audioParams:{},incomingBandwidth:'default',outgoingBandwidth:'default'} };
 VCall.prototype.start=async function(){ try{ await this.media(); const pc=this.pc; await pc.setLocalDescription(await pc.createOffer({offerToReceiveAudio:true,offerToReceiveVideo:false})); await this.gathered();
-    if(this.ended) return; await vSend('verto.invite',{sdp:pc.localDescription.sdp,dialogParams:this.dialog(),sessid:SIP.sessid}) }
+    if(this.ended) return; await vSend('verto.invite',{sdp:sipSdp(pc.localDescription.sdp),dialogParams:this.dialog(),sessid:SIP.sessid}) }
   catch(e){ this.fail(e.message) } };
 VCall.prototype.answer=async function(){ try{ await this.media(); const pc=this.pc; await pc.setRemoteDescription({type:'offer',sdp:this.offer}); this.remoteSet=true;
     await pc.setLocalDescription(await pc.createAnswer()); await this.gathered(); if(this.ended) return;
-    await vSend('verto.answer',{sdp:pc.localDescription.sdp,dialogParams:this.dialog(),sessid:SIP.sessid}); this.emit('confirmed') }
+    await vSend('verto.answer',{sdp:sipSdp(pc.localDescription.sdp),dialogParams:this.dialog(),sessid:SIP.sessid}); this.emit('confirmed') }
   catch(e){ this.fail(e.message) } };
 VCall.prototype.terminate=function(){ if(this.ended) return; vSend('verto.bye',{cause:'NORMAL_CLEARING',causeCode:16,dialogParams:{callID:this.id},sessid:SIP.sessid}).catch(()=>{}); this.end() };
 VCall.prototype.fail=function(msg){ if(this.ended) return; this.failMsg=msg; if(SIP.ws) vSend('verto.bye',{cause:'NORMAL_CLEARING',causeCode:16,dialogParams:{callID:this.id},sessid:SIP.sessid}).catch(()=>{}); this.end() };
@@ -2782,13 +2799,27 @@ function renderSip(){ const b=$('#sipBtn'); if(!b) return; const show=!!S.me&&pb
   b.innerHTML='<span class="sip-ic">'+icon('phone')+'<i class="sip-dot '+st[0]+'"></i></span><span class="lbl">'+esc(st[1])+'</span>';
   b.title=SIP.state==='on'?'Номер '+myExt()+' в сети: звонки идут через браузер':SIP.err||st[1];
   if(S.overlay&&S.overlay.kind==='sip') drawSip() }
-function drawSip(){ const ext=myExt(), c=sipCfg(), dom=((S.config&&S.config.pbx)||{}).domain||'';
+// Микрофоны и индикатор громкости в «Мой телефон»
+async function sipMicUI(){ const box=$('#sipMic'); if(!box) return; let list=[]; try{ list=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='audioinput') }catch(e){}
+  let cur=''; try{ cur=localStorage.getItem('broks.mic')||'' }catch(e){}
+  box.innerHTML='<label class="f">Микрофон<select class="inp" id="sipMicSel" data-a="sip-mic">'+'<option value="">Микрофон по умолчанию</option>'+list.map((d,i)=>'<option value="'+esc(d.deviceId)+'"'+(d.deviceId===cur?' selected':'')+'>'+esc(d.label||'Микрофон '+(i+1))+'</option>').join('')+'</select></label>'+
+    '<div class="mic-meter" aria-label="Громкость микрофона"><i id="micLvl"></i></div><span class="set-hint" style="margin:0">Скажите что-нибудь: полоска должна доходить хотя бы до середины. Если еле двигается — выберите другой микрофон или поднесите его ближе.</span>';
+  sipMeter() }
+async function sipMeter(){ if(SIP.meter){ SIP.meter.stop(); SIP.meter=null } if(SIP.session||!$('#micLvl')) return;
+  try{ const st=await navigator.mediaDevices.getUserMedia(sipMicConstraints()), ctx=SIP.ac||(SIP.ac=new (window.AudioContext||window.webkitAudioContext)()); if(ctx.resume) ctx.resume();
+    const src=ctx.createMediaStreamSource(st), an=ctx.createAnalyser(); an.fftSize=512; src.connect(an); const buf=new Uint8Array(an.fftSize); let alive=true;
+    SIP.meter={stop(){ alive=false; st.getTracks().forEach(t=>t.stop()); try{ src.disconnect() }catch(e){} }};
+    const tick=()=>{ const el=$('#micLvl'); if(!alive) return; if(!el){ SIP.meter&&SIP.meter.stop(); SIP.meter=null; return } an.getByteTimeDomainData(buf); let m=0; for(const v of buf) m=Math.max(m,Math.abs(v-128)); el.style.width=Math.min(100,Math.round(m/128*180))+'%'; requestAnimationFrame(tick) }; tick() }catch(e){} }
+function sipQText(){ let q=SIP.lastQ; if(!q){ try{ q=JSON.parse(localStorage.getItem('broks.sipq')||'null') }catch(e){} } if(!q) return '';
+  const bad=(q.lossPct!=null&&q.lossPct>=3)||(q.rtt!=null&&q.rtt>=300)||(q.jitter!=null&&q.jitter>=40);
+  return '<p class="set-hint" style="margin:0">Последний звонок ('+esc(fmtDate(q.at,true))+'): у клиента потерялось '+(q.lossPct!=null?q.lossPct+'%':'—')+' нашего голоса, задержка '+(q.rtt!=null?q.rtt+' мс':'—')+(q.jitter!=null?', дрожание '+q.jitter+' мс':'')+'. '+(bad?'<b style="color:var(--bad)">Интернет на этом компьютере плохо тянет звонок</b> — лучше кабель вместо Wi-Fi или закрыть видео и загрузки.':'Связь в норме — если слышно плохо, дело в микрофоне.')+'</p>' }
+function drawSip(){ setTimeout(sipMicUI,0); const ext=myExt(), c=sipCfg(), dom=((S.config&&S.config.pbx)||{}).domain||'';
   const stTxt={on:'<span class="pill ok">✓ В сети</span> Звонки из сделок идут прямо через браузер.',connecting:'<span class="pill warn">Подключаем…</span>',error:'<span class="pill bad">Ошибка</span> '+esc(SIP.err),off:'<span class="pill">Выключен</span>'}[SIP.state];
   modal('Мой телефон',
     (ext?'<p style="margin:0">Внутренний номер onlinePBX: <b class="num">'+esc(ext)+'</b>'+(dom?' · '+esc(dom):'')+'</p>'
       :'<p class="notice warn" style="margin:0">Вам не назначен внутренний номер. Администратор вписывает его в «Настройки → Пользователи».</p>')+
     '<p class="set-hint" style="margin:0">Звонки идут прямо через браузер: говорите через наушники или микрофон компьютера, программу устанавливать не нужно. Данные для подключения «Брокс» получает из onlinePBX сам. Телефон работает, пока открыта вкладка «Брокс».</p>'+
-    '<div class="permx" style="padding:10px 0 0;border-top:1px solid var(--line)"><div>'+stTxt+'</div>'+(SIP.state==='on'?'<span class="set-hint" style="margin:0">Проверка звука: «Эхо-тест» позвонит на 9196, и вы услышите свой голос.</span>':'')+'</div>',
+    '<div id="sipMic"></div>'+sipQText()+'<div class="permx" style="padding:10px 0 0;border-top:1px solid var(--line)"><div>'+stTxt+'</div>'+(SIP.state==='on'?'<span class="set-hint" style="margin:0">Проверка звука: «Эхо-тест» позвонит на 9196, и вы услышите свой голос.</span>':'')+'</div>',
     (SIP.state==='on'||SIP.state==='connecting'?'<button class="btn" data-a="sip-off">Выключить</button>':'')+(SIP.state==='on'?'<button class="btn" data-a="sip-echo">Эхо-тест</button>':'')+'<button class="btn" data-a="close">Закрыть</button>'+(ext?'<button class="btn primary" data-a="sip-on">'+(SIP.state==='error'?'Подключить снова':'Подключить')+'</button>':'')) }
 function dealByPhone(ph){ const c=list('contacts').find(x=>normPhone(x.phoneNorm||x.phone)===ph); if(!c) return null;
   return list('deals').filter(x=>x.contact===c.id&&isOpen(x)).sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))[0]||null }
@@ -4316,7 +4347,7 @@ const A={
     if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia) navigator.mediaDevices.getUserMedia({audio:true}).then(st=>st.getTracks().forEach(t=>t.stop())).catch(()=>toast('Разрешите доступ к микрофону, иначе собеседник вас не услышит'));
     sipStart() },
   'sip-off':()=>{ const c=sipCfg(); c.on=false; sipSave(c); sipStop() },
-  'sip-echo':()=>{ closeOverlay(); sipCall('9196') },
+  'sip-echo':()=>{ if(SIP.meter){ SIP.meter.stop(); SIP.meter=null } closeOverlay(); sipCall('9196') },
   'sip-answer':el=>{ const ss=SIP.session; if(!ss||ss.dir!=='in') return; el.disabled=true; sipRing(false); ss.answer() },
   'sip-hangup':()=>{ const ss=SIP.session; if(ss) ss.terminate() },
   'sip-mute':()=>{ const ss=SIP.session; if(!ss) return; if(ss.isMuted().audio) ss.unmute(); else ss.mute(); drawCallBar() },
@@ -4386,6 +4417,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='task-owner'){ S.taskOwner=el.value; render(true) }
   else if(a==='ntf-kind') A['ntf-kind'](el);
   else if(a==='tk-pick-all') A['tk-pick-all'](el,{stopPropagation(){}});
+  else if(a==='sip-mic'){ try{ localStorage.setItem('broks.mic',el.value) }catch(e){} toast('Микрофон выбран — для следующего звонка'); sipMeter() }
   else if(a==='tasks-move'){ const to=el.value; el.value=''; if(to) tasksMove(to) }
   else if(a==='part-add'){ const v=el.value; el.value=''; if(v) dealParts(v,null) }
   else if(a==='ntf-sel') A['ntf-sel'](el);
