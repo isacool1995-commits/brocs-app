@@ -109,6 +109,11 @@ body.rail-min .ntf-pop{left:80px}
 .m-vid{display:block;max-width:280px;max-height:260px;border-radius:8px;margin:2px 0}
 .ntf-dd{position:relative}
 .ntf-all{margin-left:auto}
+.ntf-row{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+.ntf-row .ntf-it{border-bottom:0;padding-left:6px}
+.ntf-row.sel{background:var(--accent-soft)}
+.ntf-chk{flex:none;width:34px;display:flex;align-items:flex-start;justify-content:center;padding-top:13px;cursor:pointer}
+.ntf-chk input{width:16px;height:16px;cursor:pointer}
 .ntf-dd summary{list-style:none;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ntf-dd summary::-webkit-details-marker{display:none}
 .ntf-dd-pop{position:absolute;top:calc(100% + 4px);left:0;z-index:5;min-width:240px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.2);padding:6px;display:flex;flex-direction:column}
@@ -3150,15 +3155,16 @@ function renderBell(){ const b=$('#bell'); if(!b) return; b.hidden=!S.me; if(!S.
   b.setAttribute('aria-expanded',String(!!S.ntfOpen)); b.setAttribute('aria-label','Уведомления'+(n?': новых '+n:'')); b.title='Уведомления' }
 function drawNtf(){ const L=$('#ntfLayer'); if(!S.ntfOpen){ L.innerHTML=''; return }
   const ks=ntfKinds(), items=ntfShown(); S.ntfItems=items; const unread=items.filter(ntfIsNew).length;
+  const sel=S.ntfSel||(S.ntfSel=new Set()); [...sel].forEach(k=>{ if(!items.some(x=>x.key===k&&ntfIsNew(x))) sel.delete(k) }); const selN=sel.size;
   const chips='<div class="ntf-kinds"><span>Показывать:</span><details class="ntf-dd"'+(S.ntfDdOpen?' open':'')+'><summary class="btn sm">'+esc(ntfKindsLabel())+' ▾</summary><div class="ntf-dd-pop">'+
     '<label class="ntf-opt"><input type="checkbox" data-a="ntf-kind" value="all"'+(ks.length?'':' checked')+'><span>Все</span></label>'+
     NTF_KINDS.filter(k=>k[0]!=='all').map(([k,l])=>{ const n=notifications(k).filter(ntfIsNew).length;
       return '<label class="ntf-opt"><input type="checkbox" data-a="ntf-kind" value="'+k+'"'+(ks.includes(k)?' checked':'')+'><span>'+l+'</span>'+(n?'<span class="num">'+n+'</span>':'')+'</label>' }).join('')+
-    '<small>Выбор действует всё время: на счётчик колокольчика и всплывающие окна</small></div></details>'+(unread?'<button type="button" class="btn sm ghost ntf-all" data-a="ntf-readall"'+(S.ntfReading?' disabled':'')+'>'+(S.ntfReading?'Отмечаем…':'✓ Прочитать все ('+unread+')')+'</button>':'')+'</div>';
+    '<small>Выбор действует всё время: на счётчик колокольчика и всплывающие окна</small></div></details>'+(unread?'<button type="button" class="btn sm '+(selN?'primary':'ghost')+' ntf-all" data-a="ntf-readall"'+(S.ntfReading?' disabled':'')+'>'+(S.ntfReading?'Отмечаем…':selN?'✓ Прочитать выбранные ('+selN+')':'✓ Прочитать все ('+unread+')')+'</button>':'')+'</div>';
   const perm=!S.pushOn&&(!('Notification' in window)||Notification.permission!=='granted'||PUSH_OK);
   L.innerHTML='<div class="ntf-scrim" data-a="ntf-close"></div><aside class="ntf" role="dialog" aria-label="Уведомления"><header><h2>Уведомления</h2><button type="button" class="btn sm ghost" data-a="ntf-close" aria-label="Закрыть">✕</button></header>'+
     (S.pushOn||pushOff()||(perm&&!(IS_IOS&&!IS_APP))?'<button type="button" class="ntf-sw" data-a="push-toggle" role="switch" aria-checked="'+!!S.pushOn+'"><span><b>📱 Уведомления на этом устройстве</b><small>'+(S.pushOn?'Включены: приходят, даже когда «Брокс» закрыт':'Выключены')+'</small></span><span class="sw'+(S.pushOn?' on':'')+'"></span></button>'+(S.pushOn?'<button type="button" class="ntf-test" data-a="push-test">Прислать проверочное уведомление</button>':''):perm?'<button type="button" class="ntf-perm" data-a="ntf-perm">🔔 Как получать уведомления на iPhone</button>':'')+
-    chips+'<div class="ntf-list">'+(items.length?items.map((x,i)=>ntfItem(x,'data-a="ntf-go" data-i="'+i+'"',ntfIsNew(x))).join(''):emptyBox('Уведомлений нет','Здесь появятся сообщения клиентов, переданные вам сделки, задачи и письма за последние '+NTF_DAYS+' дней.'))+'</div></aside>' }
+    chips+'<div class="ntf-list">'+(items.length?items.map((x,i)=>{ const nw=ntfIsNew(x); return '<div class="ntf-row'+(sel.has(x.key)?' sel':'')+'">'+(nw?'<label class="ntf-chk" title="Выбрать"><input type="checkbox" data-a="ntf-sel" value="'+esc(x.key)+'"'+(sel.has(x.key)?' checked':'')+' aria-label="Выбрать уведомление"></label>':'<span class="ntf-chk"></span>')+ntfItem(x,'data-a="ntf-go" data-i="'+i+'"',nw)+'</div>' }).join(''):emptyBox('Уведомлений нет','Здесь появятся сообщения клиентов, переданные вам сделки, задачи и письма за последние '+NTF_DAYS+' дней.'))+'</div></aside>' }
 setTimeout(()=>pushSync(),4000);
 function ntfToggle(open){ S.ntfDdOpen=false; S.ntfOpen=!!open; drawNtf(); renderBell() }
 function ntfOpenItem(x){ if(!x) return; ntfSetRead([x.key]); ntfToggle(false);
@@ -3514,7 +3520,8 @@ const A={
   'ntf-kind':el=>{ let ks=ntfKinds().slice(); const v=el.value;
     if(v==='all') ks=[]; else { if(el.checked) ks.push(v); else ks=ks.filter(k=>k!==v); if(ks.length>=NTF_KINDS.length-1) ks=[] }
     S.ntfKinds=ks; S.ntfDdOpen=true; try{ localStorage.setItem('broks.ntfKinds',JSON.stringify(ks)) }catch(e){} drawNtf(); renderBell(); apiPush('prefs',{kinds:ks}).catch(()=>{}) },
-  'ntf-readall':async()=>{ const xs=ntfShown().filter(ntfIsNew); if(!xs.length) return; S.ntfReading=true; drawNtf(); let fail=0;
+  'ntf-sel':el=>{ const sel=S.ntfSel||(S.ntfSel=new Set()); if(el.checked) sel.add(el.value); else sel.delete(el.value); drawNtf() },
+  'ntf-readall':async()=>{ const sel=S.ntfSel||new Set(); let xs=ntfShown().filter(ntfIsNew); if(sel.size) xs=xs.filter(x=>sel.has(x.key)); if(!xs.length) return; sel.clear(); S.ntfReading=true; drawNtf(); let fail=0;
     for(const x of xs){ try{
       if((x.kind==='msg'||x.kind==='call')&&x.deal&&S.deals[x.deal]){ const d=S.deals[x.deal]; if(can('deals','edit',d)){ if(!await put('deals',x.deal,Object.assign({},d,{unread:0}))) fail++ } else ntfSetRead([x.key]) }
       else if(x.kind==='mail'){ const k=x.key.slice(2); for(const id of Object.keys(S.mail)){ const m=S.mail[id]; if(m.folder==='in'&&!m.seen&&String((m.from||{}).email||id).toLowerCase()===k){ const full=await mailFull(id); if(full&&!full._lite) await put('mail',id,Object.assign({},full,{seen:true})) } } }
@@ -3643,6 +3650,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='dial-st'){ const D=dialState(); D.f.stages=[...document.querySelectorAll('input[data-a="dial-st"]:checked')].map(x=>x.value); D.found=null; dialSave() }
   else if(a==='task-owner'){ S.taskOwner=el.value; render(true) }
   else if(a==='ntf-kind') A['ntf-kind'](el);
+  else if(a==='ntf-sel') A['ntf-sel'](el);
   else if(a==='task-done-show'){ S.taskDone=el.checked; render(true) }
   else if(a==='wa-to'){ const o=S.overlay; if(o){ o.waTo=el.value; updateWa() } }
   else if(a==='wa-from'){ S.overlay.waFrom=el.value; updateWa() }
