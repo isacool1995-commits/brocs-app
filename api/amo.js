@@ -1052,6 +1052,32 @@ module.exports = async (req, res) => {
       if (rows.length) await bulk(rows);
       return res.json({ ok: true, mode, page, got: tasks.length, saved: rows.length, added: rows.filter(r => !had.has(r.id)).length, unmapped, done: tasks.length < 250 });
     }
+    if (a === 'fix-contacts') {
+      const ids = String(req.query.ids || '').split(',').filter(x => /^a[0-9]+$/.test(x)).slice(0, 50);
+      if (!ids.length) return res.json({ ok: true, got: 0 });
+      const leads = list(await amo('leads?with=contacts&' + ids.map(id => 'filter[id][]=' + id.slice(1)).join('&') + '&limit=50'), 'leads');
+      const cids = [...new Set(leads.flatMap(l => ((l._embedded && l._embedded.contacts) || []).map(c => c.id)))];
+      const um = ((await getDoc('config', 'amo_users')) || {}).map || {};
+      const cs = cids.length ? await all('contacts?with=companies&' + cids.map(id => 'filter[id][]=' + id).join('&'), 'contacts', 2) : [];
+      const byC = {}; cs.forEach(c => { byC[c.id] = contactRow(c, id => um[String(id)] || '', () => ''); });
+      const ex = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=in.(' + ids.join(',') + ')');
+      const deals = {}; (Array.isArray(ex.body) ? ex.body : []).forEach(x => { deals[x.id] = x.data; });
+      const rows = [], out = { got: leads.length, contacts: cs.length, withPhone: 0, dealsFixed: 0, noContactInAmo: 0 };
+      for (const l of leads) {
+        const d = deals['a' + l.id]; if (!d) continue;
+        const lc = (l._embedded && l._embedded.contacts) || []; if (!lc.length) { out.noContactInAmo++; continue; }
+        const main = lc.find(c => c.is_main) || lc[0], mainId = 'ac' + main.id;
+        for (const c of lc) { const r = byC[c.id]; if (!r) continue; const cur = await getDoc('contacts', r.id);
+          // текущие поля (чаты, ответственный) сохраняем, имя и телефон — из amoCRM, если там есть
+          const data = Object.assign({}, r.data, cur || {}); if (r.data.phone) { data.phone = r.data.phone; data.phoneNorm = r.data.phoneNorm; out.withPhone++; } if (!cur || !cur.name) data.name = r.data.name;
+          rows.push({ col: 'contacts', id: r.id, data }); }
+        const extra = lc.map(c => 'ac' + c.id).filter(id => id !== (d.contact || mainId)), have = Array.isArray(d.contacts) ? d.contacts : [];
+        const nd = Object.assign({}, d, { contact: d.contact || mainId, contacts: have.concat(extra.filter(id => !have.includes(id))) });
+        if (nd.contact !== d.contact || nd.contacts.length !== have.length) { rows.push({ col: 'deals', id: 'a' + l.id, data: nd }); out.dealsFixed++; }
+      }
+      if (rows.length) await bulk(rows);
+      return res.json(Object.assign({ ok: true }, out));
+    }
     if (a === 'deal-contacts') {
       // Дополнить уже перенесённые сделки остальными контактами из amoCRM (раньше переносился только основной)
       const page = Math.max(1, Number(req.query.page) || 1);

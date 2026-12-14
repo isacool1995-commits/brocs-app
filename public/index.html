@@ -2903,7 +2903,7 @@ function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), cal
   return h+'</aside>' }
 function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.full[o.id])) loadDealFull(o.id); if(o.isNew&&!o.pipe) o.pipe=pipeOf(S.pipe).id; const d=o.isNew?{title:'',budget:'',pipeline:o.pipe,stage:o.stage||stagesOf(o.pipe)[0].id,owner:S.me,contact:o.contact||'',company:'',tags:[]}:S.deals[o.id];
   if(!d){ closeOverlay(); return }
-  { const miss=(d.contacts||[]).filter(x=>!S.contacts[x]); if(miss.length&&sb&&!o.xcLoad){ o.xcLoad=true; loadByIds('contacts',miss).then(m=>{ Object.assign(S.contacts,m); if(S.overlay===o){ drawDeal(); renderDealLive() } }).catch(()=>{}) } }
+  { const miss=[d.contact].concat(d.contacts||[]).filter(x=>x&&!S.contacts[x]); if(miss.length&&sb&&!o.xcLoad){ o.xcLoad=true; loadByIds('contacts',miss).then(m=>{ Object.assign(S.contacts,m); if(S.overlay===o){ drawDeal(); renderDealLive() } }).catch(()=>{}) } }
   if(!o.pipe) o.pipe=dealPipe(d); const stOpts=stageOptions(o.pipe,d.stage);
   const cOpts='<option value="">Без контакта</option>'+(d.contact?'<option value="'+esc(d.contact)+'" selected>'+esc((S.contacts[d.contact]||{}).name||'Контакт')+'</option>':'')+'<option value="__find">🔍 Найти другой контакт…</option><option value="__new">+ Новый контакт…</option>';
   const coOpts='<option value="">Клиент не выбран</option>'+vis('companies').sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')).map(c=>'<option value="'+esc(c.id)+'"'+(d.company===c.id?' selected':'')+'>'+esc(c.name)+(c.city?' · '+esc(c.city):'')+'</option>').join('')+'<option value="__new">+ Новый клиент…</option>';
