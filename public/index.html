@@ -811,6 +811,8 @@ body.rail-min .drawer.page{left:0}
 .tk-all:hover{text-decoration:underline}
 .tk-bulk{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:12px;font-size:13px;color:var(--muted)}
 .tk-bulk b{color:var(--text);margin-left:6px}
+.bk-n{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted)}
+.bk-n .inp{width:64px;height:30px}
 .tk-bulk .tk-move{width:auto;height:30px;max-width:230px}
 .tk-table td[data-a="tk-sel"]{cursor:pointer;text-align:center}
 .tk-table tr.sel td{background:var(--accent-soft)}
@@ -1785,19 +1787,20 @@ function moreMenu(){ const k=dsGet();
     (isBoss()?'<hr><button type="button" data-a="card-view"><span>▤ Внешний вид карточки</span></button><button type="button" data-a="nav" data-v="setup"><span>⚙ Настроить воронку</span></button>':'')+'</div></details>' }
 // Массовые действия: отмеченные сделки и панель внизу экрана
 function bulkBar(){ const b=$('#bulkBar'); if(!b) return; if(!S.bulk||S.view!=='deals'){ b.innerHTML=''; return } const n=S.bulk.size;
-  b.innerHTML='<div class="bulkbar" role="toolbar" aria-label="Массовые действия"><b class="num">Выбрано: '+n+'</b><button type="button" class="btn sm" data-a="bulk-all">Выбрать все</button>'+
-    (n?'<button type="button" class="btn sm" data-a="bulk-op" data-v="stage">Сменить этап</button><button type="button" class="btn sm" data-a="bulk-op" data-v="owner">Ответственный</button><button type="button" class="btn sm" data-a="bulk-op" data-v="tagadd">+ Тег</button><button type="button" class="btn sm" data-a="bulk-op" data-v="tagdel">− Тег</button><button type="button" class="btn sm" data-a="deals-export" data-sel="1">Экспорт</button>'+(can('deals','del',{owner:S.me})?'<button type="button" class="btn sm danger" data-a="bulk-del">Удалить</button>':'')+'':'')+
+  b.innerHTML='<div class="bulkbar" role="toolbar" aria-label="Массовые действия"><b class="num">Выбрано: '+n+'</b><button type="button" class="btn sm" data-a="bulk-all">Выбрать все</button><span class="bk-n">первые <input class="inp num" id="bkN" type="number" min="1" placeholder="N" aria-label="Сколько сделок выбрать"><button type="button" class="btn sm" data-a="bulk-first">Выбрать</button></span>'+
+    (n?'<button type="button" class="btn sm" data-a="bulk-op" data-v="stage">Сменить этап</button><button type="button" class="btn sm" data-a="bulk-op" data-v="pipe">В другую воронку</button><button type="button" class="btn sm" data-a="bulk-op" data-v="owner">Ответственный</button><button type="button" class="btn sm" data-a="bulk-op" data-v="tagadd">+ Тег</button><button type="button" class="btn sm" data-a="bulk-op" data-v="tagdel">− Тег</button><button type="button" class="btn sm" data-a="deals-export" data-sel="1">Экспорт</button>'+(can('deals','del',{owner:S.me})?'<button type="button" class="btn sm danger" data-a="bulk-del">Удалить</button>':'')+'':'')+
     '<button type="button" class="btn sm ghost" data-a="bulk-off">Готово</button></div>' }
 function bulkDeals(){ return [...(S.bulk||[])].filter(id=>S.deals[id]).map(id=>Object.assign({id},S.deals[id])) }
 function drawBulk(){ const o=S.overlay, n=bulkDeals().length, pid=S.pipe;
   const opt=(v,l)=>'<option value="'+esc(v)+'">'+esc(l)+'</option>';
   const body={
+    pipe:'<label class="f">Воронка и этап<select class="inp" id="bk-v">'+pipelines().filter(p=>pipeOk(p.id)&&p.id!==pid).map(p=>'<optgroup label="'+esc(p.name)+'">'+stagesOf(p.id).map(st=>opt(p.id+'|'+st.id,p.name+' → '+st.name)).join('')+'</optgroup>').join('')+'</select></label>',
     stage:'<label class="f">Новый этап<select class="inp" id="bk-v">'+stagesOf(pid).map(st=>opt(st.id,st.name)).join('')+opt(WON,'Успешно реализовано')+opt(LOST,'Закрыто: отказ')+opt(COLD,'Холодная')+'</select></label>',
     owner:'<label class="f">Ответственный<select class="inp" id="bk-v">'+team().sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru')).map(m=>opt(m.id,memberName(m.id))).join('')+'</select></label>',
     tagadd:'<label class="f">Тег<input class="inp" id="bk-v" list="bk-tags" placeholder="Например: VIP"></label><datalist id="bk-tags">'+allTags().map(t=>'<option value="'+esc(t)+'">').join('')+'</datalist>',
     tagdel:'<label class="f">Убрать тег<select class="inp" id="bk-v">'+[...new Set(bulkDeals().flatMap(d=>d.tags||[]))].map(t=>opt(t,t)).join('')+'</select></label>'
   }[o.op];
-  const title={stage:'Сменить этап',owner:'Сменить ответственного',tagadd:'Добавить тег',tagdel:'Убрать тег'}[o.op];
+  const title={pipe:'Перенести в другую воронку',stage:'Сменить этап',owner:'Сменить ответственного',tagadd:'Добавить тег',tagdel:'Убрать тег'}[o.op];
   modal(title+' · '+n+' '+plural(n,'сделка','сделки','сделок'),body,'<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="bulk-apply">Применить</button>') }
 // Поиск дублей: открытые сделки одного клиента (по телефону контакта или самому контакту)
 function drawDups(){ const by={};
@@ -1834,7 +1837,7 @@ function vDeals(){
   const deals=srch?dfApply(vis('deals').filter(dealMatches),Object.assign({},df0,{preset:'all',stages:[]})):dfApply(vis('deals').filter(d=>dealPipe(d)===pid).filter(dealMatches)), conds=dfConds(df0);
   const shown=S.dealsMode==='board'&&!srch?deals.filter(isOpen):deals;
   let h='<div class="dh">'+pipeSwitch(pid)+'<span class="dh-sum num">'+shown.length+' '+plural(shown.length,'сделка','сделки','сделок')+': '+rub(shown.reduce((s,d)=>s+(+d.budget||0),0))+'</span>'+
-    '<div class="dh-r"><div class="seg" aria-label="Вид"><button data-a="deals-mode" data-v="board" aria-pressed="'+(S.dealsMode==='board')+'">▥ Воронка</button><button data-a="deals-mode" data-v="list" aria-pressed="'+(S.dealsMode==='list')+'">☰ Список</button></div>'+moreMenu()+'<button class="btn primary" data-a="new-deal">+ Новая сделка</button></div></div>';
+    '<div class="dh-r">'+(S.bulk?'':'<button type="button" class="btn" data-a="bulk-on" title="Отметить несколько сделок и изменить их разом">☑ Выбрать</button>')+'<div class="seg" aria-label="Вид"><button data-a="deals-mode" data-v="board" aria-pressed="'+(S.dealsMode==='board')+'">▥ Воронка</button><button data-a="deals-mode" data-v="list" aria-pressed="'+(S.dealsMode==='list')+'">☰ Список</button></div>'+moreMenu()+'<button class="btn primary" data-a="new-deal">+ Новая сделка</button></div></div>';
   const df=dfGet();
   if(df.preset!=='open'||S.q.trim()) h+='<div class="df-sum"><button type="button" class="pill ok" data-a="df-toggle" style="border:0;cursor:pointer">'+esc(dfLabel())+'</button>'+conds.map(c=>'<span class="pill">'+esc(c)+'</span>').join('')+
     (S.q.trim()?'<span class="pill">Поиск: '+esc(S.q.trim())+'</span>':'')+'<span class="num" style="color:var(--muted);font-weight:600">'+deals.length+' '+plural(deals.length,'сделка','сделки','сделок')+' · '+rub(deals.reduce((s,d)=>s+(+d.budget||0),0))+'</span><button type="button" class="btn sm ghost" data-a="df-clear">Сбросить</button></div>';
@@ -3443,6 +3446,8 @@ const A={
   'ds-pick':el=>{ S.dsort=el.dataset.v; try{ localStorage.setItem('broks.dsort',S.dsort) }catch(e){} if(S.dealsMode==='list'){ const lf=lfGet(); lf.sort=S.dsort; lf.dir=S.dsort==='title'||S.dsort==='task'?'asc':'desc'; lfSave() } render(true) },
   'bulk-on':()=>{ S.bulk=new Set(); render(true); bulkBar(); toast('Нажимайте на сделки, чтобы отметить их') },
   'bulk-off':()=>{ S.bulk=null; render(true); bulkBar() },
+  'bulk-first':()=>{ const n=Math.max(0,parseInt(($('#bkN')||{}).value,10)||0); if(!n){ toast('Впишите, сколько сделок выбрать'); return }
+    const all=(S.dealsShown||[]).filter(d=>S.dealsMode==='list'||isOpen(d)); S.bulk=new Set(all.slice(0,n).map(d=>d.id)); render(true); bulkBar(); toast('Выбрано: '+S.bulk.size) },
   'bulk-all':()=>{ const all=(S.dealsShown||[]).filter(d=>S.dealsMode==='list'||isOpen(d)); const every=all.length&&all.every(d=>S.bulk.has(d.id)); all.forEach(d=>every?S.bulk.delete(d.id):S.bulk.add(d.id)); render(true); bulkBar() },
   'bulk-op':el=>{ if(!S.bulk||!S.bulk.size) return; openOverlay({kind:'bulk',op:el.dataset.v}) },
   'bulk-apply':async el=>{ const o=S.overlay, v=(($('#bk-v')||{}).value||'').trim(); if(!v){ toast('Выберите значение'); return }
@@ -3451,6 +3456,7 @@ const A={
       if(!can('deals','edit',d0)){ skip++; continue } const d=JSON.parse(JSON.stringify(S.deals[d0.id]));
       if(o.op==='stage'){ if(d.stage===v){ ok++; continue } if(missingFor(d,dealPipe(d),v).length){ skip++; continue }
         applyStage(d,v,S.deals[d0.id]) }
+      if(o.op==='pipe'){ const [np,ns]=v.split('|'); if(dealPipe(d)===np&&d.stage===ns){ ok++; continue } if(missingFor(d,np,ns).length){ skip++; continue } d.pipeline=np; applyStage(d,ns,S.deals[d0.id]) }
       if(o.op==='owner') d.owner=v;
       if(o.op==='tagadd'&&!hasTag(d,v)) d.tags=(d.tags||[]).concat([v]);
       if(o.op==='tagdel') d.tags=(d.tags||[]).filter(t=>String(t).toLowerCase()!==v.toLowerCase());
