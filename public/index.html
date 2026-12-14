@@ -3431,6 +3431,8 @@ function drawNtf(){ const L=$('#ntfLayer'); if(!S.ntfOpen){ L.innerHTML=''; retu
 setTimeout(()=>pushSync(),4000);
 function ntfToggle(open){ S.ntfDdOpen=false; S.ntfOpen=!!open; drawNtf(); renderBell() }
 async function ntfOpenItem(x){ if(!x) return; ntfSetRead([x.key]); ntfToggle(false);
+  // задача по сделке — открываем саму сделку (задача видна в ней над полем сообщения)
+  if(x.task&&!x.deal){ const t=S.tasks[x.task]; if(t&&t.deal) x=Object.assign({},x,{deal:t.deal}) }
   if(x.deal&&!S.deals[x.deal]&&sb){ await loadDealFull(x.deal) }
   if(x.deal&&S.deals[x.deal]) openOverlay({kind:'deal',id:x.deal});
   else if(x.deal&&!x.imsg) toast('Сделка не открылась: нет доступа или она удалена');
