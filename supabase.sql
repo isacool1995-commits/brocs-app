@@ -52,6 +52,8 @@ begin
   r := public.my_role();
   if r is null then return false; end if;
   if coalesce((r->>'manage')::boolean, false) then return true; end if;
+  -- участник сделки видит её (и через неё — переписку), даже если сделка чужая
+  if c = 'deals' and act = 'view' and jsonb_typeof(d->'parts') = 'array' and d->'parts' ? auth.uid()::text then return true; end if;
   if c = 'deals' and jsonb_typeof(r->'pipes') = 'array' then
     pid := coalesce(nullif(d->>'pipeline', ''), 'main');
     if not (r->'pipes' ? pid) then return false; end if;
@@ -806,6 +808,18 @@ grant execute on function public.docs_gone(timestamptz) to authenticated;
 insert into storage.buckets (id, name, public, file_size_limit) values ('outgoing', 'outgoing', true, 10485760) on conflict (id) do update set public = true, file_size_limit = 10485760;
 drop policy if exists outgoing_insert on storage.objects;
 create policy outgoing_insert on storage.objects for insert to authenticated with check (bucket_id = 'outgoing' and (storage.foldername(name))[1] = auth.uid()::text and public.is_active());
+
+-- Сделки, где сотрудник — участник (при входе грузятся вдобавок к своим)
+create index if not exists docs_deals_parts on public.docs using gin ((data->'parts')) where col = 'deals';
+create or replace function public.deals_shared()
+returns table(id text, data jsonb)
+language sql stable security definer set search_path = public as $$
+  select d.id, public.docs_lite('deals', 'lite', d.data) from public.docs d
+  where d.col = 'deals' and d.data->'parts' ? auth.uid()::text
+  limit 2000
+$$;
+revoke all on function public.deals_shared() from public, anon;
+grant execute on function public.deals_shared() to authenticated;
 
 create or replace function public.tasks_done(p_from text default null, p_to text default null, p_owners text[] default null)
 returns table(id text, data jsonb)

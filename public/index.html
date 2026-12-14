@@ -233,7 +233,7 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .sug-it.first{border-color:var(--accent);color:var(--accent);font-weight:700}
 .sug-it:hover{background:var(--accent-soft)}
 .sug-hint{font-size:11px;color:var(--muted)}
-#dialW{position:fixed;right:18px;bottom:76px;z-index:39;display:flex;flex-direction:column-reverse;align-items:flex-end;gap:10px}
+#dialW{position:fixed;right:18px;bottom:18px;z-index:39;display:flex;flex-direction:column-reverse;align-items:flex-end;gap:10px}
 .dial-fab{width:52px;height:52px;border-radius:50%;border:0;background:#2F9E44;color:#fff;font-size:22px;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.25)}
 .dial-fab.on{background:var(--muted);font-size:18px}
 .dial-pad{width:240px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.25);padding:12px;display:flex;flex-direction:column;gap:10px}
@@ -245,6 +245,12 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .dial-act .dial-go{flex:1;background:#2F9E44;color:#fff;border-color:#2F9E44}
 .dial-pad small{color:var(--muted);font-size:11.5px;text-align:center;line-height:1.3}
 @media (max-width:760px){#dialW{bottom:140px}}
+.parts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.parts .part{display:inline-flex;align-items:center;gap:4px}
+.parts .part button{border:0;background:none;cursor:pointer;color:var(--muted);padding:0 2px;font-size:11px}
+.parts .part button:hover{color:var(--bad)}
+.parts .part-add{width:auto;height:30px;max-width:220px}
+#aiNav[aria-expanded="true"]{background:var(--rail-hover,rgba(255,255,255,.12))}
 .pin-btn{border:0;background:none;padding:0 2px;cursor:pointer;font-size:12px;opacity:0;transition:opacity .15s}
 .msg:hover .pin-btn,.fi.note:hover .pin-btn,.pin-btn:focus{opacity:.75}
 .pin-btn:hover{opacity:1}
@@ -332,7 +338,7 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .pipe-pop button .num{color:var(--muted);font-weight:700}
 .pipe-pop hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
 .ai-fab{position:fixed;right:18px;bottom:18px;z-index:40;height:46px;padding:0 16px;border-radius:23px;border:0;background:var(--accent);color:#fff;font:inherit;font-weight:800;box-shadow:0 8px 22px rgba(0,0,0,.25);cursor:pointer;display:flex;align-items:center;gap:8px}
-.ai-box{position:fixed;right:18px;bottom:74px;z-index:41;width:min(380px,calc(100vw - 32px));height:min(520px,calc(100vh - 120px));background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden}
+.ai-box{position:fixed;right:18px;bottom:18px;z-index:41;width:min(380px,calc(100vw - 32px));height:min(520px,calc(100vh - 120px));background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 40px rgba(0,0,0,.28);display:flex;flex-direction:column;overflow:hidden}
 .ai-box header{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--accent);color:#fff}
 .ai-box header b{flex:1}
 .ai-box header button{border:0;background:transparent;color:#fff;font-size:18px;cursor:pointer}
@@ -956,6 +962,7 @@ table.perm select{font-weight:700;height:32px}
       <span><b>Брокс</b><small>CRM команды</small></span>
     </a>
     <nav class="nav" id="nav"></nav>
+    <button type="button" class="bell" id="aiNav" data-a="ai-toggle" title="ИИ-помощник" hidden><span aria-hidden="true">✨</span><span class="lbl">Помощник</span></button>
     <button type="button" class="bell sipbtn" id="sipBtn" data-a="sip-open" hidden></button>
     <button type="button" class="bell" id="bell" data-a="ntf-toggle" aria-expanded="false" hidden></button>
     <div class="rail-foot" id="railfoot"></div>
@@ -1246,7 +1253,7 @@ async function loadAll(){ S.full={};
   const res=await Promise.allSettled(light.map(loadCol));
   if(res.some((r,i)=>r.status==='rejected'&&CORE.includes(light[i]))){ console.warn('loadAll',res.filter(r=>r.status==='rejected').map(r=>r.reason)); return false }
   light.forEach((c,i)=>{ S[c]=res[i].status==='fulfilled'?res[i].value:(S[c]||{}) }); S.stages=(S.config.pipeline||{}).stages||null; dataChanged();
-  loadHeavy(); return true }
+  loadHeavy(); setTimeout(loadShared,4000); return true }
 // ── Кэш в браузере ─────────────────────────────────────────────
 // Сделки, контакты, задачи и переписка хранятся в IndexedDB этого браузера (только для вошедшего сотрудника).
 // При входе: показываем кэш сразу, затем docs_changed отдаёт изменения с прошлого раза. Кэш старше 7 дней не используем.
@@ -2739,8 +2746,9 @@ const fileIcon=f=>/^image\//.test((f&&f.type)||'')?'🖼':'📎';
 async function apiAi(a,payload){ const {data:{session}}=await sb.auth.getSession();
   let r; try{ r=await fetch('/api/ai?a='+a,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(payload||{})}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
   let j={}; try{ j=await r.json() }catch(e){ throw new Error('Сервер не ответил вовремя. Повторите.') } if(!r.ok) throw new Error(j.error||'Ошибка помощника.'); return j }
-function drawAi(focus){ const L=$('#aiLayer'); if(!L) return; if(!S.me||!sb){ L.innerHTML=''; return } const A=S.ai=S.ai||{open:false,log:[]};
-  let h='<button type="button" class="ai-fab" data-a="ai-toggle" aria-expanded="'+A.open+'" title="ИИ-помощник">✨<span>Помощник</span></button>';
+function drawAi(focus){ const L=$('#aiLayer'), nb=$('#aiNav'); if(nb) nb.hidden=!(S.me&&sb); if(!L) return; if(!S.me||!sb){ L.innerHTML=''; return } const A=S.ai=S.ai||{open:false,log:[]};
+  if(nb) nb.setAttribute('aria-expanded',String(!!A.open));
+  let h='';
   if(A.open) h+='<section class="ai-box" role="dialog" aria-label="ИИ-помощник"><header><b>✨ ИИ-помощник</b><button type="button" data-a="ai-clear" title="Новый разговор">↺</button><button type="button" data-a="ai-toggle" aria-label="Закрыть">✕</button></header>'+
     '<div class="ai-log" id="aiLog">'+(A.log.length?'':'<div class="ai-m assistant">Здравствуйте! Отвечаю только по базе знаний компании. Задайте вопрос.</div>')+A.log.map(m=>'<div class="ai-m '+m.role+'">'+esc(m.text)+'</div>').join('')+(A.busy?'<div class="ai-m assistant wait">Думаю…</div>':'')+'</div>'+
     '<form class="ai-form" data-a="ai-form"><textarea class="inp" id="aiQ" placeholder="'+(A.rec?'Говорите…':'Ваш вопрос…')+'" '+(A.busy?'disabled':'')+'></textarea>'+
@@ -2864,6 +2872,8 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
     '<div id="stageBar"></div>'+
     '<form class="dform" id="dealForm">'+
      '<label class="f fr"><span class="fl">Ответственный</span><select class="inp" id="d-owner">'+memberOptions(d.owner,true)+'</select>'+(!d.owner&&d.amoOwner?'<span class="set-hint" style="margin:0">В amoCRM: '+esc(d.amoOwner)+'</span>':'')+'</label>'+
+     (o.isNew?'':'<div class="f fr"><span class="fl">Участники</span><div class="parts">'+(d.parts||[]).map(id=>'<span class="pill part">'+esc(memberName(id))+(can('deals','edit',d)?'<button type="button" data-a="part-del" data-id="'+esc(id)+'" aria-label="Убрать участника" title="Убрать">✕</button>':'')+'</span>').join('')+
+       (can('deals','edit',d)?'<select class="inp part-add" data-a="part-add" aria-label="Добавить участника"><option value="">+ Добавить участника</option>'+team().filter(m=>m.id!==d.owner&&!(d.parts||[]).includes(m.id)).sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru')).map(m=>'<option value="'+esc(m.id)+'">'+esc(memberName(m.id))+'</option>').join('')+'</select>':(d.parts||[]).length?'':'<span class="set-hint" style="margin:0">—</span>')+'</div></div>')+
      '<label class="f fr"><span class="fl">Воронка</span><select class="inp" id="d-pipe" data-a="pipe-sel">'+pipelines().filter(p=>pipeOk(p.id)||p.id===o.pipe).map(p=>'<option value="'+esc(p.id)+'"'+(p.id===o.pipe?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select></label>'+
      '<div class="fr-pair"><label class="f fr"><span class="fl">Бюджет, '+curSym()+'</span><input class="inp num" id="d-budget" type="number" min="0" step="1" value="'+esc(d.budget)+'" placeholder="0"></label><label class="f fr"><span class="fl">Этап</span><select class="inp" id="d-stage" data-a="stage-sel">'+stOpts+'</select></label></div>'+
      '<label class="f fr"><span class="fl">Клиент (бренд)</span><select class="inp" id="d-company" data-a="sel-new" data-t="d-newco">'+coOpts+'</select></label>'+
@@ -2964,6 +2974,14 @@ async function waUploadFile(f){ if(f.size>10*1024*1024) throw new Error('Фай�
   if(error) throw new Error('Файл не загрузился: '+error.message); return {url:sb.storage.from('outgoing').getPublicUrl(path).data.publicUrl,name:f.name||'Файл',type:f.type||'application/octet-stream'} }
 document.addEventListener('change',async e=>{ const i=e.target; if(!i||i.id!=='waAttach'||!i.files||!i.files[0]||!S.overlay) return; const f=i.files[0];
   toast('Загружаем «'+f.name+'»…'); try{ S.overlay.waFile=await waUploadFile(f); drawWaFile(); toast('Файл прикреплён — нажмите «Отправить»') }catch(err){ toast(err.message) } i.value='' });
+// Участники сделки: добавить / убрать (с записью в ленте)
+async function dealParts(add,del){ const o=S.overlay; if(!o) return; const d=S.deals[o.id]; if(!d||!can('deals','edit',d)){ toast('Нет прав менять эту сделку'); return }
+  let parts=(d.parts||[]).slice(); if(add&&!parts.includes(add)) parts.push(add); if(del) parts=parts.filter(x=>x!==del);
+  const note={sys:true,by:S.me,at:now(),text:(add?'Добавлен участник: ':'Убран участник: ')+memberName(add||del)};
+  if(await put('deals',o.id,Object.assign({},d,{parts,notes:(d.notes||[]).concat([note]).slice(-300),updatedAt:now()}))){ toast(add?'Участник добавлен — теперь он видит сделку':'Участник убран'); drawDeal(); renderDealLive(true) } }
+// Сделки, где я участник: при входе вдобавок к своим
+async function loadShared(){ if(!sb||isBoss()) return; try{ const r=await sb.rpc('deals_shared'); if(r.error) return; let n=0; (r.data||[]).forEach(x=>{ if(!S.deals[x.id]){ S.deals[x.id]=x.data; n++ } });
+  const need=(r.data||[]).map(x=>x.data.contact).filter(id=>id&&!S.contacts[id]); if(need.length) Object.assign(S.contacts,await loadByIds('contacts',need)); if(n){ dataChanged(); render() } }catch(e){ console.warn('shared',e) } }
 // Закрепить сообщение или примечание в сделке (видно всем в блоке «📌 Закреплено»)
 async function pinMsg(id,kind){ const o=S.overlay; if(!o) return; const d=S.deals[o.id]; if(!d) return; if(!can('deals','edit',d)){ toast('Нет прав менять эту сделку'); return }
   let it=null;
@@ -3446,6 +3464,7 @@ const A={
     const f=$('#cp-'+el.dataset.v+' textarea, #cp-'+el.dataset.v+' input'); if(f) f.focus() },
   tpl:el=>{ const t=msgTemplates().find(x=>x.id===el.dataset.id); if(t) applyTpl(t) },
   'wa-rec':el=>waRec(el),
+  'part-del':el=>dealParts(null,el.dataset.id),
   'dial-toggle':()=>{ S.dialOpen=!S.dialOpen; if(S.dialOpen&&!S.dialNum){ const o=S.overlay, d=o&&S.deals[o.id], p=d&&dealPhone(d); if(p) S.dialNum='+'+p } dialDraw(); if(S.dialOpen){ const i=$('#dialNum'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length) } } },
   'dial-key':el=>{ const i=$('#dialNum'); S.dialNum=((i&&i.value)||'')+el.dataset.v; if(i){ i.value=S.dialNum; i.focus() } },
   'dial-back':()=>{ const i=$('#dialNum'); S.dialNum=((i&&i.value)||'').slice(0,-1); if(i){ i.value=S.dialNum; i.focus() } },
@@ -3827,6 +3846,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='dial-st'){ const D=dialState(); D.f.stages=[...document.querySelectorAll('input[data-a="dial-st"]:checked')].map(x=>x.value); D.found=null; dialSave() }
   else if(a==='task-owner'){ S.taskOwner=el.value; render(true) }
   else if(a==='ntf-kind') A['ntf-kind'](el);
+  else if(a==='part-add'){ const v=el.value; el.value=''; if(v) dealParts(v,null) }
   else if(a==='ntf-sel') A['ntf-sel'](el);
   else if(a==='task-done-show'){ S.taskDone=el.checked; render(true) }
   else if(a==='wa-to'){ const o=S.overlay; if(o){ o.waTo=el.value; updateWa() } }
