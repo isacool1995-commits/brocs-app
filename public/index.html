@@ -3134,9 +3134,11 @@ function drawTplEdit(){ const o=S.overlay, l=((S.config&&S.config.templates)||{}
     (o.isNew?'':'<button class="btn danger" data-a="tpl-del">Удалить</button>')+'<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="tpl-save">'+(o.isNew?'Создать':'Сохранить')+'</button>') }
 // Шаблон в сделке: текст в поле WhatsApp, файл — во вложение к сообщению
 function applyTpl(t){ const o=S.overlay; if(!o||o.isNew) return; const tab=document.querySelector('.ctabs [data-v="wa"]'); if(tab) tab.click();
-  const w=$('#waText'); w.value=fillTpl(t.text||'',S.deals[o.id]); o.waFile=t.file||null; drawWaFile(); updateWa(); w.focus() }
+  const w=$('#waText'); w.value=fillTpl(t.text||'',S.deals[o.id]); o.waFile=t.file||null; o.waMore=[]; drawWaFile(); updateWa(); w.focus() }
+// Файлы к сообщению: первый — o.waFile, следующие — o.waMore (уходят отдельными сообщениями после первого)
+function waAdd(f){ const o=S.overlay; if(!o) return; if(!o.waFile) o.waFile=f; else (o.waMore=o.waMore||[]).push(f) }
 function drawWaFile(){ const b=$('#waFile'); if(!b) return; const o=S.overlay||{}, f=o.waFile; if(o.waPrev&&o.waPrevFor!==f){ URL.revokeObjectURL(o.waPrev); o.waPrev=null; o.waPrevFor=null }
-  b.innerHTML=f?(o.waPrev?'<span class="pill">🎤 Голосовое</span><audio controls src="'+esc(o.waPrev)+'" class="wa-prev"></audio>':'<span class="pill">'+fileIcon(f)+' '+esc(f.name)+'</span>')+'<button type="button" class="btn sm ghost" data-a="wa-file-del" aria-label="Убрать файл" title="Удалить">×</button>':'' }
+  b.innerHTML=f?(o.waPrev?'<span class="pill">🎤 Голосовое</span><audio controls src="'+esc(o.waPrev)+'" class="wa-prev"></audio>':'<span class="pill">'+fileIcon(f)+' '+esc(f.name)+'</span>')+'<button type="button" class="btn sm ghost" data-a="wa-file-del" aria-label="Убрать файл" title="Удалить">×</button>'+(o.waMore||[]).map((x,i)=>'<span class="pill">'+fileIcon(x)+' '+esc(x.name)+'</span><button type="button" class="btn sm ghost" data-a="wa-more-del" data-i="'+i+'" aria-label="Убрать файл" title="Удалить">×</button>').join(''):'' }
 function dealPhone(d){ const c=S.contacts[d.contact], co=S.companies[d.company]; let p=String((c&&c.phone)||(co&&co.phone)||'').replace(/\D/g,'');
   if(p.length===11&&p[0]==='8') p='7'+p.slice(1); if(p.length===10) p='7'+p; return p.length>=11?p:'' }
 function fmtPhone(p){ return p.length===11?'+'+p[0]+' '+p.slice(1,4)+' '+p.slice(4,7)+' '+p.slice(7,9)+' '+p.slice(9):'+'+p }
@@ -3195,7 +3197,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
      '<textarea class="inp cmp-ta" id="waText" rows="4" placeholder="Сообщение клиенту…"></textarea>'+
      '<div class="crow"><button type="button" class="btn sm wa" data-a="chat-send">Отправить</button><span class="waTo" id="waTo"></span>'+(dealContacts(d).length+dealGroups(d).length>1?'<select class="inp" id="waToSel" data-a="wa-to" style="width:auto;height:30px;max-width:260px" aria-label="Кому писать">'+dealContacts(d).map(id=>{ const c=S.contacts[id]||{}; return '<option value="'+esc(id)+'"'+(id===(dealContacts(d).concat(dealGroups(d)).includes(o.waTo)?o.waTo:d.contact)?' selected':'')+'>Кому: '+esc(c.name||'Контакт')+(c.phone?' · '+esc(c.phone):'')+'</option>' }).join('')+dealGroups(d).map(g=>'<option value="'+esc(g)+'"'+(g===o.waTo?' selected':'')+'>Кому: 👥 '+esc(groupName(d,g))+'</option>').join('')+'</select>':'')+'<button type="button" class="btn sm ghost" data-a="grp-open" title="Привязать группу WhatsApp к сделке">👥 Группа</button>'+(waNumbers().length>1?'<select class="inp" id="waFromSel" data-a="wa-from" style="width:auto;height:30px" aria-label="С какого номера WhatsApp">'+waNumbers().map(n=>'<option value="'+esc(n)+'"'+(n===o.waFrom?' selected':'')+'>С номера '+esc(fmtPhone(n))+' · '+waViaName(n)+'</option>').join('')+'</select>':'')+'<select class="inp" id="chatChannel" style="width:auto;height:30px" aria-label="Мессенджер">'+[['whatsapp','WhatsApp'],['telegram','Telegram'],['max','MAX']].map(([k,l])=>'<option value="'+k+'"'+(k===lastChannel(o.id)?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
      (wzOn()?'<button type="button" class="btn sm ghost" data-a="wz-history" title="Вся переписка с клиентом из Wazzup">💬 Вся переписка</button>':'')+
-     '<button type="button" class="btn sm ghost" data-a="tpl-open" title="Все шаблоны сообщений">📋 Шаблоны</button><a class="btn sm ghost" id="waSend" data-a="wa-send" href="#" target="_blank" rel="noopener" title="Открыть чат в приложении WhatsApp">Открыть WhatsApp</a><button type="button" class="btn sm ghost" data-a="emo" data-t="waText" title="Эмодзи" aria-label="Эмодзи">😊</button><button type="button" class="btn sm ghost wa-rec" data-a="wa-rec" title="Записать голосовое сообщение">🎤</button><button type="button" class="btn sm ghost" data-a="wa-attach" title="Прикрепить файл (до 10 МБ)" aria-label="Прикрепить файл">📎 Прикрепить</button><input type="file" id="waAttach" hidden></div></div>'+
+     '<button type="button" class="btn sm ghost" data-a="tpl-open" title="Все шаблоны сообщений">📋 Шаблоны</button><a class="btn sm ghost" id="waSend" data-a="wa-send" href="#" target="_blank" rel="noopener" title="Открыть чат в приложении WhatsApp">Открыть WhatsApp</a><button type="button" class="btn sm ghost" data-a="emo" data-t="waText" title="Эмодзи" aria-label="Эмодзи">😊</button><button type="button" class="btn sm ghost wa-rec" data-a="wa-rec" title="Записать голосовое сообщение">🎤</button><button type="button" class="btn sm ghost" data-a="wa-attach" title="Прикрепить файл (до 10 МБ)" aria-label="Прикрепить файл">📎 Прикрепить</button><input type="file" id="waAttach" multiple hidden></div></div>'+
     '<div id="cp-tpl" class="cpane" hidden><div class="tpl-list">'+msgTemplates().map(t=>'<button type="button" class="tpl-item" data-a="tpl" data-id="'+esc(t.id)+'" title="'+esc(String(t.text||'').slice(0,300))+'"><b>'+esc(t.name)+'</b><span>'+esc(String(t.text||'').replace(/\s+/g,' ').slice(0,160))+'</span>'+(t.file?'<em>'+fileIcon(t.file)+' '+esc(t.file.name)+'</em>':'')+'</button>').join('')+'</div>'+(isBoss()?'<span class="set-hint" style="margin:0">Свои шаблоны с файлами добавляются в «Настройки → Шаблоны».</span>':'')+'</div>'+
     '<div id="cp-im" class="cpane" hidden><div class="crow" id="imFile"></div><textarea class="inp cmp-ta" id="imText" rows="4" placeholder="Сообщение коллеге по этой сделке. Клиент его не видит."></textarea><div class="crow"><select class="inp" id="imTo" style="width:auto;height:30px;max-width:260px" aria-label="Кому"><option value="">Кому написать…</option>'+team().filter(m=>m.id!==S.me).sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru')).map(m=>'<option value="'+esc(m.id)+'"'+(m.id===(o.imTo||(d.owner!==S.me?d.owner:''))?' selected':'')+'>'+esc(memberName(m.id))+(m.id===d.owner?' · ответственный':'')+'</option>').join('')+'</select><button type="button" class="btn sm primary" data-a="im-send">Отправить сотруднику</button><span class="waTo"></span>'+attBtns('im')+'</div></div>'+
     '<div id="cp-note" class="cpane" hidden><div class="crow" id="noteFile"></div><textarea class="inp cmp-ta" id="noteText" rows="4" placeholder="Что обсудили с клиентом? Примечание видит вся команда."></textarea><div class="crow"><button type="button" class="btn sm primary" data-a="note-add">Добавить примечание</button><span class="waTo"></span>'+attBtns('note')+'</div></div>'+
@@ -3369,8 +3371,10 @@ function attHtml(url,type,name){ if(!url) return ''; const mu=esc(url); type={im
   return '<div><a href="'+mu+'" target="_blank" rel="noopener">📎 '+esc(name||'Файл')+'</a></div>' }
 document.addEventListener('change',async e=>{ const i=e.target; if(!i||!i.dataset||!i.dataset.p||!/Attach$/.test(i.id||'')||!i.files||!i.files[0]||!S.overlay) return; const f=i.files[0], p=i.dataset.p;
   toast('Загружаем «'+f.name+'»…'); try{ attSet(p,await waUploadFile(f)); toast('Файл прикреплён') }catch(err){ toast(err.message) } i.value='' });
-document.addEventListener('change',async e=>{ const i=e.target; if(!i||i.id!=='waAttach'||!i.files||!i.files[0]||!S.overlay) return; const f=i.files[0];
-  toast('Загружаем «'+f.name+'»…'); try{ S.overlay.waFile=await waUploadFile(f); drawWaFile(); toast('Файл прикреплён — нажмите «Отправить»') }catch(err){ toast(err.message) } i.value='' });
+document.addEventListener('change',async e=>{ const i=e.target; if(!i||i.id!=='waAttach'||!i.files||!i.files[0]||!S.overlay) return; const o=S.overlay, fs=[...i.files].slice(0,10); i.value='';
+  if(i.files.length>10) toast('За раз — до 10 файлов, взяли первые 10'); let ok=0;
+  for(const f of fs){ toast('Загружаем «'+f.name+'»'+(fs.length>1?' ('+(ok+1)+' из '+fs.length+')':'')+'…'); try{ const up=await waUploadFile(f); if(S.overlay!==o) return; waAdd(up); ok++; drawWaFile() }catch(err){ toast(err.message) } }
+  if(ok) toast((ok>1?'Прикреплено файлов: '+ok:'Файл прикреплён')+' — нажмите «Отправить»') });
 // Участники сделки: добавить / убрать (с записью в ленте)
 async function dealParts(add,del){ const o=S.overlay; if(!o) return; const d=S.deals[o.id]; if(!d) return;
   if(del&&!add&&!isBoss()&&d.owner!==S.me&&del!==S.me){ toast('Убрать участника может ответственный за сделку или администратор'); return }
@@ -3402,7 +3406,7 @@ async function unpinMsg(i){ const o=S.overlay; if(!o) return; const d=S.deals[o.
 document.addEventListener('paste',async e=>{ const t=e.target; if(!t||t.id!=='waText'||!S.overlay) return;
   const it=[...((e.clipboardData||{}).items||[])].find(x=>x.kind==='file'&&/^image\//.test(x.type)); if(!it) return; e.preventDefault();
   const f=it.getAsFile(); if(!f) return; if(f.size>4*1024*1024){ toast('Картинка больше 4 МБ'); return }
-  toast('Загружаем скриншот…'); try{ S.overlay.waFile=await waUpload(f,f.type==='image/jpg'?'image/jpeg':f.type); drawWaFile(); toast('Скриншот прикреплён — нажмите «Отправить»') }catch(err){ toast(err.message) } });
+  toast('Загружаем скриншот…'); try{ waAdd(await waUpload(f,f.type==='image/jpg'?'image/jpeg':f.type)); drawWaFile(); toast('Скриншот прикреплён — нажмите «Отправить»') }catch(err){ toast(err.message) } });
 // Голосовое: запись с микрофона, WebM/Opus пересобирается в OGG/Opus (так WhatsApp показывает голосовое), затем сразу отправка
 let waRecS=null;
 async function waRec(el){
@@ -3981,7 +3985,8 @@ const A={
   'pin-edit':el=>{ const o=S.overlay; if(!o) return; o.pinEdit=+el.dataset.i; o.pinForce=true; renderDealLive() },
   'pin-cancel':()=>{ const o=S.overlay; if(!o) return; o.pinEdit=null; o.pinForce=true; renderDealLive() },
   'pin-save':async el=>{ const t=$('#pinEdText'); if(!t) return; const v=t.value.trim(); if(!v){ toast('Текст пустой — чтобы убрать, нажмите ✕'); return } el.disabled=true; if(S.overlay) S.overlay.pinForce=true; if(await pinSave(+el.dataset.i,v)) toast('Закреплённое изменено'); else el.disabled=false },
-  'wa-file-del':()=>{ if(S.overlay) S.overlay.waFile=null; drawWaFile() },
+  'wa-file-del':()=>{ const o=S.overlay; if(o) o.waFile=(o.waMore||[]).shift()||null; drawWaFile() },
+  'wa-more-del':el=>{ const o=S.overlay; if(o&&o.waMore) o.waMore.splice(Number(el.dataset.i),1); drawWaFile() },
   'tpl-new':()=>{ if(isBoss()) openOverlay({kind:'tpledit',isNew:true}) },
   'tpl-edit':el=>{ if(isBoss()) openOverlay({kind:'tpledit',id:el.dataset.id}) },
   'tp-file-del':()=>{ S.overlay.file=null; drawTplEdit() },
@@ -4024,8 +4029,12 @@ const A={
   'chat-send':async el=>{ const t=$('#waText'), v=t.value.trim(), wf=S.overlay.waFile||null; if(!v&&!wf){ toast('Напишите сообщение или выберите шаблон'); t.focus(); return }
     if(!sb){ toast('Отправка работает только на сайте'); return }
     el.disabled=true; el.textContent='Отправляем…';
-    try{ const j=await apiChat({deal:S.overlay.id,channel:($('#chatChannel')||{}).value||'whatsapp',text:v,from:S.overlay.waFrom||(($('#waFromSel')||{}).value)||'',to:S.overlay.waTo||'',file:wf}); (j.sent||[{id:j.id,data:j.data}]).forEach(x=>{ if(x.id) S.chat[x.id]=x.data }); t.value=''; S.overlay.waFile=null; drawWaFile(); updateWa(); renderDealLive(true) }
-    catch(e){ toast(e.message) }
+    const o=S.overlay, base={deal:o.id,channel:($('#chatChannel')||{}).value||'whatsapp',from:o.waFrom||(($('#waFromSel')||{}).value)||'',to:o.waTo||''}, put=j=>(j.sent||[{id:j.id,data:j.data}]).forEach(x=>{ if(x.id) S.chat[x.id]=x.data });
+    try{ put(await apiChat(Object.assign({},base,{text:v,file:wf}))); t.value=''; o.waFile=null; drawWaFile(); updateWa();
+      // остальные файлы — по одному, по порядку; что не ушло, остаётся прикреплённым
+      while(o.waMore&&o.waMore.length){ el.textContent='Отправляем… ещё '+o.waMore.length; put(await apiChat(Object.assign({},base,{text:'',file:o.waMore[0]}))); o.waMore.shift(); drawWaFile() }
+      renderDealLive(true) }
+    catch(e){ if(o.waMore&&o.waMore.length&&!o.waFile){ o.waFile=o.waMore.shift(); drawWaFile() } toast(e.message); renderDealLive(true) }
     el.disabled=false; el.textContent='Отправить' },
   'wa-in':async()=>{ const t=$('#waText'), v=t.value.trim(); if(!v){ toast('Вставьте в поле текст ответа клиента'); t.focus(); return }
     t.value=''; if(!await logNote('wa_in',v,{from:clientName(S.deals[S.overlay.id])})) t.value=v; updateWa() },
