@@ -70,8 +70,9 @@ module.exports = async (req, res) => {
     }
     if (a === 'imsg') {
       // Сообщение коллеге по сделке: примечание «💬» в ленте сделки, запись col='imsg' для адресата (видят только он и автор) и push
+      const file = b.file && /^https:\/\/jlundeidupshqltjjrva\.supabase\.co\/storage\/v1\/object\/public\/outgoing\//.test(String(b.file.url || '')) ? b.file : null;
       const text = String(b.text || '').trim().slice(0, 4000), dealId = String(b.deal || ''), to = [...new Set((Array.isArray(b.to) ? b.to : [b.to]).map(String))].filter(x => x && x !== user.id).slice(0, 20);
-      if (!text || !dealId || !to.length) return res.status(400).json({ error: 'Выберите сотрудника и напишите сообщение.' });
+      if ((!text && !file) || !dealId || !to.length) return res.status(400).json({ error: 'Выберите сотрудника и напишите сообщение.' });
       // Писать можно только по сделке, которую сотрудник видит (проверяем его же правами в базе)
       const tok = String(req.headers.authorization || '').replace(/^Bearer /, '');
       const vr = await fetch(URL_ + '/rest/v1/docs?col=eq.deals&id=eq.' + encodeURIComponent(dealId) + '&select=id', { headers: { apikey: ANON, Authorization: 'Bearer ' + tok } }).then(r => r.json()).catch(() => []);
@@ -81,6 +82,7 @@ module.exports = async (req, res) => {
       if (!ok.length) return res.status(400).json({ error: 'Сотрудник не найден или отключён.' });
       const at = new Date().toISOString(), rid = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
       const chatDoc = { deal: dealId, contact: deal.contact || '', owner: deal.owner || '', type: 'imsg', dir: 'int', by: user.id, to: ok, text, at, source: 'crm' };
+      if (file) Object.assign(chatDoc, { media_url: String(file.url), file_name: String(file.name || 'Файл').slice(0, 200), media_type: String(file.type || '').slice(0, 100) });
       const w = await putDoc('chat', 'im_' + rid, chatDoc);
       if (w && w.ok === false) return res.status(500).json({ error: 'Не удалось сохранить сообщение.' });
       // Пишет ответственный (или участник) — адресат становится участником сделки
@@ -93,7 +95,7 @@ module.exports = async (req, res) => {
           await putDoc('deals', dealId, Object.assign({}, cur, { parts, notes })); }
       }
       for (const id of ok) await putDoc('imsg', rid + '-' + id, { by: user.id, to: id, deal: dealId, title: String(deal.title || '').slice(0, 200), text, at });
-      const sentN = await sendPush(ok, { kind: 'staff', title: '💬 ' + (me.name || 'Коллега') + ' · ' + String(deal.title || 'Сделка').slice(0, 60), body: text.slice(0, 180), url: '/#deals?o=deal:' + dealId, tag: 'imsg-' + dealId }).catch(() => 0);
+      const sentN = await sendPush(ok, { kind: 'staff', title: '💬 ' + (me.name || 'Коллега') + ' · ' + String(deal.title || 'Сделка').slice(0, 60), body: (text || '📎 ' + ((file && file.name) || 'Файл')).slice(0, 180), url: '/#deals?o=deal:' + dealId, tag: 'imsg-' + dealId }).catch(() => 0);
       return res.json({ ok: true, to: ok, push: sentN, parts, chat: { id: 'im_' + rid, data: chatDoc } });
     }
     if (a === 'prefs') {

@@ -214,7 +214,11 @@ module.exports = async (req, res) => {
       // Пользователь окна — сотрудник «Брокс» в интеграции Wazzup по API (сотрудники amoCRM живут в другой интеграции Wazzup).
       if (contact) await wzContacts([await wzContactRow(row.data.contact, contact, row.data.owner, b.deal)]).catch(() => {});
       const wid = 'broks-' + user.id, name = String(me.name || 'Сотрудник').slice(0, 150);
-      const open = () => wz('POST', 'iframe', { user: { id: wid, name }, scope: 'card', filter: [{ chatType: 'whatsapp', chatId }], activeChat: { chatType: 'whatsapp', chatId } });
+      // Канал (наш номер) обязателен: без него Wazzup открывает «Просмотреть все диалоги», где писать нельзя
+      const st = await settings(), usable = st.channels.filter(c => c.transport === 'whatsapp' && (!st.use || !st.use.length || st.use.includes(c.id))), live = usable.filter(c => c.state === 'active');
+      const want = normPhone(b.from), ch = (want && live.find(c => normPhone(c.phone) === want)) || live.find(c => contact && c.id === contact.wzch_whatsapp) || live[0] || usable[0];
+      const active = Object.assign({ chatType: 'whatsapp', chatId }, ch ? { channelId: ch.id } : {});
+      const open = () => wz('POST', 'iframe', { user: { id: wid, name }, scope: 'card', filter: [{ chatType: 'whatsapp', chatId }], activeChat: active });
       let r = await open();
       if (!r.ok) { const u = await wz('POST', 'users', [{ id: wid, name }]); r = await open(); if (!r.ok) r.usersStatus = u.status; }
       if (!r.ok || !r.body || !r.body.url) return res.status(400).json({ error: 'Wazzup не открыл чат: ' + wzError(r), users: r.usersStatus });
