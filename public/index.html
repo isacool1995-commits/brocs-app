@@ -102,7 +102,13 @@ body.rail-min .ntf-pop{left:80px}
 .ntf>header h2{font-size:17px;margin-right:auto}
 .ntf-kinds{display:flex;gap:4px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line)}
 .ntf-kinds{align-items:center;font-size:13px;color:var(--muted)}
+.m-aud{display:flex;align-items:center;gap:6px;margin:2px 0}
+.m-aud audio{height:36px;width:260px;max-width:100%}
+.m-aud a{text-decoration:none;color:var(--muted);font-size:16px}
+.m-img{display:block;max-width:240px;max-height:240px;border-radius:8px;margin:2px 0}
+.m-vid{display:block;max-width:280px;max-height:260px;border-radius:8px;margin:2px 0}
 .ntf-dd{position:relative}
+.ntf-all{margin-left:auto}
 .ntf-dd summary{list-style:none;max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ntf-dd summary::-webkit-details-marker{display:none}
 .ntf-dd-pop{position:absolute;top:calc(100% + 4px);left:0;z-index:5;min-width:240px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.2);padding:6px;display:flex;flex-direction:column}
@@ -2922,7 +2928,11 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
     else if(it.kind==='chat'&&it.c.type==='call') h+=callHtml(it.c,tm);
     else if(it.kind==='chat'){ const c=it.c, chl={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'}[c.channel]||c.channel;
       const st={queued:'⏳ в очереди',sent:'✓ отправлено',delivered:'✓✓ доставлено',read:'✓✓ прочитано',failed:'⚠ не доставлено'}[c.status]||'';
-      const media=c.media_url?'<div><a href="'+esc(c.media_url)+'" target="_blank" rel="noopener">📎 '+esc(c.file_name||({image:'Фото',video:'Видео',voice:'Голосовое',document:'Файл'}[c.type]||'Файл'))+'</a></div>':'';
+      const mu=esc(c.media_url||''), isAud=c.type==='voice'||c.type==='audio'||/\.(ogg|oga|opus|m4a|mp3|wav|aac)(\?|$)/i.test(c.media_url||'');
+      const media=!c.media_url?'':isAud?'<div class="m-aud"><audio controls preload="none" src="'+mu+'"></audio><a href="'+mu+'" target="_blank" rel="noopener" title="Открыть файл">⤓</a></div>'
+        :c.type==='image'?'<div><a href="'+mu+'" target="_blank" rel="noopener"><img class="m-img" src="'+mu+'" loading="lazy" alt="Фото"></a></div>'
+        :c.type==='video'?'<div><video class="m-vid" controls preload="none" src="'+mu+'"></video></div>'
+        :'<div><a href="'+mu+'" target="_blank" rel="noopener">📎 '+esc(c.file_name||'Файл')+'</a></div>';
       const who=c.dir==='in'?'':(c.source==='amo'&&c.amoBy?c.amoBy:c.source==='crm'?memberName(c.by):c.source==='phone'?'с телефона':c.source==='amo'?'из amoCRM':'менеджер');
       const ini=String(c.dir==='in'?(c.name||(S.contacts[c.contact]||{}).name||clientName(d)):(who||'М')).trim().charAt(0).toUpperCase()||'•';
       // Сменился наш номер — заголовок, как «[WA] 77059525587» в amoCRM
@@ -3091,6 +3101,14 @@ const NTF_DAYS=14;
 const ntfKey=()=>'broks.ntf.'+S.me;
 function ntfSeen(){ try{ return localStorage.getItem(ntfKey())||'' }catch(e){ return '' } }
 function ntfMark(){ try{ localStorage.setItem(ntfKey(),now()) }catch(e){} }
+const ntfReadKey=()=>'broks.ntfRead.'+S.me;
+function ntfRead(){ if(!S.ntfRead){ try{ S.ntfRead=JSON.parse(localStorage.getItem(ntfReadKey())||'{}')||{} }catch(e){ S.ntfRead={} } } return S.ntfRead }
+function ntfSetRead(keys){ const r=ntfRead(), t=now(); keys.forEach(k=>{ if(k) r[k]=t }); const lim=new Date(Date.now()-NTF_DAYS*864e5).toISOString(); Object.keys(r).forEach(k=>{ if(r[k]<lim) delete r[k] });
+  try{ localStorage.setItem(ntfReadKey(),JSON.stringify(r)) }catch(e){} }
+// Не прочитано ли уведомление
+function ntfIsNew(x){ if(x.kind==='msg'||x.kind==='call') return (x.unread||0)>0; if(x.kind==='mail') return true;
+  return x.at>(ntfRead()[x.key]||'')&&x.at>ntfSeen() }
+const ntfNewCount=x=>x.kind==='msg'||x.kind==='call'?(x.unread||0):x.kind==='mail'?(x.ats||[]).length:0;
 const myDeal=d=>!!d&&(d.owner===S.me||!d.owner);
 const CH_NAMES={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'};
 function chatNtf(c){ const d=S.deals[c.deal], who=c.name||clientName(d), head=d&&d.title?d.title:who;
@@ -3113,37 +3131,37 @@ function notifications(fk){ fk=fk||'all'; if(!S.me) return []; const ck='_ntf_'+
   for(const id in S.chat){ const c=S.chat[id]; if(c.dir==='in'&&c.at&&c.at>=since&&(c.type!=='call'||(c.call||{}).missed)&&myDeal(S.deals[c.deal])){
     const kind=c.type==='call'?'call':'msg'; if(fk!=='all'&&fk!==kind) continue;
     const k=c.deal||('c:'+(c.contact||id)), g=byDeal[k]||(byDeal[k]={last:c,ats:[]}); g.ats.push(c.at); if(c.at>g.last.at) g.last=c } }
-  Object.values(byDeal).forEach(g=>out.push(Object.assign(chatNtf(g.last),{ats:g.ats,kind:g.last.type==='call'?'call':'msg'})));
-  vis('deals').forEach(d=>(d.updatedAt||'')>=since&&(d.notes||[]).forEach(n=>{ if(n.kind==='owner'&&n.to===S.me&&n.by!==S.me&&(n.at||'')>=since) out.push({at:n.at,icon:'👤',title:'Вам передали сделку',text:(d.title||'Без названия')+' · от '+memberName(n.by),deal:d.id,kind:'deal'}) }));
-  Object.values(S.imsg||{}).forEach(m=>{ if(m.to===S.me&&m.by!==S.me&&(m.at||'')>=since) out.push(Object.assign(imNtf(m),{kind:'staff'})) });
+  Object.values(byDeal).forEach(g=>{ const d=S.deals[g.last.deal]; out.push(Object.assign(chatNtf(g.last),{ats:g.ats,kind:g.last.type==='call'?'call':'msg',key:'d:'+(g.last.deal||''),unread:d?Number(d.unread)||0:0})) });
+  vis('deals').forEach(d=>(d.updatedAt||'')>=since&&(d.notes||[]).forEach(n=>{ if(n.kind==='owner'&&n.to===S.me&&n.by!==S.me&&(n.at||'')>=since) out.push({at:n.at,icon:'👤',title:'Вам передали сделку',text:(d.title||'Без названия')+' · от '+memberName(n.by),deal:d.id,kind:'deal',key:'o:'+d.id+':'+n.at}) }));
+  Object.values(S.imsg||{}).forEach(m=>{ if(m.to===S.me&&m.by!==S.me&&(m.at||'')>=since) out.push(Object.assign(imNtf(m),{kind:'staff',key:'i:'+m.deal+':'+m.at})) });
   vis('tasks').forEach(t=>{ if(t.owner!==S.me||t.done) return;
-    if(t.by&&t.by!==S.me&&(t.createdAt||'')>=since) out.push({at:t.createdAt,icon:'📋',title:'Новая задача от '+memberName(t.by),text:t.text,task:t.id,kind:'task'});
-    if(t.due&&t.due<nowIso&&t.due>=since) out.push({at:t.due,icon:'⏰',title:'Задача просрочена',text:t.text,task:t.id,kind:'task'}) });
+    if(t.by&&t.by!==S.me&&(t.createdAt||'')>=since) out.push({at:t.createdAt,icon:'📋',title:'Новая задача от '+memberName(t.by),text:t.text,task:t.id,kind:'task',key:'tn:'+t.id});
+    if(t.due&&t.due<nowIso&&t.due>=since) out.push({at:t.due,icon:'⏰',title:'Задача просрочена',text:t.text,task:t.id,kind:'task',key:'td:'+t.id}) });
   // Непрочитанные письма — одной строкой на отправителя: последнее письмо и число новых
   if(allowedViews().includes('mail')){ const byFrom={}; vis('mail').forEach(m=>{ if(m.folder!=='in'||m.seen||!m.date||m.date<since) return; const k=String((m.from||{}).email||m.id).toLowerCase(), g=byFrom[k]||(byFrom[k]={last:m,ats:[]}); g.ats.push(m.date); if(m.date>g.last.date) g.last=m });
-    Object.values(byFrom).forEach(g=>{ const m=g.last, f=m.from||{}; out.push({at:m.date,icon:'✉',title:'Письмо от '+(f.name||f.email||'неизвестного'),text:m.subject||'(без темы)',mail:m.id,ats:g.ats,kind:'mail'}) }) }
+    Object.values(byFrom).forEach(g=>{ const m=g.last, f=m.from||{}; out.push({at:m.date,icon:'✉',title:'Письмо от '+(f.name||f.email||'неизвестного'),text:m.subject||'(без темы)',mail:m.id,ats:g.ats,kind:'mail',key:'m:'+String(f.email||m.id).toLowerCase()}) }) }
   return VIS[ck]=out.filter(x=>fk==='all'||x.kind===fk).sort((a,b)=>String(b.at)>String(a.at)?1:String(b.at)<String(a.at)?-1:0).slice(0,80) }
 const ntfWhen=iso=>fmtDate(iso)===fmtDate(now())?fmtTime(iso):fmtDate(iso,true);
-const ntfItem=(x,attr,isNew,prev)=>{ const n=x.ats?x.ats.filter(a=>a>(prev||'')).length:0;
-  return '<button type="button" class="ntf-it'+(isNew?' new':'')+'" '+attr+'><span class="ntf-ic" aria-hidden="true">'+x.icon+'</span><span class="grow"><b>'+esc(x.title)+'</b><span class="ntf-tx">'+esc(x.text)+'</span></span><span class="ntf-side"><time class="num">'+esc(ntfWhen(x.at))+'</time>'+(n>1?'<span class="ntf-n num" title="Новых сообщений: '+n+'">'+n+'</span>':'')+'</span></button>' };
+const ntfItem=(x,attr,isNew)=>{ const n=isNew?ntfNewCount(x):0;
+  return '<button type="button" class="ntf-it'+(isNew?' new':'')+'" '+attr+'><span class="ntf-ic" aria-hidden="true">'+x.icon+'</span><span class="grow"><b>'+esc(x.title)+'</b><span class="ntf-tx">'+esc(x.text)+'</span></span><span class="ntf-side"><time class="num">'+esc(ntfWhen(x.at))+'</time>'+(n>0?'<span class="ntf-n num" title="Непрочитанных: '+n+'">'+n+'</span>':'')+'</span></button>' };
 function renderBell(){ const b=$('#bell'); if(!b) return; b.hidden=!S.me; if(!S.me) return;
-  const seen=ntfSeen(), n=S.ntfOpen?0:ntfShown().filter(x=>x.at>seen).length;
+  const n=ntfShown().filter(ntfIsNew).length;
   b.innerHTML=icon('bell')+'<span class="lbl">Уведомления</span>'+(n?'<span class="cnt num">'+(n>99?'99+':n)+'</span>':'');
   b.setAttribute('aria-expanded',String(!!S.ntfOpen)); b.setAttribute('aria-label','Уведомления'+(n?': новых '+n:'')); b.title='Уведомления' }
 function drawNtf(){ const L=$('#ntfLayer'); if(!S.ntfOpen){ L.innerHTML=''; return }
-  const ks=ntfKinds(), items=ntfShown(), prev=S.ntfPrev||''; S.ntfItems=items;
+  const ks=ntfKinds(), items=ntfShown(); S.ntfItems=items; const unread=items.filter(ntfIsNew).length;
   const chips='<div class="ntf-kinds"><span>Показывать:</span><details class="ntf-dd"'+(S.ntfDdOpen?' open':'')+'><summary class="btn sm">'+esc(ntfKindsLabel())+' ▾</summary><div class="ntf-dd-pop">'+
     '<label class="ntf-opt"><input type="checkbox" data-a="ntf-kind" value="all"'+(ks.length?'':' checked')+'><span>Все</span></label>'+
-    NTF_KINDS.filter(k=>k[0]!=='all').map(([k,l])=>{ const n=notifications(k).filter(x=>x.at>prev).length;
+    NTF_KINDS.filter(k=>k[0]!=='all').map(([k,l])=>{ const n=notifications(k).filter(ntfIsNew).length;
       return '<label class="ntf-opt"><input type="checkbox" data-a="ntf-kind" value="'+k+'"'+(ks.includes(k)?' checked':'')+'><span>'+l+'</span>'+(n?'<span class="num">'+n+'</span>':'')+'</label>' }).join('')+
-    '<small>Выбор действует всё время: на счётчик колокольчика и всплывающие окна</small></div></details></div>';
+    '<small>Выбор действует всё время: на счётчик колокольчика и всплывающие окна</small></div></details>'+(unread?'<button type="button" class="btn sm ghost ntf-all" data-a="ntf-readall"'+(S.ntfReading?' disabled':'')+'>'+(S.ntfReading?'Отмечаем…':'✓ Прочитать все ('+unread+')')+'</button>':'')+'</div>';
   const perm=!S.pushOn&&(!('Notification' in window)||Notification.permission!=='granted'||PUSH_OK);
   L.innerHTML='<div class="ntf-scrim" data-a="ntf-close"></div><aside class="ntf" role="dialog" aria-label="Уведомления"><header><h2>Уведомления</h2><button type="button" class="btn sm ghost" data-a="ntf-close" aria-label="Закрыть">✕</button></header>'+
     (S.pushOn||pushOff()||(perm&&!(IS_IOS&&!IS_APP))?'<button type="button" class="ntf-sw" data-a="push-toggle" role="switch" aria-checked="'+!!S.pushOn+'"><span><b>📱 Уведомления на этом устройстве</b><small>'+(S.pushOn?'Включены: приходят, даже когда «Брокс» закрыт':'Выключены')+'</small></span><span class="sw'+(S.pushOn?' on':'')+'"></span></button>'+(S.pushOn?'<button type="button" class="ntf-test" data-a="push-test">Прислать проверочное уведомление</button>':''):perm?'<button type="button" class="ntf-perm" data-a="ntf-perm">🔔 Как получать уведомления на iPhone</button>':'')+
-    chips+'<div class="ntf-list">'+(items.length?items.map((x,i)=>ntfItem(x,'data-a="ntf-go" data-i="'+i+'"',x.at>prev,prev)).join(''):emptyBox('Уведомлений нет','Здесь появятся сообщения клиентов, переданные вам сделки, задачи и письма за последние '+NTF_DAYS+' дней.'))+'</div></aside>' }
+    chips+'<div class="ntf-list">'+(items.length?items.map((x,i)=>ntfItem(x,'data-a="ntf-go" data-i="'+i+'"',ntfIsNew(x))).join(''):emptyBox('Уведомлений нет','Здесь появятся сообщения клиентов, переданные вам сделки, задачи и письма за последние '+NTF_DAYS+' дней.'))+'</div></aside>' }
 setTimeout(()=>pushSync(),4000);
-function ntfToggle(open){ S.ntfDdOpen=false; if(open){ S.ntfPrev=ntfSeen(); S.ntfOpen=true; ntfMark() } else { S.ntfOpen=false; ntfMark() } drawNtf(); renderBell() }
-function ntfOpenItem(x){ if(!x) return; ntfToggle(false);
+function ntfToggle(open){ S.ntfDdOpen=false; S.ntfOpen=!!open; drawNtf(); renderBell() }
+function ntfOpenItem(x){ if(!x) return; ntfSetRead([x.key]); ntfToggle(false);
   if(x.deal&&S.deals[x.deal]) openOverlay({kind:'deal',id:x.deal});
   else if(x.imsg) toast('Эта сделка вам недоступна. Попросите автора открыть доступ.');
   else if(x.task&&S.tasks[x.task]) openOverlay({kind:'task',id:x.task});
@@ -3496,6 +3514,12 @@ const A={
   'ntf-kind':el=>{ let ks=ntfKinds().slice(); const v=el.value;
     if(v==='all') ks=[]; else { if(el.checked) ks.push(v); else ks=ks.filter(k=>k!==v); if(ks.length>=NTF_KINDS.length-1) ks=[] }
     S.ntfKinds=ks; S.ntfDdOpen=true; try{ localStorage.setItem('broks.ntfKinds',JSON.stringify(ks)) }catch(e){} drawNtf(); renderBell(); apiPush('prefs',{kinds:ks}).catch(()=>{}) },
+  'ntf-readall':async()=>{ const xs=ntfShown().filter(ntfIsNew); if(!xs.length) return; S.ntfReading=true; drawNtf(); let fail=0;
+    for(const x of xs){ try{
+      if((x.kind==='msg'||x.kind==='call')&&x.deal&&S.deals[x.deal]){ const d=S.deals[x.deal]; if(can('deals','edit',d)){ if(!await put('deals',x.deal,Object.assign({},d,{unread:0}))) fail++ } else ntfSetRead([x.key]) }
+      else if(x.kind==='mail'){ const k=x.key.slice(2); for(const id of Object.keys(S.mail)){ const m=S.mail[id]; if(m.folder==='in'&&!m.seen&&String((m.from||{}).email||id).toLowerCase()===k){ const full=await mailFull(id); if(full&&!full._lite) await put('mail',id,Object.assign({},full,{seen:true})) } } }
+      else ntfSetRead([x.key]) }catch(e){ fail++ } }
+    S.ntfReading=false; dataChanged(); drawNtf(); renderBell(); toast(fail?'Не все отметились: '+fail:'Все уведомления прочитаны') },
   'ntf-go':el=>ntfOpenItem((S.ntfItems||[])[+el.dataset.i]),
   'ntf-pop':el=>{ const x=S.ntfPops[el.dataset.id]; el.remove(); ntfOpenItem(x) },
   'ntf-perm':()=>{ if(IS_IOS&&!IS_APP){ modal('Уведомления на iPhone','<ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px"><li>Откройте brocs-app.vercel.app в <b>Safari</b>.</li><li>Нажмите «Поделиться» (квадрат со стрелкой) → <b>«На экран Домой»</b>.</li><li>Откройте «Брокс» с этой иконки, войдите и нажмите 🔔 «Получать уведомления».</li></ol><p class="set-hint" style="margin:10px 0 0">Нужен iOS 16.4 или новее. Ярлык из Chrome на iPhone уведомления не получает.</p>','<button class="btn primary" data-a="close">Понятно</button>'); return } pushEnable() },
