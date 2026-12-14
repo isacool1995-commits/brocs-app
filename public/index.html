@@ -1270,6 +1270,12 @@ function dpDraw(){ const inp=DP.inp; if(!inp||!inp.isConnected){ dpClose(); retu
 document.addEventListener('mousedown',e=>{ const i=e.target.closest&&e.target.closest('input[data-due]'); if(i){ e.preventDefault(); if(DP.inp===i&&$('#duePick')) dpClose(); else dpOpen(i); return }
   const b=$('#duePick'); if(b&&!b.contains(e.target)) dpClose() },true);
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&$('#duePick')){ e.stopPropagation(); dpClose() } },true);
+// Фильтры сделок и задач — у каждой вкладки свои (как в amoCRM): новая вкладка открывается без фильтров, обновление вкладки их сохраняет.
+// sessionStorage при «Открыть в новой вкладке» браузер может скопировать, поэтому новую вкладку узнаём по window.name.
+const TAB_KEYS=['broks.df','broks.lf','broks.tf'];
+(()=>{ try{ if(!/^broks-tab-/.test(window.name||'')){ TAB_KEYS.forEach(k=>sessionStorage.removeItem(k)); window.name='broks-tab-'+Math.random().toString(36).slice(2) } }catch(e){} })();
+function tabGet(k){ try{ return sessionStorage.getItem(k) }catch(e){ return null } }
+function tabSet(k,v){ try{ sessionStorage.setItem(k,v) }catch(e){} }
 function toLocalInput(iso){ if(!iso) return ''; const d=new Date(iso); if(isNaN(d)) return ''; const p=n=>String(n).padStart(2,'0');
   return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes()) }
 function dayStart(off){ const d=new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()+(off||0)); return d }
@@ -1732,9 +1738,9 @@ const tile=(k,v,s)=>'<div class="tile"><span class="k">'+k+'</span><span class="
 function plural(n,a,b,c){ n=Math.abs(n)%100; const n1=n%10; if(n>10&&n<20) return c; if(n1>1&&n1<5) return b; if(n1===1) return a; return c }
 
 // ---------- Список сделок с фильтрами ----------
-function lfGet(){ if(!S.lf){ let s={}; try{ s=JSON.parse(localStorage.getItem('broks.lf')||'{}') }catch(e){}
+function lfGet(){ if(!S.lf){ let s={}; try{ s=JSON.parse(tabGet('broks.lf')||'{}') }catch(e){}
   S.lf=Object.assign({stage:'open',period:'all',tag:'',field:'',fval:'',sort:'updatedAt',dir:'desc',cols:[]},s); if(!Array.isArray(S.lf.cols)) S.lf.cols=[] } return S.lf }
-function lfSave(){ try{ localStorage.setItem('broks.lf',JSON.stringify(S.lf)) }catch(e){} }
+function lfSave(){ try{ tabSet('broks.lf',JSON.stringify(S.lf)) }catch(e){} }
 function periodFrom(p){ const d=dayStart(); if(p==='today') return d; if(p==='week') return dayStart(-6);
   if(p==='month'){ d.setDate(1); return d } if(p==='quarter'){ d.setDate(1); d.setMonth(Math.floor(d.getMonth()/3)*3); return d } return null }
 // Теги как в amoCRM: у каждого свой цвет (зависит от текста), подсказки берутся из тегов всех сделок.
@@ -1771,9 +1777,9 @@ const DF_PERIODS=[['all','За всё время'],['today','Сегодня'],['
 const DF_TASKS=[['','Любые'],['none','Без открытых задач'],['overdue','Просроченные'],['today','На сегодня'],['tomorrow','На завтра']];
 const dfBlank=p=>({preset:p||'',created:'all',cFrom:'',cTo:'',updated:'all',stages:[],owners:[],tasks:'',tags:[],bmin:'',bmax:'',f:{}});
 function dfPresetVals(p){ const f=dfBlank(p); if(p==='mine') f.owners=[S.me]; if(p==='won') f.stages=[WON]; if(p==='lost') f.stages=[LOST]; if(p==='cold') f.stages=[COLD]; if(p==='notasks') f.tasks='none'; if(p==='overdue') f.tasks='overdue'; return f }
-function dfGet(){ if(!S.df){ let s={}; try{ s=JSON.parse(localStorage.getItem('broks.df')||'{}') }catch(e){} S.df=Object.assign(dfBlank('open'),s) } return S.df }
+function dfGet(){ if(!S.df){ let s={}; try{ s=JSON.parse(tabGet('broks.df')||'{}') }catch(e){} S.df=Object.assign(dfBlank('open'),s) } return S.df }
 function dfSet(f){ const same=f.preset?[f.preset]:DF_PRESETS.find(([k])=>JSON.stringify(Object.assign({},dfPresetVals(k),{preset:''}))===JSON.stringify(Object.assign({},f,{preset:''})));
-  f.preset=same?same[0]:''; S.df=f; try{ localStorage.setItem('broks.df',JSON.stringify(f)) }catch(e){}
+  f.preset=same?same[0]:''; S.df=f; try{ tabSet('broks.df',JSON.stringify(f)) }catch(e){}
   // Закрытые сделки на доске не видны, поэтому для них сразу показываем список.
   if(f.stages.length&&f.stages.every(s=>s===WON||s===LOST||s===COLD)) S.dealsMode='list' }
 function dfRange(kind,from,to){ if(kind==='today') return [dayStart(),null]; if(kind==='yesterday') return [dayStart(-1),dayStart()];
@@ -1848,9 +1854,9 @@ const TF_BY=[['created','Созданы'],['due','Срок'],['done','Выпол
 const TF_STATUS=[['open','Не завершённые'],['done','Завершённые'],['any','Все']];
 const tfBlank=p=>({preset:p||'',per:'all',pFrom:'',pTo:'',by:'due',types:[],pipes:[],stages:[],status:'open',owners:[],authors:[]});
 function tfPresetVals(p){ const f=tfBlank(p); if(p==='mine') f.owners=[S.me]; if(p==='overdue') f.over=true; if(p==='done') f.status='done'; return f }
-function tfGet(){ if(!S.me) return tfBlank('all'); if(!S.tf){ let x=null; try{ x=JSON.parse(localStorage.getItem('broks.tf')||'null') }catch(e){} S.tf=x?Object.assign(tfBlank(''),x):tfPresetVals('mine') } return S.tf }
+function tfGet(){ if(!S.me) return tfBlank('all'); if(!S.tf){ let x=null; try{ x=JSON.parse(tabGet('broks.tf')||'null') }catch(e){} S.tf=x?Object.assign(tfBlank(''),x):tfPresetVals('mine') } return S.tf }
 function tfSet(f){ const same=f.preset?[f.preset]:TF_PRESETS.find(([k])=>JSON.stringify(Object.assign({},tfPresetVals(k),{preset:''}))===JSON.stringify(Object.assign({},f,{preset:''})));
-  f.preset=same?same[0]:''; S.tf=f; try{ localStorage.setItem('broks.tf',JSON.stringify(f)) }catch(e){}
+  f.preset=same?same[0]:''; S.tf=f; try{ tabSet('broks.tf',JSON.stringify(f)) }catch(e){}
   if(f.status!=='open'&&S.taskMode==='board') S.taskMode='list'; tfLoadDone(f) }
 // Ответственные: «Весь отдел» раскрывается в сотрудников отдела
 function tfOwners(f){ const out=new Set(); (f.owners||[]).filter(Boolean).forEach(v=>{ if(v.startsWith('dept:')) team().filter(m=>(m.dept||'')===v.slice(5)).forEach(m=>out.add(m.id)); else out.add(v) }); return out }
