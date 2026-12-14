@@ -1120,6 +1120,63 @@ module.exports = async (req, res) => {
       if (uniq.length) await bulk(uniq);
       return res.json(Object.assign({ ok: true }, out));
     }
+    if (a === 'bots-import') {
+      // Боты amoCRM → «Брокс». Триггеры (к каким этапам привязаны) не переносим — их подключают в «Воронки».
+      const r = await fetch('https://' + DOMAIN + '/ajax/v4/bots?limit=250&with=text', { headers: { Authorization: 'Bearer ' + TOKEN, 'X-Requested-With': 'XMLHttpRequest' } });
+      if (!r.ok) return res.status(400).json({ error: 'amoCRM не отдал ботов: ' + r.status });
+      const j = await r.json().catch(() => ({})), items = (j._embedded && j._embedded.items) || [];
+      const st = (await getDoc('config', 'amo_struct')) || {}, stageMap = st.stageMap || {}, pipeMap = st.pipeMap || {};
+      const TT = Object.assign({ 1: 'Связаться', 2: 'Встреча' }, await taskTypes().catch(() => ({})));
+      const bots = [], skipped = [];
+      for (const b of items) {
+        let p = {}; try { p = typeof b.text === 'string' ? JSON.parse(b.text) : (b.text || {}); } catch (e) { skipped.push(b.name); continue; }
+        const blocks = {}, keys = Object.keys(p).filter(k => /^\d+$/.test(k)).sort((x, y) => x - y);
+        if (!keys.length) { skipped.push(b.name); continue; }
+        const head = k => 'b' + k;
+        for (const k of keys) {
+          const stp = p[k] || {}, chain = []; let gotoNext = '';
+          for (const q of (stp.question || [])) {
+            const pr = q.params || {};
+            if (q.handler === 'send_external_message') { const m = pr.message || {}; const btns = (Array.isArray(m.buttons) ? m.buttons : []).map(x => typeof x === 'string' ? x : (x && (x.text || x.value)) || '').filter(Boolean);
+              const att = (Array.isArray(m.attachments) ? m.attachments : []).map(x => x && (x.link || x.url || x.name)).filter(Boolean);
+              chain.push({ type: 'msg', text: String(m.text || '') + (att.length ? '\n' + att.join('\n') : ''), buttons: btns }); }
+            else if (q.handler === 'show') chain.push({ type: 'msg', text: String(pr.value || ''), buttons: [] });
+            else if (q.handler === 'send_internal') chain.push({ type: 'note', text: '🔔 Сотруднику: ' + String(pr.message || '') });
+            else if (q.handler === 'action' && pr.name === 'change_status') { const v = pr.params || {}, ps = stageMap[v.value] || (v.value === 142 ? 'won' : v.value === 143 ? 'lost' : ''), pp = pipeMap[v.pipeline_id] || 'main';
+              chain.push(ps ? { type: 'stage', to: pp + '|' + ps } : { type: 'note', text: 'Смена этапа (этап не найден в «Брокс»)' }); }
+            else if (q.handler === 'action') chain.push({ type: 'note', text: 'Действие amoCRM «' + (pr.name || '') + '» (не переносится)' });
+            else if (q.handler === 'trigger') { const t = pr.trigger || {}, ss = t.settings || {};
+              if (t.action === 'create_task') { const mins = (Number(ss['deadline-days']) || 0) * 1440 + (Number(ss['deadline-hours']) || 0) * 60 + (Number(ss['deadline-minutes']) || 0);
+                chain.push({ type: 'task', ttype: ss.task_type_name || TT[ss.task_type] || 'Связаться', text: String(ss.task_text || ''), owner: 'deal', due: '', dueMin: mins }); }
+              else chain.push({ type: 'note', text: 'Действие amoCRM «' + (t.action || '') + '» (не переносится)' }); }
+            else if (q.handler === 'waits') { const conds = [];
+              for (const c of (pr.conditions || [])) { const e = c.event || {}, to = c.action && c.action.step != null ? head(c.action.step) : '';
+                if (e.source === 'timer') conds.push({ t: 'timer', m: Math.round((Number(e.delay) || 0) / 60), next: to });
+                else if (e.source === 'message') conds.push({ t: 'reply', next: to }); }
+              chain.push({ type: 'wait', conds }); }
+            else if (q.handler === 'goto') gotoNext = pr.step != null ? head(pr.step) : '';
+            else if (q.handler === 'conditions') { const first = ((pr.conditions || [])[0] || {}), to = first.result && first.result[0] && first.result[0].params && first.result[0].params.step;
+              chain.push({ type: 'note', text: 'Условие amoCRM по полям (перенесено упрощённо)' }); if (to != null) gotoNext = head(to); }
+          }
+          // ответ клиента на кнопки (answer → buttons): прерыватель с ветками по тексту кнопки и «иначе»
+          const ans = (stp.answer || []).find(x => x.handler === 'buttons');
+          if (ans) { const conds = [];
+            for (const o of (ans.params || [])) { const g = (o.params || []).find(x => x.handler === 'goto'), to = g && g.params && g.params.step != null ? head(g.params.step) : '';
+              if (o.type === 'else') conds.push({ t: 'reply', next: to }); else [o.value].concat(o.synonyms || []).filter(Boolean).forEach(v => conds.push({ t: 'text', v: String(v), next: to })); }
+            // «иначе» — последним, чтобы сначала проверялись кнопки
+            conds.sort((x, y) => (x.t === 'reply') - (y.t === 'reply')); chain.push({ type: 'wait', conds }); }
+          if (!chain.length) chain.push({ type: 'note', text: 'Пустой шаг' });
+          chain.forEach((x, i) => { const id = i ? head(k) + '_' + i : head(k); if (x.type !== 'wait') x.next = i < chain.length - 1 ? head(k) + '_' + (i + 1) : gotoNext; blocks[id] = x; });
+        }
+        // ссылки на несуществующие шаги — в «конец»
+        Object.values(blocks).forEach(x => { if (x.next && !blocks[x.next]) x.next = ''; (x.conds || []).forEach(c => { if (c.next && !blocks[c.next]) c.next = ''; }); });
+        bots.push({ id: 'amo_bot_' + b.id, name: b.name || ('Salesbot ' + b.id), start: head(keys[0]), blocks, amoId: b.id });
+      }
+      const cur = ((await getDoc('config', 'bots')) || {}).list || [];
+      const list = cur.filter(x => !String(x.id).startsWith('amo_bot_')).concat(bots);
+      await putDoc('config', 'bots', { list });
+      return res.json({ ok: true, imported: bots.length, skipped, names: bots.map(x => x.name) });
+    }
     if (a === 'deal-contacts') {
       // Дополнить уже перенесённые сделки остальными контактами из amoCRM (раньше переносился только основной)
       const page = Math.max(1, Number(req.query.page) || 1);
