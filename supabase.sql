@@ -1025,3 +1025,21 @@ begin
   select count(*) into n from u;
   return jsonb_build_object('ok', n, 'skip', jsonb_array_length(p_rows) - n);
 end $$;
+-- Контакты и компания сделки видны всем, кто видит саму сделку (иначе у менеджера «Загружаем…» вместо второго и третьего контакта)
+create or replace function public.linked_deal_view(p_col text, p_id text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from docs d where d.col = 'deals'
+    and (case when p_col = 'companies' then d.data->>'company' = p_id
+              else d.data->>'contact' = p_id or d.data->'contacts' ? p_id end)
+    and public.can_do('deals', 'view', d.data))
+$$;
+revoke all on function public.linked_deal_view(text, text) from public, anon;
+grant execute on function public.linked_deal_view(text, text) to authenticated;
+
+create or replace function public.docs_by_ids(p_col text, p_ids text[])
+returns table(id text, data jsonb)
+language sql stable security definer set search_path = public as $$
+  select d.id, public.docs_lite(p_col, 'lite', d.data) from public.docs d
+  where d.col = p_col and d.id = any(p_ids[1:1000])
+    and (public.docs_can_view(p_col, d.data) or (p_col in ('contacts', 'companies') and public.linked_deal_view(p_col, d.id)))
+$$;
