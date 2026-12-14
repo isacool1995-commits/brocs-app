@@ -1936,8 +1936,8 @@ window.addEventListener('scroll',()=>{ if(S.view!=='deals'&&S.view!=='tasks') re
 async function tasksMove(to){ const ids=[...(S.tkSel||[])].filter(id=>S.tasks[id]&&!S.tasks[id].done&&S.tasks[id].owner!==to);
   if(!ids.length){ toast('Нечего передавать: задачи уже у этого сотрудника или нет прав'); return }
   confirmBox('Передать '+ids.length+' '+plural(ids.length,'задачу','задачи','задач')+' сотруднику '+memberName(to)+'?','Передать',async()=>{ let ok=0;
-    const set={owner:to,movedBy:S.me,movedAt:now()}; toast('Передаём '+ids.length+'…'); const res=await bulkPut('tasks',ids.map(id=>({id,set}))); ok=res.ok; ids.forEach(id=>{ S.tasks[id]=Object.assign({},S.tasks[id],set) });
-    if(S.tkSel) S.tkSel.clear(); dataChanged(); render(true); if(ok) toast('Передано задач: '+ok+' → '+memberName(to)) },'Задачи сменят ответственного. Вернуть можно так же, выбрав их и передав обратно.') }
+    const set={owner:to,movedBy:S.me,movedAt:now()}; toast('Передаём '+ids.length+'…'); const res=await bulkPut('tasks',ids.map(id=>({id,set}))); ok=res.ok; if(ok===ids.length) ids.forEach(id=>{ S.tasks[id]=Object.assign({},S.tasks[id],set) });
+    if(S.tkSel) S.tkSel.clear(); dataChanged(); render(true); const miss=ids.length-ok; toast(ok?'Передано задач: '+ok+' → '+memberName(to)+(miss?'. Не передано: '+miss+' (нет прав на эти задачи)':''):'Задачи не переданы: нет прав на выбранные задачи или они уже удалены. Обновите страницу и попробуйте ещё раз') },'Задачи сменят ответственного. Вернуть можно так же, выбрав их и передав обратно.') }
 // Массово изменить записи через docs_bulk: rows=[{id,set,add_notes}], пачками по 300. Возвращает {ok,skip}.
 async function bulkPut(col,rows,onStep){ let ok=0, skip=0;
   for(let i=0;i<rows.length;i+=300){ const part=rows.slice(i,i+300); const {data,error}=await sb.rpc('docs_bulk',{p_col:col,p_rows:part}); if(error){ toast(errText(error)); break }
