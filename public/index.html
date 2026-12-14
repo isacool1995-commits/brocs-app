@@ -2540,7 +2540,7 @@ function drawMailBoxes(){ const boxes=S.boxes||[];
     '<div class="grid2"><label class="f">Сервер SMTP<input class="inp" id="mb-smtp" placeholder="smtp.mail.ru"></label><label class="f">Порт SMTP<input class="inp num" id="mb-smtp-port" type="number" value="465"></label></div></div>',
     '<button class="btn" data-a="close">Закрыть</button><button class="btn primary" data-a="mail-box-add">Проверить и подключить</button>') }
 // ---------- Настройки ----------
-const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония'],['amo','Перенос из amoCRM'],['tpl','Шаблоны'],['ai','ИИ-помощник'],['integ','Интеграции']];
+const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['backup','Резервное копирование'],['messaging','Мессенджеры'],['pbx','Телефония'],['amo','Перенос из amoCRM'],['tpl','Шаблоны'],['ai','ИИ-помощник'],['integ','Интеграции']];
 // Связь с ProfitBot считаем рабочей, если от него пришло хотя бы одно событие (тест или сообщение).
 const msgCfg=()=>(S.config&&S.config.messaging)||{};
 // Wazzup и ProfitBot работают одновременно: Wazzup — каналы из кабинета Wazzup, ProfitBot — номера из «Настройки → Мессенджеры».
@@ -2895,7 +2895,7 @@ const TIMEZONES=[['Asia/Almaty','(GMT +05:00) Алматы, Астана'],['Asi
 function vSettings(){
   if(!isBoss()) return '<div class="vh"><h1>Настройки</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Настройки меняет администратор.')+'</div>';
   const t=SET_TABS.some(x=>x[0]===S.setTab)?S.setTab:'general';
-  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging,pbx:vSetPbx,amo:vSetAmo,tpl:vSetTpl,ai:vSetAi,integ:vSetInteg}[t])()+'</div></div>' }
+  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,backup:vSetBackup,messaging:vSetMessaging,pbx:vSetPbx,amo:vSetAmo,tpl:vSetTpl,ai:vSetAi,integ:vSetInteg}[t])()+'</div></div>' }
 function vSetGeneral(){ const g=gen();
   const sel=(k,opts,v)=>'<select class="inp" id="g-'+k+'" data-a="gen-set" data-k="'+k+'">'+opts.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v)===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select>';
   const row=(l,c)=>'<label class="set-row"><span>'+l+'</span>'+c+'</label>';
@@ -2920,6 +2920,11 @@ function vSetUsers(){ const ms=list('members').sort((a,b)=>(a.createdAt||'').loc
   h+='<section class="panel"><header><h2>Отделы</h2><span class="pill num">'+departments().length+'</span></header><div class="body">'+departments().map(d=>{ const n=team().filter(m=>m.dept===d.id).length;
     return '<div class="row" data-a="open-dept" data-id="'+esc(d.id)+'"><div class="grow"><div class="t">'+esc(d.name)+'</div><div class="m">'+n+' '+plural(n,'сотрудник','сотрудника','сотрудников')+'</div></div><span class="btn sm ghost">Изменить</span></div>' }).join('')+'</div></section>';
   return h+rolesPanel() }
+// Резервное копирование: файл с данными, таблица сделок, ночная копия в Google Диск
+function vSetBackup(){ let h='<div class="vh"><h1>Резервное копирование</h1></div>';
+  h+='<section class="panel"><header><h2>Копия данных</h2></header><div class="permx" style="border-top:0"><p class="set-hint" style="margin:0">Скачайте все данные CRM одним файлом: сделки, клиентов, задачи, воронки, отделы и права. Сделки можно отдельно выгрузить таблицей для Excel. Храните копию в надёжном месте.</p><div class="crow"><button class="btn primary" data-a="backup-json">Скачать все данные</button><button class="btn" data-a="backup-csv">Сделки в Excel (CSV)</button></div>'+
+    '<div class="crow" style="border-top:1px solid var(--line);padding-top:10px"><span class="grow"><b>Ночная копия в Google Диск</b><span class="set-hint" style="display:block;margin:0">Каждую ночь с 00:00 до 06:00 сама сохраняет все данные CRM в ваш Google Диск — компьютер может быть выключен.</span></span><button class="btn" data-a="gd-open">Настроить</button></div></div></section>';
+  return h }
 function vSetSecurity(){ const s=secCfg(); loadMyIp();
   let h='<div class="vh"><h1>Безопасность</h1></div>';
   h+='<section class="panel"><header><h2>Белый список IP-адресов</h2><label class="chk-l"><input type="checkbox" id="sec-ip" data-a="sec-ip"'+(s.ipEnabled?' checked':'')+'> Включён</label></header><div class="permx" style="border-top:0">'+
@@ -2929,8 +2934,6 @@ function vSetSecurity(){ const s=secCfg(); loadMyIp();
     (s.ips.length?'<div class="chips">'+s.ips.map(ip=>'<span class="chk-l num" style="cursor:default">'+esc(ip)+'<button class="btn sm ghost" style="height:22px;padding:0 6px" data-a="ip-del" data-v="'+esc(ip)+'" aria-label="Удалить '+esc(ip)+'">✕</button></span>').join('')+'</div>':'<p class="set-hint" style="margin:0">Список пуст.</p>')+
     (s.ipEnabled&&!s.ips.length?'<p class="notice warn" style="margin:0">Список включён, но в нём нет адресов: сейчас сотрудники не видят никаких данных.</p>':'')+
     '</div></section>';
-  h+='<section class="panel"><header><h2>Резервное копирование</h2></header><div class="permx" style="border-top:0"><p class="set-hint" style="margin:0">Скачайте все данные CRM одним файлом: сделки, клиентов, задачи, воронки, отделы и права. Сделки можно отдельно выгрузить таблицей для Excel. Храните копию в надёжном месте.</p><div class="crow"><button class="btn primary" data-a="backup-json">Скачать все данные</button><button class="btn" data-a="backup-csv">Сделки в Excel (CSV)</button></div>'+
-    '<div class="crow" style="border-top:1px solid var(--line);padding-top:10px"><span class="grow"><b>Ночная копия в Google Диск</b><span class="set-hint" style="display:block;margin:0">Каждую ночь с 00:00 до 06:00 сама сохраняет все данные CRM в ваш Google Диск — компьютер может быть выключен.</span></span><button class="btn" data-a="gd-open">Настроить</button></div></div></section>';
   return h }
 function rolesPanel(){ const rs=roles(); const sel=rs.find(r=>r.id===S.roleSel)||rs[0]; const adm=sel.id==='r_admin';
   let h='<div class="vh" style="margin-top:8px"><h2 style="font-size:19px;font-weight:800;margin-right:auto">Права доступа</h2><button class="btn" data-a="role-add">+ Профиль</button></div>';
