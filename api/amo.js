@@ -1052,6 +1052,32 @@ module.exports = async (req, res) => {
       if (rows.length) await bulk(rows);
       return res.json({ ok: true, mode, page, got: tasks.length, saved: rows.length, added: rows.filter(r => !had.has(r.id)).length, unmapped, done: tasks.length < 250 });
     }
+    if (a === 'phone-hunt') {
+      const ids = String(req.query.ids || '').split(',').filter(x => /^a[0-9]+$/.test(x)).slice(0, 10), dry = req.query.dry === '1';
+      const ours = new Set(((await ourLines().catch(() => [])) || []).map(x => normPhone(x)).filter(Boolean));
+      const out = [];
+      for (const id of ids) {
+        const d = await getDoc('deals', id); if (!d) { out.push({ id, err: 'нет сделки' }); continue; }
+        let items; try { items = await timelineAll(id.slice(1)); } catch (e) { out.push({ id, err: e.message }); continue; }
+        const inc = items.filter(x => x && x.type === 89), found = {}, where = {};
+        // ищем номер в источнике чата и во входящих сообщениях: структура у интеграций разная, поэтому просматриваем всё текстом
+        const scan = (obj, tag) => { const txt = JSON.stringify(obj || {}); (txt.match(/(?:\+?7|8)[ \-()]*\d{3}[ \-()]*\d{3}[ \-]*\d{2}[ \-]*\d{2}/g) || []).forEach(m => { const p = normPhone(m); if (p && p.length === 11 && !ours.has(p)) { found[p] = (found[p] || 0) + 1; where[p] = where[p] || tag; } }); };
+        Object.values(items.chats || {}).forEach(c => scan(c, 'chat'));
+        inc.forEach(x => scan(x.data && (x.data.author || x.data.contact || x.data.source || x.data), 'msg'));
+        const best = Object.keys(found).sort((p, q) => found[q] - found[p])[0] || '';
+        const keys = [...new Set(Object.values(items.chats || {}).flatMap(c => Object.keys(c || {})))].slice(0, 30);
+        const row = { id, inc: inc.length, phones: Object.keys(found).length, best: best ? best.slice(0, 4) + '…' + best.slice(-2) : '', where: where[best] || '', chatKeys: keys };
+        if (best && !dry) {
+          const cid = d.contact; const cur = cid ? await getDoc('contacts', cid) : null;
+          if (cur) { await putDoc('contacts', cid, Object.assign({}, cur, { phone: '+' + best, phoneNorm: best })); row.saved = 'contact'; }
+          else { const nid = 'ph' + best; const ex = await getDoc('contacts', nid);
+            await putDoc('contacts', nid, Object.assign({ name: (inc[0] && inc[0].data && inc[0].data.author && inc[0].data.author.name) || '+' + best, owner: d.owner || '', createdAt: new Date().toISOString() }, ex || {}, { phone: '+' + best, phoneNorm: best }));
+            await putDoc('deals', id, Object.assign({}, d, { contact: nid })); row.saved = 'new'; }
+        }
+        out.push(row);
+      }
+      return res.json({ ok: true, out });
+    }
     if (a === 'fix-contacts') {
       const ids = String(req.query.ids || '').split(',').filter(x => /^a[0-9]+$/.test(x)).slice(0, 50);
       if (!ids.length) return res.json({ ok: true, got: 0 });
