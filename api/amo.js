@@ -1063,10 +1063,14 @@ module.exports = async (req, res) => {
         // ищем номер в источнике чата и во входящих сообщениях: структура у интеграций разная, поэтому просматриваем всё текстом
         const scan = (obj, tag) => { const txt = JSON.stringify(obj || {}); (txt.match(/(?:\+?7|8)[ \-()]*\d{3}[ \-()]*\d{3}[ \-]*\d{2}[ \-]*\d{2}/g) || []).forEach(m => { const p = normPhone(m); if (p && p.length === 11 && !ours.has(p)) { found[p] = (found[p] || 0) + 1; where[p] = where[p] || tag; } }); };
         Object.values(items.chats || {}).forEach(c => scan(c, 'chat'));
+        // заявка из «Неразобранного»: в metadata бывает номер клиента
+        const uids = [...new Set(Object.values(items.chats || {}).map(c => c && c.unsorted_uid).filter(Boolean))];
+        for (const u of uids.slice(0, 2)) { const ur = await amo('leads/unsorted/' + u).catch(() => null); if (ur) scan(ur, 'unsorted'); }
+        const shape = o => o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).slice(0, 12).map(([k, v]) => [k, v && typeof v === 'object' ? shape(v) : typeof v === 'string' ? 's' + v.length + (/^[+0-9 ()-]{10,}$/.test(v) ? 'P' : '') : typeof v])) : typeof o;
         inc.forEach(x => scan(x.data && (x.data.author || x.data.contact || x.data.source || x.data), 'msg'));
         const best = Object.keys(found).sort((p, q) => found[q] - found[p])[0] || '';
         const keys = [...new Set(Object.values(items.chats || {}).flatMap(c => Object.keys(c || {})))].slice(0, 30);
-        const row = { id, inc: inc.length, phones: Object.keys(found).length, best: best ? best.slice(0, 4) + '…' + best.slice(-2) : '', where: where[best] || '', chatKeys: keys };
+        const row = { id, uids: uids.length, shape: req.query.shape === '1' ? shape(Object.values(items.chats || {})[0]) : undefined, inc: inc.length, phones: Object.keys(found).length, best: best ? best.slice(0, 4) + '…' + best.slice(-2) : '', where: where[best] || '', chatKeys: keys };
         if (best && !dry) {
           const cid = d.contact; const cur = cid ? await getDoc('contacts', cid) : null;
           if (cur) { await putDoc('contacts', cid, Object.assign({}, cur, { phone: '+' + best, phoneNorm: best })); row.saved = 'contact'; }
