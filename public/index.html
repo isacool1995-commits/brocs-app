@@ -234,7 +234,8 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .sug-it:hover{background:var(--accent-soft)}
 .sug-hint{font-size:11px;color:var(--muted)}
 #dialW{position:fixed;right:18px;bottom:18px;z-index:39;display:flex;flex-direction:column-reverse;align-items:flex-end;gap:10px}
-.dial-fab{width:52px;height:52px;border-radius:50%;border:0;background:#2F9E44;color:#fff;font-size:22px;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.25)}
+.dial-fab{width:52px;height:52px;border-radius:50%;border:0;background:#2F9E44;color:#fff;font-size:22px;cursor:grab;box-shadow:0 8px 22px rgba(0,0,0,.25);touch-action:none}
+#dialW.drag .dial-fab{cursor:grabbing;opacity:.85}
 .dial-fab.on{background:var(--muted);font-size:18px}
 .dial-pad{width:240px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px rgba(0,0,0,.25);padding:12px;display:flex;flex-direction:column;gap:10px}
 .dial-pad .inp{height:40px;font-size:18px;text-align:center}
@@ -1421,7 +1422,7 @@ window.addEventListener('hashchange',()=>{ readHash(); if(S.pendingOpen&&S.overl
 function go(v){ if(S.overlay&&S.overlay.kind==='deal'){ S.overlay=null; $('#overlay').innerHTML='' } S.view=v; render(true); syncHash(); window.scrollTo(0,0) }
 
 // ---------- отрисовка ----------
-function render(force){ dataChanged(); setTimeout(()=>drawAi(),0); if(S.view!=='deals'&&S.bulk) S.bulk=null; setTimeout(bulkBar,0);
+function render(force){ dataChanged(); setTimeout(dialDraw,0); setTimeout(()=>drawAi(),0); if(S.view!=='deals'&&S.bulk) S.bulk=null; setTimeout(bulkBar,0);
   const main=$('#main'); const a=document.activeElement;
   if(!force&&a&&main.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){ pendingRender=true; return }
   // Доску тянут мышью — перерисуем, когда отпустят
@@ -3255,24 +3256,37 @@ function confirmBox(text,yesLabel,onYes,note){ if(note==null) note='Это де�
   confirmBox.cb=onYes; $('#confirmLayer [data-a="confirm-yes"]').focus() }
 // Левое меню сворачивается до иконок кнопкой внизу; выбор помним в этом браузере.
 // Номеронабиратель: кнопка ☎ справа внизу, пока открыта сделка
-function dialDraw(){ let w=document.getElementById('dialW'); const on=document.body.classList.contains('deal-open')&&!!S.me;
+function dialDraw(){ let w=document.getElementById('dialW'); const on=!!S.me&&!!sb;
   if(!on){ if(w) w.remove(); S.dialOpen=false; return }
-  if(!w){ w=document.createElement('div'); w.id='dialW'; document.body.appendChild(w) }
+  if(!w){ w=document.createElement('div'); w.id='dialW'; document.body.appendChild(w); dialPlace(w) }
+  const key=(S.dialOpen?'1':'0')+'|'+SIP.state; if(w.dataset.k===key) return; w.dataset.k=key; // перерисовка только при смене состояния — иначе сбивается набор
   const keys=['1','2','3','4','5','6','7','8','9','*','0','#'];
-  w.innerHTML='<button type="button" class="dial-fab'+(S.dialOpen?' on':'')+'" data-a="dial-toggle" title="Набрать номер" aria-label="Набрать номер">'+(S.dialOpen?'✕':'📞')+'</button>'+
+  w.innerHTML='<button type="button" class="dial-fab'+(S.dialOpen?' on':'')+'" data-a="dial-toggle" title="Набрать номер · можно перетащить" aria-label="Набрать номер">'+(S.dialOpen?'✕':'📞')+'</button>'+
     (S.dialOpen?'<div class="dial-pad" role="dialog" aria-label="Набрать номер"><input class="inp num" id="dialNum" inputmode="tel" placeholder="+7 7__ ___ __ __" value="'+esc(S.dialNum||'')+'">'+
       '<div class="dial-keys">'+keys.map(k=>'<button type="button" data-a="dial-key" data-v="'+k+'">'+k+'</button>').join('')+'</div>'+
       '<div class="dial-act"><button type="button" class="btn sm ghost" data-a="dial-back" title="Стереть">⌫</button><button type="button" class="btn sm dial-go" data-a="dial-call">📞 Позвонить</button></div>'+
       '<small>'+(SIP.state==='on'?'Звонок пойдёт через телефон в браузере':'Сначала зазвонит ваш внутренний номер, затем — набранный')+'</small></div>':'') }
-async function dialCall(){ const i=$('#dialNum'), ph=normPhone((i||{}).value||''); if(!ph){ toast('Наберите номер'); if(i) i.focus(); return }
+// Место кнопки: {r,b} — отступ от правого и нижнего края; перетаскивание с порогом 5 px, чтобы клик оставался кликом
+function dialPos(){ try{ return JSON.parse(localStorage.getItem('broks.dialPos')||'null') }catch(e){ return null } }
+function dialPlace(w){ const p=dialPos(); if(!p) return; w.style.right=Math.max(4,Math.min(innerWidth-60,p.r))+'px'; w.style.bottom=Math.max(4,Math.min(innerHeight-60,p.b))+'px' }
+let dialDrag=null, dialMoved=false;
+document.addEventListener('pointerdown',e=>{ const fab=e.target.closest&&e.target.closest('.dial-fab'); if(!fab||e.button!==0) return; const w=document.getElementById('dialW'), r=w.getBoundingClientRect();
+  dialDrag={x:e.clientX,y:e.clientY,r:innerWidth-r.right,b:innerHeight-r.bottom,id:e.pointerId}; dialMoved=false });
+document.addEventListener('pointermove',e=>{ if(!dialDrag||e.pointerId!==dialDrag.id) return; const dx=e.clientX-dialDrag.x, dy=e.clientY-dialDrag.y; if(!dialMoved&&Math.hypot(dx,dy)<5) return;
+  dialMoved=true; const w=document.getElementById('dialW'); if(!w) return; w.classList.add('drag');
+  w.style.right=Math.max(4,Math.min(innerWidth-60,dialDrag.r-dx))+'px'; w.style.bottom=Math.max(4,Math.min(innerHeight-60,dialDrag.b-dy))+'px' });
+document.addEventListener('pointerup',e=>{ if(!dialDrag) return; const w=document.getElementById('dialW'); dialDrag=null; if(!w) return; w.classList.remove('drag');
+  if(dialMoved){ try{ localStorage.setItem('broks.dialPos',JSON.stringify({r:parseInt(w.style.right),b:parseInt(w.style.bottom)})) }catch(err){} } });
+// после перетаскивания клик по кнопке не открывает клавиатуру
+document.addEventListener('click',e=>{ if(dialMoved&&e.target.closest&&e.target.closest('.dial-fab')){ e.stopPropagation(); e.preventDefault(); dialMoved=false } },true);
+async function padCall(){ const i=$('#dialNum'), ph=normPhone((i||{}).value||''); if(!ph){ toast('Наберите номер'); if(i) i.focus(); return }
   const o=S.overlay, deal=o&&o.kind==='deal'&&!o.isNew?o.id:'';
   if(SIP.state==='on'){ sipCall(ph,deal); S.dialOpen=false; dialDraw(); return }
-  if(!deal){ toast('Откройте сделку'); return }
   try{ const j=await apiPbx('call',{deal,phone:ph}); toast(j.via==='mobile'?'Сначала зазвонит ваш мобильный '+fmtPhone(j.mob)+'. Ответьте — АТС соединит с номером':'Звоним: сначала зазвонит ваш номер '+j.ext+', затем '+fmtPhone(ph));
     callBar({dir:'out',phone:j.to,uuid:j.uuid||'',ext:j.ext,deal}); S.dialOpen=false; dialDraw() }
   catch(e){ toast(e.message) } }
 document.addEventListener('input',e=>{ if(e.target&&e.target.id==='dialNum') S.dialNum=e.target.value });
-document.addEventListener('keydown',e=>{ if(e.target&&e.target.id==='dialNum'&&e.key==='Enter'){ e.preventDefault(); dialCall() } });
+document.addEventListener('keydown',e=>{ if(e.target&&e.target.id==='dialNum'&&e.key==='Enter'){ e.preventDefault(); padCall() } });
 // Сделка открыта — меню сворачивается до значков (как в amoCRM), закрыта — возвращается как было
 new MutationObserver(()=>{ const on=!!document.querySelector('#overlay .drawer.page'); document.body.classList.toggle('deal-open',on); if(!on) document.body.classList.remove('rail-open'); dialDraw() }).observe(document.getElementById('overlay'),{childList:true});
 function setRailMin(on,save){ document.body.classList.toggle('rail-min',on); const b=$('#railTgl');
@@ -3468,10 +3482,10 @@ const A={
   tpl:el=>{ const t=msgTemplates().find(x=>x.id===el.dataset.id); if(t) applyTpl(t) },
   'wa-rec':el=>waRec(el),
   'part-del':el=>dealParts(null,el.dataset.id),
-  'dial-toggle':()=>{ S.dialOpen=!S.dialOpen; if(S.dialOpen&&!S.dialNum){ const o=S.overlay, d=o&&S.deals[o.id], p=d&&dealPhone(d); if(p) S.dialNum='+'+p } dialDraw(); if(S.dialOpen){ const i=$('#dialNum'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length) } } },
+  'dial-toggle':()=>{ S.dialOpen=!S.dialOpen; if(S.dialOpen){ const o=S.overlay, d=o&&o.kind==='deal'&&S.deals[o.id], p=d&&dealPhone(d); if(p&&!S.dialNum) S.dialNum='+'+p } dialDraw(); if(S.dialOpen){ const i=$('#dialNum'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length) } } },
   'dial-key':el=>{ const i=$('#dialNum'); S.dialNum=((i&&i.value)||'')+el.dataset.v; if(i){ i.value=S.dialNum; i.focus() } },
   'dial-back':()=>{ const i=$('#dialNum'); S.dialNum=((i&&i.value)||'').slice(0,-1); if(i){ i.value=S.dialNum; i.focus() } },
-  'dial-call':()=>dialCall(),
+  'dial-call':()=>padCall(),
   'wa-attach':()=>{ const i=$('#waAttach'); if(i){ i.value=''; i.click() } },
   'msg-pin':el=>pinMsg(el.dataset.id,el.dataset.kind),
   'pin-del':el=>unpinMsg(+el.dataset.i),

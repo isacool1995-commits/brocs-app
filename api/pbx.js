@@ -217,9 +217,10 @@ module.exports = async (req, res) => {
       const b = body(req);
       const ext = String(me.ext || '').trim(), mob = normPhone(me.mob);
       if (!ext && !mob) return res.status(400).json({ error: 'Вам не указан ни мобильный для звонков, ни внутренний номер onlinePBX. Администратор задаёт их в «Настройки → Пользователи».' });
-      const row = await dealAs(token, b.deal);
-      if (!row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
-      const contact = row.data.contact ? await getDoc('contacts', row.data.contact) : null;
+      // Сделка необязательна: с трубки ☎ можно набрать любой номер
+      const row = b.deal ? await dealAs(token, b.deal) : null;
+      if (b.deal && !row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
+      const contact = row && row.data.contact ? await getDoc('contacts', row.data.contact) : null;
       const to = normPhone(b.phone) || normPhone(contact && (contact.phoneNorm || contact.phone));
       if (!to) return res.status(400).json({ error: 'У контакта нет телефона. Впишите его в поле «Телефон контакта» и сохраните.' });
       const j = await pbx('call/now.json', mob ? { from: mob, to, from_orig_number: to, from_orig_name: 'Брокс: клиент' } : { from: ext, to });
@@ -229,7 +230,7 @@ module.exports = async (req, res) => {
         const msg = CALL_ERRORS[j.errorCode] || (offline && !mob ? 'Ваш внутренний номер ' + ext + ' сейчас не в сети. Включите телефон в браузере: слева внизу «Телефон» → «Подключить», и повторите звонок.' : '');
         return res.status(400).json({ error: msg || j.comment || 'onlinePBX не начал звонок' + (j.errorCode ? ' (' + j.errorCode + ')' : '') });
       }
-      await rememberDial(to, row.id, user.id).catch(() => {});
+      if (row) await rememberDial(to, row.id, user.id).catch(() => {});
       return res.json({ ok: true, ext, to, via: mob ? 'mobile' : 'ext', mob, uuid: j.data && j.data.uuid });
     }
 
