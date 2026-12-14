@@ -3352,11 +3352,15 @@ function drawTask(){ const o=S.overlay; const t=o.isNew?{text:'',type:'Звон�
    '<div class="f"><label for="t-deal">Сделка</label><div class="crow" style="flex-wrap:nowrap"><select class="inp" id="t-deal" style="flex:1;min-width:0">'+dOpts+'</select>'+(t.deal&&S.deals[t.deal]?'<button type="button" class="btn sm" data-a="open-deal" data-id="'+esc(t.deal)+'">Открыть сделку →</button>':'')+'</div></div>'+
    (o.isNew?'':'<label style="display:flex;gap:8px;align-items:center;font-weight:700"><input type="checkbox" id="t-done"'+(t.done?' checked':'')+'> Выполнено</label>'),
    (o.isNew||!can('tasks','del',t)?'':'<button class="btn danger" data-a="task-del">Удалить</button>')+(o.back?'<button class="btn" data-a="task-back">Назад к сделке</button>':'<button class="btn" data-a="close">Отмена</button>')+'<button class="btn primary" data-a="task-save">'+(o.isNew?'Создать':'Сохранить')+'</button>') }
+// Задачу в сделке поставили на другого сотрудника — он становится участником сделки
+async function autoPart(dealId,mid){ const d=S.deals[dealId]; if(!d||!mid||mid===d.owner||(d.parts||[]).includes(mid)||!can('deals','edit',d)) return;
+  const parts=(d.parts||[]).concat([mid]), note={sys:true,by:S.me,at:now(),text:'Добавлен участник: '+memberName(mid)+' (поставлена задача)'};
+  if(await put('deals',dealId,Object.assign({},S.deals[dealId],{parts,notes:(S.deals[dealId].notes||[]).concat([note]).slice(-300),updatedAt:now()}))){ toast('Участник сделки: '+memberName(mid)); if(S.overlay&&S.overlay.id===dealId) renderDealLive(true) } }
 async function saveTask(){ const o=S.overlay; const text=$('#t-text').value.trim();
   const id=o.isNew?newId():o.id; const prev=o.isNew?{createdAt:now(),by:S.me}:S.tasks[id]; const v=$('#t-due').value; const done=o.isNew?false:$('#t-done').checked;
   const t=Object.assign({},prev,{text,type:$('#t-type').value,due:v?new Date(v).toISOString():'',owner:$('#t-owner').value,deal:$('#t-deal').value,done});
   if(done&&!prev.done) t.doneAt=now(); if(!done) delete t.doneAt;
-  if(await put('tasks',id,t)){ toast(o.isNew?'Задача создана':'Сохранено'); backOrClose() } }
+  if(await put('tasks',id,t)){ toast(o.isNew?'Задача создана':'Сохранено'); if(t.deal&&t.owner!==prev.owner) await autoPart(t.deal,t.owner); backOrClose() } }
 function backOrClose(){ const o=S.overlay; if(o&&o.back) openOverlay(o.back); else closeOverlay() }
 
 function drawContact(){ const o=S.overlay; const c=o.isNew?{name:'',phone:'',email:'',position:'',company:'',owner:S.me}:S.contacts[o.id]; if(!c){ closeOverlay(); return }
@@ -3745,7 +3749,7 @@ const A={
     t.value=''; if(!await logNote('wa_in',v,{from:clientName(S.deals[S.overlay.id])})) t.value=v; updateWa() },
   'qt-add':async()=>{ const text=$('#qt-text').value.trim(), v=$('#qt-due').value;
     const ok=await put('tasks',newId(),{text,type:$('#qt-type').value,due:v?new Date(v).toISOString():'',owner:$('#qt-owner').value,deal:S.overlay.id,done:false,createdAt:now(),by:S.me});
-    if(ok){ $('#qt-text').value=''; toast('Задача поставлена'); renderDealLive(true) } },
+    if(ok){ $('#qt-text').value=''; toast('Задача поставлена'); await autoPart(S.overlay.id,$('#qt-owner').value); renderDealLive(true) } },
   'stg-view':el=>{ const d=el.closest('details'); S.stgView=el.dataset.p; const pop=$('#stgPop'); if(pop){ const cur=($('#d-stage')||{}).value; pop.innerHTML=stagePop(cur) } if(d) d.open=false },
   'stage-go':el=>{ const o=S.overlay, p=el.dataset.p, v=el.dataset.v; const dd=el.closest('details'); if(dd) dd.open=false;
     if(o.isNew){ o.pipe=p; const ps=$('#d-pipe'); if(ps) ps.value=p; const s=$('#d-stage'); s.innerHTML=stageOptions(p,v); s.value=v; renderStageBar(v) } else moveDeal(o.id,v,p) },
@@ -3777,11 +3781,11 @@ const A={
   'tk-when':el=>{ const o=S.overlay, f=o.tkNext=o.tkNext||{}; const same=f.on&&f.when===el.dataset.v; f.on=!same; f.when=same?'':el.dataset.v; f.type=($('#tk-type')||{}).value||f.type; const r=($('#tk-res')||{}).value||''; o.dockForce=true; renderDealLive(); const ri=$('#tk-res'); if(ri){ ri.value=r; ri.focus() } },
   'tk-save':async el=>{ const o=S.overlay, id=el.dataset.id, t0=S.tasks[id]; if(!t0) return; if(!can('tasks','edit',t0)){ toast('Нет прав на изменение этой задачи'); return }
     const v=($('#tk-edue')||{}).value, t=Object.assign({},t0,{due:v?new Date(v).toISOString():'',owner:($('#tk-eowner')||{}).value||t0.owner,type:($('#tk-etype')||{}).value||t0.type,text:(($('#tk-etext')||{}).value||'').trim()});
-    el.disabled=true; if(await put('tasks',id,t)){ if(t.owner!==t0.owner) await logNote('note','Задача «'+(t.text||ttl(t.type))+'» передана: '+memberName(t.owner)); o.taskOpen=null; o.dockForce=true; toast('Задача изменена'); renderDealLive() } else el.disabled=false },
+    el.disabled=true; if(await put('tasks',id,t)){ if(t.owner!==t0.owner){ await logNote('note','Задача «'+(t.text||ttl(t.type))+'» передана: '+memberName(t.owner)); if(t.deal) await autoPart(t.deal,t.owner) } o.taskOpen=null; o.dockForce=true; toast('Задача изменена'); renderDealLive() } else el.disabled=false },
   'tk-pass':async el=>{ const o=S.overlay, id=el.dataset.id, t0=S.tasks[id], to=($('#tk-eowner')||{}).value; if(!t0||!to||to===t0.owner) return; el.disabled=true;
     const {data,error}=await sb.rpc('docs_bulk',{p_col:'tasks',p_rows:[{id,set:{owner:to,movedBy:S.me,movedAt:now()}}]});
     if(error||!data||data.ok!==1){ toast(error?errText(error):'Не удалось передать задачу'); el.disabled=false; return }
-    S.tasks[id]=Object.assign({},t0,{owner:to,movedBy:S.me,movedAt:now()}); dataChanged(); await logNote('note','Задача «'+(t0.text||ttl(t0.type))+'» передана: '+memberName(to)).catch(()=>{}); o.taskOpen=null; o.dockForce=true; toast('Задача передана: '+memberName(to)); renderDealLive() },
+    S.tasks[id]=Object.assign({},t0,{owner:to,movedBy:S.me,movedAt:now()}); dataChanged(); if(t0.deal) await autoPart(t0.deal,to); await logNote('note','Задача «'+(t0.text||ttl(t0.type))+'» передана: '+memberName(to)).catch(()=>{}); o.taskOpen=null; o.dockForce=true; toast('Задача передана: '+memberName(to)); renderDealLive() },
   emo:el=>emoToggle(el),
   'emo-pick':el=>emoPut(el.dataset.v),
   'tk-close':()=>{ const o=S.overlay; if(o){ o.taskOpen=null; o.dockForce=true; renderDealLive() } },
