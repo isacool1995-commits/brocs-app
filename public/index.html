@@ -700,7 +700,7 @@ body.rail-min .drawer.page{left:0}
 .sr-stage[open] summary{margin-bottom:8px}
 .sr-stage .chk-l{font-size:12.5px;padding:4px 8px}
 .fe-head .inp{flex:1;min-width:0;font-weight:700}
-.dtitle{font-size:21px;font-weight:800;letter-spacing:-.01em;border:1px solid transparent;border-radius:8px;padding:4px 7px;margin:-4px -7px;background:transparent;width:calc(100% + 14px)}
+.dtitle{font-size:21px;font-weight:800;letter-spacing:-.01em;border:1px solid transparent;border-radius:8px;padding:4px 7px;margin:-4px -7px;background:transparent;width:calc(100% + 14px);resize:none;overflow:hidden;line-height:1.25;font-family:inherit;color:inherit;display:block;white-space:pre-wrap;overflow-wrap:anywhere;flex:none}
 .dtitle:hover,.dtitle:focus{border-color:var(--line);background:var(--bg)}
 .dmeta{font-size:12.5px;color:var(--muted);margin-top:-8px}
 .stagebar{display:flex;gap:3px}
@@ -2892,7 +2892,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   $('#overlay').innerHTML='<aside class="drawer page m-'+mp+'" role="dialog" aria-label="Сделка"><div class="mtabs"><button type="button" class="btn sm ghost" data-a="close" aria-label="Закрыть">←</button><span class="mt-t">'+esc(d.title||'Новая сделка')+'</span>'+(o.isNew?'':'<div class="seg" role="tablist"><button type="button" role="tab" data-a="mpane" data-v="feed" aria-pressed="'+(mp==='feed')+'">Чат</button><button type="button" role="tab" data-a="mpane" data-v="card" aria-pressed="'+(mp==='card')+'">Карточка</button></div>')+'</div><div class="dbody">'+
    '<div class="dleft">'+
     '<div class="dtop"><span style="display:flex;gap:4px">'+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew||!can('deals','del',d)?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
-    '<input class="dtitle" id="d-title" form="dealForm" required value="'+esc(d.title)+'" placeholder="Название сделки" aria-label="Название сделки">'+
+    '<textarea class="dtitle" id="d-title" form="dealForm" required rows="1" placeholder="Название сделки" aria-label="Название сделки">'+esc(d.title)+'</textarea>'+
     '<div class="dmeta">'+(o.isNew?'Новая сделка':(/^a\d+$/.test(o.id)?'№ '+esc(o.id.slice(1))+' · ':'')+'Создана '+esc(fmtDate(d.createdAt,true)))+'</div>'+
     '<div class="tags-row" id="dTags"></div>'+
     '<div id="stageBar"></div>'+
@@ -2921,7 +2921,12 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   if(o.isNew) o.tags=(d.tags||[]).slice();
   renderStageBar(d.stage); renderDealTags(true);
   if(!o.isNew){ renderDealLive(true); updateWa() }
-  if(o.isNew) $('#d-title').focus() }
+  dtitleFit(); requestAnimationFrame(dtitleFit); setTimeout(dtitleFit,300); if(o.isNew) $('#d-title').focus() }
+// Высота поля названия — по тексту
+function dtitleFit(){ const t=$('#d-title'); if(!t) return; t.style.height='auto'; t.style.height=t.scrollHeight+'px' }
+document.addEventListener('input',e=>{ if(e.target&&e.target.id==='d-title') dtitleFit() });
+document.addEventListener('keydown',e=>{ if(e.target&&e.target.id==='d-title'&&e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); const f=$('#dealForm'); if(f&&f.requestSubmit) f.requestSubmit(); else saveDeal() } });
+window.addEventListener('resize',()=>dtitleFit());
 
 // Теги сделки: у новой сделки копим в S.overlay.tags до создания, у существующей сохраняем сразу.
 function dealTags(){ const o=S.overlay; return o.isNew?(o.tags||[]):((S.deals[o.id]||{}).tags||[]) }
