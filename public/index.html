@@ -1319,8 +1319,10 @@ async function fillLite(col,id,data){ if(!sb||!data||!data._lite) return data;
   else Object.keys(full).forEach(k=>{ if(!(k in data)) out[k]=full[k] });
   return out }
 async function put(col,id,data){ data=await fillLite(col,id,data);
-  if(sb){ let {error}=await sb.from('docs').upsert({col,id,data});
-    if(error&&['deals','tasks','contacts','companies'].includes(col)&&/row-level security|42501/i.test((error.message||'')+' '+(error.code||''))&&(S[col][id]||col==='contacts'||col==='companies')){
+  if(sb){ // новая запись — обычной вставкой: так база не требует, чтобы автор видел её (задача на коллегу, сделка на другого ответственного)
+    let {error}=S[col]&&S[col][id]?await sb.from('docs').upsert({col,id,data}):await sb.from('docs').insert({col,id,data});
+    if(error&&/23505|duplicate key/i.test((error.message||'')+' '+(error.code||''))) ({error}=await sb.from('docs').upsert({col,id,data}));
+    if(error&&['deals','tasks','contacts','companies'].includes(col)&&/row-level security|42501/i.test((error.message||'')+' '+(error.code||''))){
       const prev=S[col][id]||{}, diff=Object.keys(Object.assign({},prev,data)).filter(k=>!['_lite','updatedAt','movedBy','movedAt'].includes(k)&&JSON.stringify(prev[k])!==JSON.stringify(data[k]));
       const set=col==='tasks'&&diff.length===1&&diff[0]==='owner'?{owner:data.owner,movedBy:S.me,movedAt:now()}:data;
       const r=await sb.rpc('docs_bulk',{p_col:col,p_rows:[{id,set}]}); error=r.error||(r.data&&r.data.ok===1?null:{message:'Нет прав менять эту запись'}) }
