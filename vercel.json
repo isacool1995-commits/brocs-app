@@ -13,6 +13,9 @@
     },
     "api/push.js": {
       "maxDuration": 30
+    },
+    "api/wz.js": {
+      "maxDuration": 60
     }
   },
   "headers": [

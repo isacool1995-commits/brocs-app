@@ -130,6 +130,40 @@ async function onGroupMessage(m, st) {
 }
 
 // ── Цифровая воронка (триггеры этапов, как в amoCRM) ──
+// Ночная копия в Google Диск: секретная ссылка для скрипта Google; «соль» в config/backup — сменить ссылку
+const backupToken = salt => crypto.createHmac('sha256', SRV).update('broks-backup:' + (salt || '')).digest('hex').slice(0, 40);
+async function backupOk(req) { const k = String((req.query && req.query.k) || ''), want = backupToken(((await getDoc('config', 'backup')) || {}).salt);
+  return k.length === want.length && crypto.timingSafeEqual(Buffer.from(k), Buffer.from(want)); }
+const pgq = v => '"' + String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+// Часть копии: строки docs по порядку (col, id) после курсора «col|id», до ~12 МБ; ответ — gzip, курсор следующей части в X-Next
+async function backupPart(after) {
+  const zlib = require('zlib'), t0 = Date.now(), out = []; let size = 0, cur = null, done = false;
+  if (after) { const i = String(after).indexOf('|'); cur = [String(after).slice(0, i), String(after).slice(i + 1)]; }
+  while (size < 12e6 && Date.now() - t0 < 30000) {
+    const flt = cur ? '&or=' + encodeURIComponent('(col.gt.' + pgq(cur[0]) + ',and(col.eq.' + pgq(cur[0]) + ',id.gt.' + pgq(cur[1]) + '))') : '';
+    const r = await sb('/rest/v1/docs?select=col,id,updated_at,data&order=col.asc,id.asc&limit=1000' + flt);
+    if (!Array.isArray(r.body)) throw new Error('База не ответила: ' + r.status);
+    for (const x of r.body) { const line = JSON.stringify(x); out.push(line); size += line.length; }
+    if (r.body.length < 1000) { done = true; break; }
+    const last = r.body[r.body.length - 1]; cur = [last.col, last.id];
+  }
+  return { gz: zlib.gzipSync(Buffer.from(out.join('\n'), 'utf8')), rows: out.length, next: done ? '' : cur[0] + '|' + cur[1] };
+}
+// Файлы из хранилища (вложения сообщений и шаблонов): список с открытыми ссылками
+async function backupFiles() {
+  const list = [];
+  for (const bucket of ['outgoing', 'templates']) {
+    const walk = async (prefix, depth) => { for (let off = 0; off < 20000; off += 1000) {
+      const r = await sb('/storage/v1/object/list/' + bucket, { method: 'POST', body: JSON.stringify({ prefix, limit: 1000, offset: off, sortBy: { column: 'name', order: 'asc' } }) });
+      const items = Array.isArray(r.body) ? r.body : [];
+      for (const it of items) { const p = (prefix ? prefix + '/' : '') + it.name;
+        if (!it.id) { if (depth < 3) await walk(p, depth + 1); }
+        else list.push({ bucket, path: p, size: (it.metadata && it.metadata.size) || 0, url: URL_ + '/storage/v1/object/public/' + bucket + '/' + p.split('/').map(encodeURIComponent).join('/') }); }
+      if (items.length < 1000) break; } };
+    await walk('', 0);
+  }
+  return list;
+}
 const autoToken = () => crypto.createHmac('sha256', SRV).update('broks-auto').digest('hex').slice(0, 40);
 const isoZ = t => new Date(t).toISOString().replace(/\.\d{3}Z$/, 'Z');
 // Сообщение клиенту сделки в WhatsApp от имени бота
@@ -308,10 +342,28 @@ module.exports = async (req, res) => {
     }
 
     const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    if (a === 'backup' || a === 'backup-files' || a === 'backup-done') {
+      // Ночная копия: вызывает скрипт Google в аккаунте владельца по секретной ссылке
+      if (!(await backupOk(req))) return res.status(403).json({ error: 'Нет доступа: ссылка неверная или её сменили в «Настройках».' });
+      const q = req.query || {};
+      if (a === 'backup-files') return res.json({ ok: true, files: await backupFiles() });
+      if (a === 'backup-done') { await putDoc('config', 'backup_last', { at: new Date().toISOString(), day: String(q.day || '').slice(0, 10), parts: Number(q.parts) || 0, rows: Number(q.rows) || 0, mb: Number(q.mb) || 0, files: Number(q.files) || 0 }); return res.json({ ok: true }); }
+      if (q.check) return res.json({ ok: true });
+      const p = await backupPart(String(q.after || ''));
+      res.setHeader('Content-Type', 'application/gzip'); res.setHeader('X-Next', encodeURIComponent(p.next)); res.setHeader('X-Rows', String(p.rows)); res.setHeader('Cache-Control', 'no-store');
+      return res.status(200).end(p.gz);
+    }
     const user = await caller(req);
     if (!user) return res.status(401).json({ error: 'Сессия истекла. Войдите заново.' });
     const me = await getDoc('members', user.id);
     if (!me || me.blocked) return res.status(403).json({ error: 'Нет доступа.' });
+    if (a === 'backup-link') {
+      // Ссылка для скрипта Google Диска (только администратор); new=1 — сменить ссылку, старая перестаёт работать
+      if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
+      let cfg = (await getDoc('config', 'backup')) || {};
+      if (req.query && req.query.new) { cfg = Object.assign({}, cfg, { salt: crypto.randomBytes(8).toString('hex') }); await putDoc('config', 'backup', cfg); }
+      return res.json({ ok: true, url: 'https://' + req.headers.host + '/api/wz?k=' + backupToken(cfg.salt), last: (await getDoc('config', 'backup_last')) || null });
+    }
     if (!KEY) return res.status(400).json({ error: 'Wazzup не подключён: добавьте WAZZUP_API_KEY в настройках Vercel.' });
 
     if (a === 'send') {
