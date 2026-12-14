@@ -652,6 +652,16 @@ async function mergeInto(d, c, l, own, out, dry, ctx) {
     const notes = (t.notes || []).concat((d.data.notes || []).filter(n => !/^Сделка создана из/.test(n.text || '')),
       [{ sys: true, by: ctx.by || '', at: now, text: 'Объединено со сделкой «' + (d.data.title || '') + '»' + (ctx.by ? '' : ' из WhatsApp («Брокс»)') }]).sort((a, b) => String(a.at).localeCompare(String(b.at)));
     const tags = [...new Set((t.tags || []).concat(d.data.tags || []))];
+    // Контакты: все из обеих сделок; один и тот же контакт или один и тот же телефон — один раз
+    const phoneOf = async id => { const x = id ? await getDoc('contacts', id) : null; return x ? normPhone(x.phoneNorm || x.phone) : ''; };
+    const tMain = t.contact || d.data.contact || '', have = [tMain].concat(Array.isArray(t.contacts) ? t.contacts : []).filter(Boolean), phones = new Set();
+    for (const id of have) { const p = await phoneOf(id); if (p) phones.add(p); }
+    const extra = (Array.isArray(t.contacts) ? t.contacts : []).filter(id => id && id !== tMain);
+    for (const id of [d.data.contact].concat(Array.isArray(d.data.contacts) ? d.data.contacts : [])) {
+      if (!id || have.includes(id)) continue; const p = await phoneOf(id); if (p && phones.has(p)) continue;
+      have.push(id); extra.push(id); if (p) phones.add(p);
+    }
+    t.contact = tMain; t.contacts = extra; if (!t.company && d.data.company) t.company = d.data.company;
     rows.push({ col: 'deals', id: tid, data: Object.assign({}, t, tags.length ? { tags } : {}, !Number(t.budget) && Number(d.data.budget) ? { budget: d.data.budget } : {}, { updatedAt: now, notes, unread: (Number(t.unread) || 0) + (Number(d.data.unread) || 0),
       lastMsgAt: [t.lastMsgAt, d.data.lastMsgAt].filter(Boolean).sort().pop() || t.lastMsgAt }) });
     if (t.contact && t.contact !== d.data.contact) {

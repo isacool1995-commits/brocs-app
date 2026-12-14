@@ -710,6 +710,9 @@ body.rail-min .drawer.page{left:0}
 .emo-box{position:fixed;z-index:200;width:296px;max-height:236px;overflow-y:auto;display:grid;grid-template-columns:repeat(8,1fr);gap:2px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.18)}
 .emo-box button{border:0;background:none;font-size:20px;line-height:1;padding:5px 0;border-radius:6px;cursor:pointer}
 .emo-box button:hover{background:var(--bg)}
+.mg-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
+.mg-row:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.mg-row .m{display:block;font-size:12px;color:var(--muted)}
 .d-save.dirty{position:sticky;bottom:8px;z-index:3;box-shadow:0 6px 18px rgba(0,0,0,.22)}
 .dtrow{display:flex;align-items:flex-start;gap:6px}
 .dtrow .dtitle{flex:1 1 auto;width:auto;min-width:0;margin-left:0}
@@ -1850,9 +1853,15 @@ function moreMenu(){ const k=dsGet();
 // Массовые действия: отмеченные сделки и панель внизу экрана
 function bulkBar(){ const b=$('#bulkBar'); if(!b) return; if(!S.bulk||S.view!=='deals'){ b.innerHTML=''; return } const n=S.bulk.size;
   b.innerHTML='<div class="bulkbar" role="toolbar" aria-label="Массовые действия"><b class="num">Выбрано: '+n+'</b><button type="button" class="btn sm" data-a="bulk-all">Выбрать все</button><span class="bk-n">первые <input class="inp num" id="bkN" type="number" min="1" placeholder="N" aria-label="Сколько сделок выбрать"><button type="button" class="btn sm" data-a="bulk-first">Выбрать</button></span>'+
-    (n?'<button type="button" class="btn sm" data-a="bulk-op" data-v="stage">Сменить этап</button><button type="button" class="btn sm" data-a="bulk-op" data-v="pipe">В другую воронку</button><button type="button" class="btn sm" data-a="bulk-op" data-v="owner">Ответственный</button><button type="button" class="btn sm" data-a="bulk-op" data-v="tagadd">+ Тег</button><button type="button" class="btn sm" data-a="bulk-op" data-v="tagdel">− Тег</button><button type="button" class="btn sm" data-a="deals-export" data-sel="1">Экспорт</button>'+(can('deals','del',{owner:S.me})?'<button type="button" class="btn sm danger" data-a="bulk-del">Удалить</button>':'')+'':'')+
+    (n?'<button type="button" class="btn sm" data-a="bulk-op" data-v="stage">Сменить этап</button><button type="button" class="btn sm" data-a="bulk-op" data-v="pipe">В другую воронку</button><button type="button" class="btn sm" data-a="bulk-op" data-v="owner">Ответственный</button><button type="button" class="btn sm" data-a="bulk-op" data-v="tagadd">+ Тег</button><button type="button" class="btn sm" data-a="bulk-op" data-v="tagdel">− Тег</button><button type="button" class="btn sm" data-a="deals-export" data-sel="1">Экспорт</button>'+(isBoss()&&n>1?'<button type="button" class="btn sm" data-a="bulk-merge">⧉ Объединить</button>':'')+(can('deals','del',{owner:S.me})?'<button type="button" class="btn sm danger" data-a="bulk-del">Удалить</button>':'')+'':'')+
     '<button type="button" class="btn sm ghost" data-a="bulk-off">Готово</button></div>' }
 function bulkDeals(){ return [...(S.bulk||[])].filter(id=>S.deals[id]).map(id=>Object.assign({id},S.deals[id])) }
+// Объединение выбранных сделок: какую оставить
+function drawMerge(){ const ds=bulkDeals().sort((a,b)=>(b.updatedAt||'').localeCompare(a.updatedAt||''));
+  modal('Объединить '+ds.length+' '+plural(ds.length,'сделку','сделки','сделок'),
+    '<p class="set-hint" style="margin:0">Выберите сделку, которая останется. В неё перейдут переписка, задачи, примечания и все контакты (один и тот же контакт или номер не повторится). Остальные сделки исчезнут из списка, копии сохраняются в резерве.</p>'+
+    ds.map((d,i)=>'<label class="mg-row"><input type="radio" name="mg-keep" value="'+esc(d.id)+'"'+(i?'':' checked')+'><span class="grow"><b>'+esc(d.title||'Без названия')+'</b><span class="m">'+esc(pipeOf(dealPipe(d)).name+' · '+stageOf(d.stage).name+' · '+memberName(d.owner)+' · '+clientName(d))+'</span></span><span class="num">'+rub(d.budget)+'</span></label>').join(''),
+    '<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="merge-go">Объединить</button>') }
 function drawBulk(){ const o=S.overlay, n=bulkDeals().length, pid=S.pipe;
   const opt=(v,l)=>'<option value="'+esc(v)+'">'+esc(l)+'</option>';
   const body={
@@ -2800,7 +2809,7 @@ window.addEventListener('popstate',e=>{ if(ovSkipPop){ ovSkipPop=false; return }
   // «Вперёд» на запись открытой карточки: открываем её снова, новую запись в истории не добавляем
   const o=new URLSearchParams(location.hash.split('?')[1]||'').get('o');
   if(e.state&&e.state.ov&&!S.overlay&&o&&/^(deal|contact|company|task):/.test(o)){ const i=o.indexOf(':'); ovPushed=true; S.pendingOpen={kind:o.slice(0,i),id:o.slice(i+1)}; restoreOpen() } });
-function openOverlay(o){ if(!S.overlay&&!ovPushed&&!S.pendingOpen){ try{ history.pushState({ov:1},'',location.href); ovPushed=true }catch(e){} } S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
+function openOverlay(o){ if(!S.overlay&&!ovPushed&&!S.pendingOpen){ try{ history.pushState({ov:1},'',location.href); ovPushed=true }catch(e){} } S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,merge:drawMerge,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
 function applyLock(o){ const root=$('#overlay'); applyPerms(root); const ent={deal:'deals',task:'tasks',contact:'contacts',company:'companies'}[o.kind];
   if(!ent||o.isNew||S.overlay!==o) return; const rec=S[ent][o.id]; if(!rec) return; const ed=can(ent,'edit',rec), dl=can(ent,'del',rec);
   root.querySelectorAll('[data-a="deal-del"],[data-a="task-del"],[data-a="contact-del"],[data-a="company-del"]').forEach(b=>{ b.hidden=!dl });
@@ -3594,6 +3603,13 @@ const A={
   'bulk-first':()=>{ const n=Math.max(0,parseInt(($('#bkN')||{}).value,10)||0); if(!n){ toast('Впишите, сколько сделок выбрать'); return }
     const all=(S.dealsShown||[]).filter(d=>S.dealsMode==='list'||isOpen(d)); S.bulk=new Set(all.slice(0,n).map(d=>d.id)); render(true); bulkBar(); toast('Выбрано: '+S.bulk.size) },
   'bulk-all':()=>{ const all=(S.dealsShown||[]).filter(d=>S.dealsMode==='list'||isOpen(d)); const every=all.length&&all.every(d=>S.bulk.has(d.id)); all.forEach(d=>every?S.bulk.delete(d.id):S.bulk.add(d.id)); render(true); bulkBar() },
+  'bulk-merge':()=>{ if(!isBoss()) return; const ds=bulkDeals(); if(ds.length<2){ toast('Выберите хотя бы 2 сделки'); return } if(ds.length>21){ toast('Объединять можно до 21 сделки за раз'); return } openOverlay({kind:'merge'}) },
+  'merge-go':async el=>{ const keep=(document.querySelector('input[name="mg-keep"]:checked')||{}).value, ids=bulkDeals().map(d=>d.id).filter(id=>id!==keep); if(!keep||!ids.length) return;
+    el.disabled=true; el.textContent='Объединяем…';
+    try{ const j=await apiAmo('merge-deals',{keep,ids}); ids.forEach(id=>{ delete S.deals[id]; S.bulk&&S.bulk.delete(id) }); if(S.full) delete S.full[keep];
+      try{ const m=await loadByIds('deals',[keep]); Object.assign(S.deals,m); const d=S.deals[keep]; const cs=d?[d.contact].concat(d.contacts||[]).filter(x=>x&&!S.contacts[x]):[]; if(cs.length) Object.assign(S.contacts,await loadByIds('contacts',cs)) }catch(e){}
+      dataChanged(); S.bulk=null; bulkBar(); toast('Объединено сделок: '+(j.merged+1)); openOverlay({kind:'deal',id:keep}) }
+    catch(e){ toast(e.message); el.disabled=false; el.textContent='Объединить' } },
   'bulk-op':el=>{ if(!S.bulk||!S.bulk.size) return; openOverlay({kind:'bulk',op:el.dataset.v}) },
   'bulk-apply':async el=>{ const o=S.overlay, v=(($('#bk-v')||{}).value||'').trim(); if(!v){ toast('Выберите значение'); return }
     el.disabled=true; const ds=bulkDeals(), rows=[], upd={}; let ok=0, skip=0, i=0;
