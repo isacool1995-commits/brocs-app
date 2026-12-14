@@ -116,6 +116,8 @@ a.js-link{color:inherit;text-decoration:none}
 .card a.t{display:block}
 a.js-link:hover{text-decoration:underline}
 a.ntf-it.js-link:hover{text-decoration:none}
+.clock-warn{position:fixed;top:0;left:0;right:0;z-index:80;background:#FFF3BF;color:#5C3D00;border-bottom:1px solid #E8C547;padding:10px 44px 10px 16px;font-size:13.5px;line-height:1.45}
+.clock-warn button{position:absolute;right:10px;top:8px;border:0;background:none;font-size:16px;cursor:pointer;color:inherit}
 .ntf-dd{position:relative}
 .ntf-all{margin-left:auto}
 .ntf-row{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
@@ -1340,9 +1342,15 @@ function subscribe(){
 let renderT=null;
 function renderSoon(){ if(renderT) return; renderT=setTimeout(()=>{ renderT=null; render() },250) }
 
+// Предупреждение о неверном времени на компьютере (из-за него «выкидывает» из CRM)
+function clockWarn(min){ const b=document.createElement('div'); b.className='clock-warn'; b.setAttribute('role','alert');
+  const h=Math.floor(Math.abs(min)/60), m=Math.abs(min)%60, d=(h?h+' ч ':'')+(m?m+' мин':'');
+  b.innerHTML='<b>⚠ На этом компьютере неверное время</b> — часы '+(min>0?'спешат':'отстают')+' на '+d+'. Из-за этого CRM может выкидывать из системы. Исправьте: Windows → «Параметры» → «Время и язык» → «Дата и время» → включите «Установить время автоматически» и «Часовой пояс автоматически» → «Синхронизировать». Затем обновите страницу (F5). <button type="button" aria-label="Закрыть">✕</button>';
+  b.querySelector('button').onclick=()=>b.remove(); document.body.appendChild(b) }
 async function boot(){
   readHash(); render();
-  let cfg=null; try{ cfg=await (await fetch('/api/config',{cache:'no-store'})).json() }catch(e){}
+  let cfg=null; try{ const t0=Date.now(), rc=await fetch('/api/config',{cache:'no-store'}), sd=Date.parse(rc.headers.get('date')||''); cfg=await rc.json();
+    if(sd){ const skew=Math.round(((t0+Date.now())/2-sd)/60000); if(Math.abs(skew)>=3) clockWarn(skew) } }catch(e){}
   if(!cfg||!cfg.url||!cfg.anon||!window.supabase){ offline(); return }
   const recovering=/type=recovery/.test(location.hash);
   sb=window.supabase.createClient(cfg.url,cfg.anon,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true,storageKey:'broks-auth'}});
