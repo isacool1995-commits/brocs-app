@@ -1897,12 +1897,15 @@ window.addEventListener('scroll',()=>{ if(S.view!=='deals'&&S.view!=='tasks') re
 async function tasksMove(to){ const ids=[...(S.tkSel||[])].filter(id=>S.tasks[id]&&!S.tasks[id].done&&can('tasks','edit',S.tasks[id])&&S.tasks[id].owner!==to);
   if(!ids.length){ toast('Нечего передавать: задачи уже у этого сотрудника или нет прав'); return }
   confirmBox('Передать '+ids.length+' '+plural(ids.length,'задачу','задачи','задач')+' сотруднику '+memberName(to)+'?','Передать',async()=>{ let ok=0;
-    for(let i=0;i<ids.length;i+=200){ const rows=ids.slice(i,i+200).map(id=>({col:'tasks',id,data:Object.assign({},S.tasks[id],{owner:to,movedBy:S.me,movedAt:now()})}));
-      const {error}=await sb.from('docs').upsert(rows); if(error){ toast(errText(error)); break } rows.forEach(r=>{ S.tasks[r.id]=r.data }); ok+=rows.length }
+    const set={owner:to,movedBy:S.me,movedAt:now()}; toast('Передаём '+ids.length+'…'); const res=await bulkPut('tasks',ids.map(id=>({id,set}))); ok=res.ok; ids.forEach(id=>{ S.tasks[id]=Object.assign({},S.tasks[id],set) });
     if(S.tkSel) S.tkSel.clear(); dataChanged(); render(true); if(ok) toast('Передано задач: '+ok+' → '+memberName(to)) },'Задачи сменят ответственного. Вернуть можно так же, выбрав их и передав обратно.') }
-async function tasksDone(ids){ if(!isBoss()) return; const at=now(); let ok=0;
-  for(let i=0;i<ids.length;i+=200){ const rows=ids.slice(i,i+200).filter(id=>S.tasks[id]).map(id=>({col:'tasks',id,data:Object.assign({},S.tasks[id],{done:true,doneAt:at,doneBy:S.me})}));
-    const {error}=await sb.from('docs').upsert(rows); if(error){ toast(errText(error)); break } rows.forEach(r=>{ S.tasks[r.id]=r.data }); ok+=rows.length }
+// Массово изменить записи через docs_bulk: rows=[{id,set,add_notes}], пачками по 300. Возвращает {ok,skip}.
+async function bulkPut(col,rows,onStep){ let ok=0, skip=0;
+  for(let i=0;i<rows.length;i+=300){ const part=rows.slice(i,i+300); const {data,error}=await sb.rpc('docs_bulk',{p_col:col,p_rows:part}); if(error){ toast(errText(error)); break }
+    ok+=data.ok; skip+=data.skip; if(onStep) onStep(Math.min(i+300,rows.length),rows.length) }
+  return {ok,skip} }
+async function tasksDone(ids){ if(!isBoss()) return; const at=now(), set={done:true,doneAt:at,doneBy:S.me}; ids=ids.filter(id=>S.tasks[id]);
+  toast('Отмечаем '+ids.length+'…'); const {ok}=await bulkPut('tasks',ids.map(id=>({id,set}))); ids.forEach(id=>{ S.tasks[id]=Object.assign({},S.tasks[id],set) });
   if(S.tkSel) S.tkSel.clear(); dataChanged(); render(true); if(ok) toast('Выполнено задач: '+ok) }
 function tcard(t){ const k=taskCol(t), ob=taskObj(t), col=TT_COLOR[t.type]||'var(--muted)';
   const due=t.due?(k==='today'||k==='overdue'&&dayKey(t.due)===dayKey(new Date())?'Сегодня, '+fmtTime(t.due):fmtDate(t.due,true)):'Без срока';
@@ -3451,7 +3454,7 @@ const A={
   'bulk-all':()=>{ const all=(S.dealsShown||[]).filter(d=>S.dealsMode==='list'||isOpen(d)); const every=all.length&&all.every(d=>S.bulk.has(d.id)); all.forEach(d=>every?S.bulk.delete(d.id):S.bulk.add(d.id)); render(true); bulkBar() },
   'bulk-op':el=>{ if(!S.bulk||!S.bulk.size) return; openOverlay({kind:'bulk',op:el.dataset.v}) },
   'bulk-apply':async el=>{ const o=S.overlay, v=(($('#bk-v')||{}).value||'').trim(); if(!v){ toast('Выберите значение'); return }
-    el.disabled=true; const ds=bulkDeals(); let ok=0, skip=0, i=0;
+    el.disabled=true; const ds=bulkDeals(), rows=[], upd={}; let ok=0, skip=0, i=0;
     for(const d0 of ds){ i++; el.textContent='Сохраняем '+i+' из '+ds.length+'…';
       if(!can('deals','edit',d0)){ skip++; continue } const d=JSON.parse(JSON.stringify(S.deals[d0.id]));
       if(o.op==='stage'){ if(d.stage===v){ ok++; continue } if(missingFor(d,dealPipe(d),v).length){ skip++; continue }
@@ -3460,7 +3463,9 @@ const A={
       if(o.op==='owner') d.owner=v;
       if(o.op==='tagadd'&&!hasTag(d,v)) d.tags=(d.tags||[]).concat([v]);
       if(o.op==='tagdel') d.tags=(d.tags||[]).filter(t=>String(t).toLowerCase()!==v.toLowerCase());
-      d.updatedAt=now(); if(await put('deals',d0.id,d)) ok++; else skip++ }
+      d.updatedAt=now(); const prev=S.deals[d0.id], set={}; Object.keys(d).forEach(k=>{ if(k!=='notes'&&JSON.stringify(d[k])!==JSON.stringify(prev[k])) set[k]=d[k] });
+      const an=(d.notes||[]).slice((prev.notes||[]).length); rows.push({id:d0.id,set,add_notes:an}); upd[d0.id]=Object.assign({},prev,set,an.length&&prev.notes?{notes:prev.notes.concat(an)}:{}) }
+    if(rows.length){ el.textContent='Сохраняем '+rows.length+'…'; const res=await bulkPut('deals',rows); ok+=res.ok; skip+=res.skip; if(res.ok) Object.assign(S.deals,upd) }
     closeOverlay(); render(true); bulkBar(); toast('Изменено: '+ok+(skip?'. Пропущено: '+skip+' (нет прав или не заполнены обязательные поля этапа)':'')) },
   'bulk-del':()=>{ const ds=bulkDeals().filter(d=>can('deals','del',d)); if(!ds.length){ toast('Нет прав на удаление выбранных сделок'); return }
     confirmBox('Удалить '+ds.length+' '+plural(ds.length,'сделку','сделки','сделок')+'?','Удалить',async()=>{ let ok=0; for(const d of ds){ if(await del('deals',d.id)){ ok++; S.bulk.delete(d.id) } } render(true); bulkBar(); toast('Удалено: '+ok) }) },

@@ -821,6 +821,39 @@ $$;
 revoke all on function public.deals_shared() from public, anon;
 grant execute on function public.deals_shared() to authenticated;
 
+-- Массовые действия «Брокс» (сделки, задачи): p_rows = [{id, set:{…}, add_notes:[…]}]. Права проверяются как в can_do('…','edit'),
+-- но роль и отдел вычисляются один раз на весь запрос. Возвращает {ok, skip}.
+create or replace function public.docs_bulk(p_col text, p_rows jsonb)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare r jsonb := public.my_role(); uid text := auth.uid()::text; manage boolean; lvl text; pipes jsonb; own text[]; n int;
+begin
+  if r is null then raise exception 'Нет доступа'; end if;
+  if p_col not in ('deals', 'tasks') then raise exception 'Нельзя менять оптом: %', p_col; end if;
+  if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) > 500 then raise exception 'До 500 записей за раз'; end if;
+  manage := coalesce((r->>'manage')::boolean, false);
+  lvl := coalesce(r->'perms'->p_col->>'edit', 'none');
+  pipes := case when p_col = 'deals' and jsonb_typeof(r->'pipes') = 'array' then r->'pipes' else null end;
+  if not manage and lvl = 'none' then return jsonb_build_object('ok', 0, 'skip', jsonb_array_length(p_rows)); end if;
+  if not manage and lvl = 'dept' then
+    own := array(select m.id from docs m where m.col = 'members' and coalesce(m.data->>'dept', '') <> '' and m.data->>'dept' = (public.me()->>'dept'));
+  end if;
+  with v as (select x->>'id' as id, coalesce(x->'set', '{}'::jsonb) as st, coalesce(x->'add_notes', '[]'::jsonb) as an from jsonb_array_elements(p_rows) x),
+  u as (
+    update docs d set data = case when jsonb_array_length(v.an) > 0
+        then (d.data || v.st) || jsonb_build_object('notes', (select coalesce(jsonb_agg(e), '[]'::jsonb) from (select e from jsonb_array_elements(coalesce(d.data->'notes', '[]'::jsonb) || v.an) e) z))
+        else d.data || v.st end
+    from v
+    where d.col = p_col and d.id = v.id
+      and (manage or lvl = 'all' or d.data->>'owner' = uid or (lvl = 'dept' and d.data->>'owner' = any(own)))
+      and (pipes is null or manage or (pipes ? coalesce(nullif(d.data->>'pipeline', ''), 'main') and pipes ? coalesce(nullif(v.st->>'pipeline', ''), nullif(d.data->>'pipeline', ''), 'main')))
+    returning 1)
+  select count(*) into n from u;
+  return jsonb_build_object('ok', n, 'skip', jsonb_array_length(p_rows) - n);
+end $$;
+revoke all on function public.docs_bulk(text, jsonb) from public, anon;
+grant execute on function public.docs_bulk(text, jsonb) to authenticated;
+
 create or replace function public.tasks_done(p_from text default null, p_to text default null, p_owners text[] default null)
 returns table(id text, data jsonb)
 language sql stable security definer set search_path = public as $$
