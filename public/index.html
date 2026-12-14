@@ -2649,7 +2649,19 @@ function vSetAmo(){ const A=S.amo||{}, sc=(S.config&&S.config.amo_scan)||null, m
     '<div class="crow">'+(going?'<button type="button" class="btn sm danger" data-a="amo-pins-stop">Остановить</button>':'<button type="button" class="btn sm primary" data-a="amo-pins">'+(pp.scanned&&!pp.done?'Продолжить':pp.done?'Перенести заново':'Перенести закреплённое')+'</button>')+(pp.cron?'<span class="set-hint" style="margin:0">✓ Идёт на сервере и без открытой CRM</span>':'<button type="button" class="btn sm" data-a="amo-pins-cron">Продолжать без открытой CRM</button>')+(S.pinErr?'<span style="color:var(--bad)">'+esc(S.pinErr)+'</span>':'')+'</div>'+
     (pp.scanned?'<div class="amo-prog"><b>'+(pp.done?'Готово. ':going?'Идёт перенос. ':pp.stop?'Остановлено. ':'')+'Проверено сделок: '+pp.scanned+(total.leads?' из ~'+total.leads:'')+' · с закреплённым: '+pp.deals+' · закреплённых записей: '+pp.notes+' · сообщений перенесено: '+(pp.msgs||0)+(Array.isArray(pp.pipeQ)&&pp.pipeQ.length?' · сейчас воронка '+(pp.pipeQ[0].pipe===8757886?'«Рег Отдел»':pp.pipeQ[0].pipe===10878370?'«УЗБ Рег Отдел»':pp.pipeQ[0].pipe)+', страница '+pp.pipeQ[0].page:'')+(pp.slow?' · медленный режим':'')+'</b>'+(pp.err?'<span style="color:var(--bad)">Ошибка: '+esc(pp.err)+'</span>':'')+(going?'<span class="set-hint" style="margin:0">Перенос идёт на сервере, вкладку можно закрыть. Сначала новые сделки, потом старые.</span>':'')+'</div>':'')+
     '<span class="set-hint" style="margin:0">Закреплённые в amoCRM примечания появятся вверху сделки в блоке «📌 Закреплено», а вся старая переписка WhatsApp — в ленте сделки и в окне WhatsApp. Сообщения, которые уже есть в «Брокс», не дублируются. amoCRM только читается.</span></div></section>';
+  h+=fillPanel();
   return h }
+// Сверка с amoCRM: что есть в amoCRM и не хватает в «Брокс» — подтягивается само; данные «Брокс» не перезаписываются
+function fillPanel(){ const c=S.amoFill; if(!c){ if(!S.amoFillLoading){ S.amoFillLoading=true; apiAmo('fill-status').then(j=>{ S.amoFill=j; S.amoFillLoading=false; if(S.view==='settings') render(true) }).catch(e=>{ S.amoFillLoading=false; S.amoFill={err:e.message} }) }
+    return '<section class="panel"><header><h2>Сверка с amoCRM</h2></header><div class="permx" style="border-top:0"><span class="set-hint" style="margin:0">Загружаем…</span></div></section>' }
+  const t=c.tot||{}, n=k=>'<b class="num">'+(Number(t[k])||0)+'</b>', last=(c.passes||[])[0];
+  const sum=x=>'новых сделок '+(x.newDeals||0)+', контактов '+(x.contacts||0)+', примечаний '+(x.notes||0)+', звонков '+(x.calls||0)+', задач '+(x.tasks||0)+', дополнено сделок '+(x.filled||0);
+  const going=c.on&&c.passAt, waiting=c.on&&!c.passAt&&c.waitUntil;
+  const state=!c.on?'Выключена.':going?(c.mode==='changed'?'Идёт ночная сверка изменённых сделок':'Идёт полная сверка всех сделок')+': проверено '+n('deals')+(c.mode!=='changed'&&c.total?' из ~'+c.total:'')+' · добавлено: '+sum(t):waiting?'Следующая сверка — '+esc(fmtDate(c.waitUntil,true))+' (сделки, изменённые в amoCRM).':'Запускается — первый шаг в течение минуты.';
+  return '<section class="panel"><header><h2>Сверка с amoCRM</h2><button type="button" class="btn sm ghost" data-a="fill-refresh" title="Обновить">↻</button></header><div class="permx" style="border-top:0">'+
+    '<p class="set-hint" style="margin:0">Сравнивает «Брокс» с amoCRM и само подтягивает то, чего у нас не хватает: сделки, контакты, примечания, звонки, задачи, пустые поля сделок. То, что уже есть в «Брокс», не меняется. Первый раз проверяются все сделки (несколько часов, идёт на сервере), дальше — каждую ночь только изменённые в amoCRM.</p>'+
+    '<div class="amo-prog"><b>'+state+'</b>'+(c.err?'<br><span style="color:var(--bad)">Последняя ошибка: '+esc(c.err)+' — сверка повторит шаг сама.</span>':'')+(last?'<br><span class="set-hint" style="margin:0">Прошлая сверка ('+esc(fmtDate(last.to,true))+'): проверено '+(last.deals||0)+' сделок, '+sum(last)+'.</span>':'')+'</div>'+
+    '<div class="crow">'+(c.on?'<button type="button" class="btn sm danger" data-a="fill-stop">Выключить</button><button type="button" class="btn sm" data-a="fill-start">Проверить все сделки заново</button>':'<button type="button" class="btn sm primary" data-a="fill-start">Включить сверку</button>')+'</div></div></section>' }
 // Интеграции: сайты и сервисы присылают заявки на /api/lead с ключом. Ключ показывается один раз, в базе — только его хеш.
 const LEAD_URL=location.origin+'/api/lead';
 const integList=()=>(((S.config&&S.config.integrations)||{}).list||[]);
@@ -4262,6 +4274,10 @@ const A={
   'gd-open':()=>gdOpen(false),
   'gd-renew':()=>confirmBox('Сменить секретную ссылку?','Сменить',()=>gdOpen(true),'Старый код перестанет работать: вставьте новый код в скрипт Google.'),
   'gd-copy':()=>{ const t=$('#gdCode'); if(!t) return; (navigator.clipboard?navigator.clipboard.writeText(t.value):Promise.reject()).then(()=>toast('Код скопирован — вставьте его в script.google.com')).catch(()=>{ t.select(); toast('Нажмите Ctrl+C, чтобы скопировать') }) },
+  'fill-refresh':async()=>{ try{ S.amoFill=await apiAmo('fill-status'); render(true) }catch(e){ toast(e.message) } },
+  'fill-start':el=>{ const go=async()=>{ try{ S.amoFill=await apiAmo('fill-start'); render(true); toast('Сверка запущена: идёт на сервере, CRM можно закрыть') }catch(e){ toast(e.message) } };
+    if(S.amoFill&&S.amoFill.on) confirmBox('Проверить все сделки заново?','Проверить',go,'Займёт несколько часов, идёт на сервере. Данные «Брокс» не перезаписываются.'); else go() },
+  'fill-stop':async()=>{ try{ S.amoFill=await apiAmo('fill-stop'); render(true); toast('Сверка выключена') }catch(e){ toast(e.message) } },
   'backup-json':()=>{ const out={exportedAt:now(),app:'Брокс CRM'}; COLS.forEach(c=>{ out[c]=S[c] });
     download('broks-backup-'+now().slice(0,10)+'.json',JSON.stringify(out,null,2),'application/json'); toast('Файл с данными скачан') },
   'backup-csv':()=>{ const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';

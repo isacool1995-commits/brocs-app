@@ -458,6 +458,37 @@ async function auditPage(page, lim, chats) {
   return { got: leads.length, done: leads.length < lim, deals: out };
 }
 
+// Сверка с amoCRM (config/amo_fill): mode full — все сделки по страницам, затем каждую ночь (с 00:30 по Алматы) — изменённые в amoCRM
+const FILL_KEYS = ['newDeals', 'contacts', 'notes', 'calls', 'tasks', 'filled'];
+const nextNight = () => { const d = new Date(Date.now() + 5 * 3600e3); d.setUTCHours(0, 30, 0, 0); if (d.getTime() <= Date.now() + 5 * 3600e3) d.setUTCDate(d.getUTCDate() + 1); return new Date(d.getTime() - 5 * 3600e3).toISOString(); };
+async function fillStep() {
+  let c = (await getDoc('config', 'amo_fill')) || {};
+  if (!c.on) return { idle: true };
+  if (c.lockAt && Date.now() - new Date(c.lockAt).getTime() < 75000) return { busy: true };
+  if (c.waitUntil && Date.now() < new Date(c.waitUntil).getTime()) return { wait: true };
+  if (!c.passAt) c = Object.assign({}, c, { passAt: new Date().toISOString(), page: 1, tot: {} });
+  await putDoc('config', 'amo_fill', Object.assign({}, c, { lockAt: new Date().toISOString() }));
+  const t0 = Date.now(); let r = null;
+  try {
+    while (Date.now() - t0 < 20000) {
+      r = await resyncPage(c.mode === 'changed' ? c.from : 1, c.page, 50, false, true);
+      const tot = Object.assign({}, c.tot); tot.deals = (tot.deals || 0) + (r.got || 0);
+      FILL_KEYS.forEach(k => { const v = k === 'newDeals' ? (r.newDeals && r.newDeals.imported) || 0 : r[k] || 0; tot[k] = (tot[k] || 0) + v; });
+      c = Object.assign({}, c, { tot, page: c.page + 1, at: new Date().toISOString(), err: '' });
+      if (r.done) {
+        // проход окончен: следующий — ночью, только сделки, изменённые в amoCRM с начала этого прохода
+        const pass = Object.assign({ mode: c.mode || 'full', from: c.passAt, to: new Date().toISOString() }, tot);
+        c = Object.assign({}, c, { mode: 'changed', from: Math.floor(new Date(c.passAt).getTime() / 1000) - 3600, passAt: '', page: 1, tot: {}, waitUntil: nextNight(), passes: [pass].concat(c.passes || []).slice(0, 10) });
+        break;
+      }
+      await putDoc('config', 'amo_fill', Object.assign({}, c, { lockAt: new Date().toISOString() }));
+    }
+  } catch (e) { c = Object.assign({}, c, { err: String(e.message || e).slice(0, 300), at: new Date().toISOString() }); }
+  const cur = (await getDoc('config', 'amo_fill')) || {};
+  await putDoc('config', 'amo_fill', Object.assign({}, c, { on: cur.on !== false, lockAt: '' }));
+  return { ok: true, page: c.page };
+}
+
 // Новые для «Брокс» сделки amoCRM: переносим целиком (контакты, примечания, звонки, задачи, переписка, закреплённое).
 // Если клиент уже написал в «Брокс» через Wazzup или ProfitBot и у него есть своя сделка — не дублируем.
 async function importFresh(got, st, um, names) {
@@ -497,7 +528,8 @@ async function importFresh(got, st, um, names) {
 // Догрузка изменений amoCRM в уже перенесённые сделки. Правило: где правка свежее, та и остаётся.
 // Поля сделки берём из amoCRM, только если там её меняли позже, чем в «Брокс». Примечания, звонки и задачи,
 // которых нет в «Брокс», добавляем; то, что сотрудники добавили в «Брокс», не трогаем.
-async function resyncPage(from, page, lim, force) {
+// fill — только недостающее: новые сделки, контакты, примечания, звонки, задачи и пустые поля; данные «Брокс» не перезаписываем
+async function resyncPage(from, page, lim, force, fill) {
   const leads = list(await amo('leads?with=contacts,loss_reason&limit=' + lim + '&page=' + page + '&order[id]=asc&filter[updated_at][from]=' + from), 'leads');
   if (!leads.length) return { got: 0, done: true };
   const st = (await getDoc('config', 'amo_struct')) || await importStructure(), um = ((await getDoc('config', 'amo_users')) || {}).map || {};
@@ -506,7 +538,7 @@ async function resyncPage(from, page, lim, force) {
   const dr = await sb('/rest/v1/docs?col=eq.deals&select=id,data,updated_at&id=in.(' + leads.map(l => 'a' + l.id).join(',') + ')');
   const cur = {}; (Array.isArray(dr.body) ? dr.body : []).forEach(x => { cur[x.id] = x; });
   const fresh = leads.filter(l => !cur['a' + l.id]), old = leads.filter(l => cur['a' + l.id]);
-  const out = { got: leads.length, done: leads.length < lim, fields: 0, sorted: 0, notes: 0, calls: 0, tasks: 0, contacts: 0 };
+  const out = { got: leads.length, done: leads.length < lim, fields: 0, sorted: 0, notes: 0, calls: 0, tasks: 0, contacts: 0, filled: 0 };
   if (fresh.length) Object.assign(out, { newDeals: await importFresh(fresh, st, um, names) });
   if (!old.length) return out;
   const ids = old.map(l => l.id), rows = [];
@@ -520,6 +552,8 @@ async function resyncPage(from, page, lim, force) {
     const hc = await exist('contacts', cs.map(c => 'ac' + c.id), 'id,data,updated_at');
     cs.forEach(c => { const row = contactRow(c, own, uname), h = hc[row.id];
       if (!h) { rows.push(row); out.contacts++; }
+      else if (fill) { const add = {}; Object.keys(row.data).forEach(k => { const v = h.data[k], nv = row.data[k]; if ((v == null || v === '' || (Array.isArray(v) && !v.length)) && nv != null && nv !== '' && !(Array.isArray(nv) && !nv.length)) add[k] = nv; });
+        if (Object.keys(add).length) { rows.push({ col: 'contacts', id: row.id, data: Object.assign({}, h.data, add) }); out.contacts++; } }
       else if (c.updated_at * 1000 > new Date(h.updated_at).getTime()) { rows.push({ col: 'contacts', id: row.id, data: Object.assign({}, h.data, row.data) }); out.contacts++; } });
   }
   // Примечания и звонки
@@ -549,7 +583,7 @@ async function resyncPage(from, page, lim, force) {
   const ht = await exist('tasks', tasks.map(t => 'at' + t.id), 'id,data,updated_at');
   const TT = Object.assign({ 1: 'Связаться', 2: 'Встреча' }, await taskTypes());
   tasks.forEach(t => { const id = 'at' + t.id, h = ht[id];
-    if (h && (h.data.done && !t.is_completed || new Date(h.updated_at).getTime() >= t.updated_at * 1000)) return;
+    if (h && (fill || h.data.done && !t.is_completed || new Date(h.updated_at).getTime() >= t.updated_at * 1000)) return;
     out.tasks++;
     rows.push({ col: 'tasks', id, data: Object.assign({}, h ? h.data : {}, { text: (t.text || 'Задача') + (t.result && t.result.text ? ' — ' + t.result.text : ''), type: TT[t.task_type_id] || 'Дело',
       due: iso(t.complete_till), owner: own(t.responsible_user_id), amoOwner: uname(t.responsible_user_id), deal: 'a' + t.entity_id, done: !!t.is_completed,
@@ -562,7 +596,19 @@ async function resyncPage(from, page, lim, force) {
     const key = n => String(n.at || '') + '|' + String(n.text || '').slice(0, 80);
     const haveN = new Set((d.notes || []).map(key)), add = (addNotes[id] || []).filter(n => !haveN.has(key(n)));
     if (add.length) { d.notes = (d.notes || []).concat(add).sort((a, b) => String(a.at).localeCompare(String(b.at))); out.notes += add.length; changed = true; }
-    if (l.updated_at * 1000 > new Date(h.data.updatedAt || h.updated_at).getTime() + 1000) {
+    if (fill) {
+      const { f } = cfValues(l, st.fieldMap), df0 = d.f || {}, addF = {}, empty = v => v == null || v === '' || (Array.isArray(v) && !v.length);
+      Object.keys(f).forEach(k => { if (empty(df0[k]) && !empty(f[k])) addF[k] = f[k]; });
+      const cs = l._embedded.contacts || [], mainC = cs.find(c => c.is_main) || cs[0], co = (l._embedded.companies || [])[0];
+      let ch = false; if (Object.keys(addF).length) { d.f = Object.assign({}, df0, addF); ch = true; }
+      if (!d.contact && mainC) { d.contact = 'ac' + mainC.id; ch = true; }
+      const mine = [d.contact].concat(d.contacts || []).filter(Boolean), extra = cs.map(c => 'ac' + c.id).filter(c => !mine.includes(c));
+      if (extra.length) { d.contacts = (d.contacts || []).concat(extra); ch = true; }
+      if (!d.company && co) { d.company = 'aco' + co.id; ch = true; }
+      if (!(Number(d.budget) > 0) && Number(l.price) > 0) { d.budget = Number(l.price); ch = true; }
+      if (!d.title && l.name) { d.title = l.name; ch = true; }
+      if (ch) { out.filled++; changed = true; }
+    } else if (l.updated_at * 1000 > new Date(h.data.updatedAt || h.updated_at).getTime() + 1000) {
       const { f } = cfValues(l, st.fieldMap);
       const lr = l._embedded.loss_reason && l._embedded.loss_reason[0]; if (lr && lostField && !f[lostField]) f[lostField] = lr.name;
       const cs = l._embedded.contacts || [], mainC = cs.find(c => c.is_main) || cs[0], co = (l._embedded.companies || [])[0];
@@ -749,7 +795,7 @@ module.exports = async (req, res) => {
     const k = String(req.query.k || ''), want = cronToken();
     if (k.length !== want.length || !require('crypto').timingSafeEqual(Buffer.from(k), Buffer.from(want))) return res.status(403).json({ error: 'Нет доступа.' });
     const p = (await getDoc('config', 'amo_pins')) || {};
-    if (!TOKEN || !p.run || p.stop || p.done) return res.json({ ok: true, idle: true });
+    if (!TOKEN || !p.run || p.stop || p.done) return res.json(TOKEN ? Object.assign({ ok: true, idle: true }, { fill: await fillStep() }) : { ok: true, idle: true });
     const last = Math.max(new Date(p.at || 0).getTime(), new Date(p.lockAt || 0).getTime(), new Date(p.startedAt || 0).getTime());
     if (Date.now() - last < 75000) return res.json({ ok: true, fresh: true });
     req.query.run = p.run; return pinsChain(req, res);
@@ -1032,6 +1078,18 @@ module.exports = async (req, res) => {
     if (a === 'merge-dups') {
       // Страница по 8 сделок «Брокс» (не из amoCRM) в открытых этапах; dry=1 — только показать пары
       return res.json(Object.assign({ ok: true }, await mergeDupsPage(String(req.query.after || ''), 8, req.query.dry === '1')));
+    }
+    if (a === 'fill-start' || a === 'fill-stop' || a === 'fill-status') {
+      // Сверка с amoCRM: запустить полный проход заново, остановить, узнать ход
+      const c = (await getDoc('config', 'amo_fill')) || {};
+      if (a === 'fill-start') await putDoc('config', 'amo_fill', Object.assign({}, c, { on: true, mode: 'full', passAt: '', page: 1, tot: {}, waitUntil: '', lockAt: '', err: '' }));
+      if (a === 'fill-stop') await putDoc('config', 'amo_fill', Object.assign({}, c, { on: false }));
+      const total = (((await getDoc('config', 'amo_scan')) || {}).counts || {}).leads || 0;
+      return res.json(Object.assign({ ok: true, total }, (await getDoc('config', 'amo_fill')) || {}));
+    }
+    if (a === 'fill-page') {
+      // Одна страница сверки вручную (проверка): page, from
+      return res.json(Object.assign({ ok: true }, await resyncPage(Number(req.query.from) || 1, Math.max(1, Number(req.query.page) || 1), Math.min(50, Number(req.query.limit) || 50), false, true)));
     }
     if (a === 'resync') {
       // Изменения в amoCRM после переноса: сделки, изменённые с from (по умолчанию — конец переноса), страница по 50.
