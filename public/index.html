@@ -3605,7 +3605,8 @@ async function noteChange(at,text){ const o=S.overlay; if(!o) return false; let 
   if(d._lite){ await loadDealFull(o.id); d=S.deals[o.id] } const ns=(d.notes||[]).slice(), i=ns.findIndex(n=>n.at===at&&!n.sys); if(i<0){ toast('Примечание не найдено — обновите страницу'); return false }
   if(text==null) ns.splice(i,1); else ns[i]=Object.assign({},ns[i],{text:text.slice(0,4000),editBy:S.me,editAt:now()});
   const pins=(d.pinned||[]).filter(p=>!(text==null&&p.noteAt===at)).map(p=>p.noteAt===at&&text!=null?Object.assign({},p,{text:text.slice(0,4000),editBy:S.me,editAt:now()}):p);
-  const ok=await put('deals',o.id,Object.assign({},d,{notes:ns,pinned:pins,updatedAt:now()})); if(ok){ S.deals[o.id]=Object.assign({},d,{notes:ns,pinned:pins}); o.noteEdit=null; o.noteForce=true; renderDealLive(true) } return ok }
+  const del=text==null?{notesDel:(d.notesDel||[]).concat([at]).slice(-500)}:{};
+  const ok=await put('deals',o.id,Object.assign({},d,{notes:ns,pinned:pins,updatedAt:now()},del)); if(ok){ S.deals[o.id]=Object.assign({},d,{notes:ns,pinned:pins},del); o.noteEdit=null; o.noteForce=true; renderDealLive(true) } return ok }
 async function logNote(kind,text,extra){ const id=S.overlay.id; const d=JSON.parse(JSON.stringify(S.deals[id]));
   d.notes=(d.notes||[]).concat([Object.assign({kind,by:S.me,at:now(),text:text.slice(0,4000)},extra||{})]).slice(-300); d.updatedAt=now();
   const ok=await put('deals',id,d); if(ok) renderDealLive(true); return ok }

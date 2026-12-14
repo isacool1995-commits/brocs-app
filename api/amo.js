@@ -594,7 +594,8 @@ async function resyncPage(from, page, lim, force, fill) {
     const id = 'a' + l.id, h = cur[id], d = Object.assign({}, h.data);
     let changed = false;
     const key = n => String(n.at || '') + '|' + String(n.text || '').slice(0, 80);
-    const haveN = new Set((d.notes || []).map(key)), add = (addNotes[id] || []).filter(n => !haveN.has(key(n)));
+    const haveN = new Set((d.notes || []).map(key)), haveAt = new Set((d.notes || []).map(n => String(n.at || '')).concat(d.notesDel || []));
+    const add = (addNotes[id] || []).filter(n => fill ? !haveAt.has(String(n.at || '')) : !haveN.has(key(n)));
     if (add.length) { d.notes = (d.notes || []).concat(add).sort((a, b) => String(a.at).localeCompare(String(b.at))); out.notes += add.length; changed = true; }
     if (fill) {
       const { f } = cfValues(l, st.fieldMap), df0 = d.f || {}, addF = {}, empty = v => v == null || v === '' || (Array.isArray(v) && !v.length);
