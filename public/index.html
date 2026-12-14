@@ -738,6 +738,25 @@ body.rail-min .drawer.page{left:0}
 .grp-body{padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
 .grp-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
 .grp-row .m{display:block;font-size:12px;color:var(--muted)}
+.at-grid{display:flex;gap:10px;overflow-x:auto;padding:12px}
+.at-col{flex:0 0 220px;display:flex;flex-direction:column;gap:6px}
+.at-h{font-weight:800;font-size:12px;text-transform:uppercase;padding-bottom:6px;border-bottom:3px solid var(--c)}
+.at-card{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px;text-align:left;font:inherit;font-size:12.5px;cursor:pointer;color:var(--fg)}
+.at-card:hover{border-color:var(--accent)}
+.at-card.off{opacity:.55}
+.at-add{border:1px dashed var(--line);background:none;border-radius:8px;padding:8px;cursor:pointer;color:var(--muted);font:inherit;font-size:12.5px}
+.at-add:hover{color:var(--accent);border-color:var(--accent)}
+.at-types{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.at-type{border:1px solid var(--line);border-radius:10px;background:var(--surface);padding:12px;text-align:left;cursor:pointer;font:inherit;display:flex;flex-direction:column;gap:4px;color:var(--fg)}
+.at-type:hover{border-color:var(--accent);background:var(--accent-soft)}
+.at-type span{font-size:12px;color:var(--muted)}
+.at-steps{display:flex;flex-direction:column;gap:6px}
+.at-step{display:flex;align-items:flex-start;gap:8px;border:1px solid var(--line);border-radius:8px;padding:8px}
+.at-step>span{flex:none;width:110px;font-weight:700;font-size:12.5px;padding-top:6px}
+.at-step textarea{flex:1}
+.at-pool{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:4px}
+.at-logr{padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
+.at-logr .m{display:block;color:var(--muted);font-size:12px}
 .emo-box{position:fixed;z-index:200;width:296px;max-height:236px;overflow-y:auto;display:grid;grid-template-columns:repeat(8,1fr);gap:2px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.18)}
 .emo-box button{border:0;background:none;font-size:20px;line-height:1;padding:5px 0;border-radius:6px;cursor:pointer}
 .emo-box button:hover{background:var(--bg)}
@@ -2876,6 +2895,50 @@ function drawDept(){ const o=S.overlay; const d=o.isNew?{name:''}:departments().
   modal(o.isNew?'Новый отдел':d.name,'<label class="f">Название отдела<input class="inp" id="dp-name" value="'+esc(d.name)+'" maxlength="50" placeholder="Например: Отдел логистики"></label>'+(o.isNew?'':'<p style="margin:0;color:var(--muted)">Сотрудников в отделе: '+n+'. Если удалить отдел, они перейдут в «Без отдела».</p>'),
    (o.isNew?'':'<button class="btn danger" data-a="dept-del">Удалить отдел</button>')+'<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="dept-save">'+(o.isNew?'Создать':'Сохранить')+'</button>') }
 
+// ── Цифровая воронка: триггеры этапов ──
+const AT_TYPES=[['bot','🤖 Salesbot','Пишет клиенту в WhatsApp: сообщения и паузы'],['task','➕ Создать задачу','Ставит задачу по сделке'],['stage','🔀 Смена статуса','Переводит сделку на другой этап'],['owner','👤 Сменить ответственного','Назначает сотрудника или по очереди'],['webhook','🔗 Отправить webhook','Передаёт сделку во внешний сервис']];
+const AT_WHEN=[['create','После создания в этапе'],['move','После перехода в этап'],['both','После перехода или создания в этапе'],['msg','При входящем сообщении в этом этапе']];
+function autoList(){ const l=((S.config&&S.config.automations)||{}).list; return Array.isArray(l)?l:[] }
+function autoSummary(t){ const w=(AT_WHEN.find(x=>x[0]===t.when)||[])[1]||'', del=+t.delay?' · через '+autoDelayText(+t.delay):'';
+  const what={bot:()=>'Salesbot «'+(t.name||'бот')+'»: '+(t.steps||[]).filter(x=>x.t==='msg').length+' сообщ.',task:()=>'Задача «'+ttl(t.ttype||'Связаться')+'»'+(t.owner&&t.owner!=='deal'?' для '+memberName(t.owner):' для ответственного'),
+    stage:()=>{ const [p,st]=String(t.to||'').split('|'); return 'На этап «'+(stageOf(st).name||'?')+'» ('+pipeOf(p).name+')' },owner:()=>'Ответственный: '+(t.pool||[]).map(memberName).join(', ')+((t.pool||[]).length>1?' (по очереди)':''),webhook:()=>'Webhook → '+String(t.url||'').slice(0,40)}[t.type];
+  return (what?what():t.type)+' · '+w+del }
+function autoDelayText(m){ return m%1440===0?m/1440+' дн.':m%60===0?m/60+' ч':m+' мин' }
+function autoBlock(p,st){ const list=autoList();
+  return '<div class="vh" style="margin-top:6px"><h2 style="font-size:16px;font-weight:800;margin-right:auto">Триггеры этапов</h2><button class="btn" data-a="at-log">Журнал срабатываний</button></div>'+
+    '<p class="set-hint" style="margin:0">Как цифровая воронка в amoCRM: когда сделка попадает на этап, CRM сама пишет клиенту, ставит задачу, переводит дальше или меняет ответственного. Работает на сервере, даже если CRM ни у кого не открыта.</p>'+
+    '<section class="panel at-grid">'+st.map(x=>{ const ts=list.filter(t=>t.pipe===p.id&&t.stage===x.id);
+      return '<div class="at-col"><div class="at-h" style="--c:'+esc(x.color||'#888')+'">'+esc(x.name)+'</div>'+ts.map(t=>'<button type="button" class="at-card'+(t.on===false?' off':'')+'" data-a="at-edit" data-id="'+esc(t.id)+'">'+esc(autoSummary(t))+(t.on===false?' · выключен':'')+'</button>').join('')+
+        '<button type="button" class="at-add" data-a="at-new" data-p="'+esc(p.id)+'" data-s="'+esc(x.id)+'">+ Добавить триггер</button></div>' }).join('')+'</section>' }
+function drawAuto(){ const o=S.overlay, t=o.t; const opt=(v,l,cur)=>'<option value="'+esc(v)+'"'+(v===cur?' selected':'')+'>'+esc(l)+'</option>';
+  if(!t.type){ modal('Добавить триггер · '+stageOf(t.stage).name,'<div class="at-types">'+AT_TYPES.map(([k,l,h])=>'<button type="button" class="at-type" data-a="at-type" data-v="'+k+'"><b>'+l+'</b><span>'+h+'</span></button>').join('')+'</div>','<button class="btn" data-a="close">Отмена</button>'); return }
+  const mem=team().slice().sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru'));
+  const dm=+t.delay||0, du=dm&&dm%1440===0?1440:dm&&dm%60===0?60:1;
+  let body='<label class="f">Выполнить<select class="inp" id="at-when">'+AT_WHEN.map(([k,l])=>opt(k,l,t.when||'both')).join('')+'</select></label>'+
+    '<div class="crow"><label class="f" style="flex:1">Через<input class="inp num" id="at-delay" type="number" min="0" value="'+(dm/du)+'"></label><label class="f" style="flex:1">&nbsp;<select class="inp" id="at-du">'+opt('1','минут',String(du))+opt('60','часов',String(du))+opt('1440','дней',String(du))+'</select></label></div><p class="set-hint" style="margin:-4px 0 0">0 — сразу. Если сделка уйдёт с этапа раньше, триггер не сработает.</p>';
+  if(t.type==='bot'){ const steps=t.steps&&t.steps.length?t.steps:[{t:'msg',text:''}];
+    body+='<label class="f">Название бота<input class="inp" id="at-name" value="'+esc(t.name||'')+'" placeholder="Например: Приветствие" maxlength="60"></label>'+
+      '<div class="at-steps">'+steps.map((x,i)=>x.t==='wait'?'<div class="at-step"><span>⏱ Пауза</span><input class="inp num at-sv" data-i="'+i+'" data-k="min" type="number" min="1" value="'+(+x.min||60)+'" style="width:90px"> мин <button type="button" class="btn sm ghost" data-a="at-sdel" data-i="'+i+'">✕</button></div>'
+        :'<div class="at-step"><span>💬 Сообщение</span><textarea class="inp at-sv" data-i="'+i+'" data-k="text" rows="3" placeholder="Здравствуйте, {имя}! …">'+esc(x.text||'')+'</textarea><button type="button" class="btn sm ghost" data-a="at-sdel" data-i="'+i+'">✕</button></div>').join('')+'</div>'+
+      '<div class="crow"><button type="button" class="btn sm" data-a="at-sadd" data-v="msg">+ Сообщение</button><button type="button" class="btn sm" data-a="at-sadd" data-v="wait">+ Пауза</button></div>'+
+      '<label class="chk-l"><input type="checkbox" id="at-stop"'+(t.stopOnReply!==false?' checked':'')+'> Остановить бота, если клиент ответил</label><p class="set-hint" style="margin:0">{имя} — имя клиента, {сделка} — название сделки. Сообщения уходят в WhatsApp через Wazzup.</p>' }
+  if(t.type==='task'){ const dmn=+t.dueMin||0;
+    body+='<label class="f">Срок задачи<select class="inp" id="at-due">'+opt('0','Сразу',t.due==='eod'?'':String(dmn))+opt('60','Через час',String(dmn))+opt('180','Через 3 часа',String(dmn))+opt('eod','До конца дня',t.due==='eod'?'eod':'')+opt('1440','Через день',String(dmn))+opt('4320','Через 3 дня',String(dmn))+opt('10080','Через неделю',String(dmn))+'</select></label>'+
+      '<label class="f">Для<select class="inp" id="at-owner">'+opt('deal','Текущий ответственный',t.owner||'deal')+mem.map(m=>opt(m.id,memberName(m.id),t.owner)).join('')+'</select></label>'+
+      '<label class="f">Тип<select class="inp" id="at-ttype">'+TASK_TYPES.map(x=>opt(x,ttl(x),t.ttype||'Связаться')).join('')+'</select></label>'+
+      '<label class="f">Текст задачи<input class="inp" id="at-text" value="'+esc(t.text||'')+'" maxlength="500" placeholder="Например: Позвонить клиенту"></label>' }
+  if(t.type==='stage') body+='<label class="f">Перевести на этап<select class="inp" id="at-to">'+pipelines().map(p=>'<optgroup label="'+esc(p.name)+'">'+stagesOf(p.id).map(x=>opt(p.id+'|'+x.id,p.name+' → '+x.name,t.to)).join('')+opt(p.id+'|'+WON,p.name+' → Успешно реализовано',t.to)+opt(p.id+'|'+LOST,p.name+' → Закрыто: отказ',t.to)+'</optgroup>').join('')+'</select></label>';
+  if(t.type==='owner') body+='<div class="f">Ответственный (несколько — по очереди)<div class="at-pool">'+mem.map(m=>'<label class="chk-l"><input type="checkbox" class="at-pool-i" value="'+esc(m.id)+'"'+((t.pool||[]).includes(m.id)?' checked':'')+'> '+esc(memberName(m.id))+'</label>').join('')+'</div></div>';
+  if(t.type==='webhook') body+='<label class="f">Адрес (https://…)<input class="inp" id="at-url" value="'+esc(t.url||'')+'" placeholder="https://"></label><p class="set-hint" style="margin:0">CRM отправит сделку методом POST в формате JSON.</p>';
+  body+='<label class="chk-l"><input type="checkbox" id="at-on"'+(t.on!==false?' checked':'')+'> Триггер включён</label>';
+  modal((AT_TYPES.find(x=>x[0]===t.type)||[,''])[1]+' · '+stageOf(t.stage).name+' ('+pipeOf(t.pipe).name+')',body,(o.edit?'<button class="btn danger" data-a="at-del">Удалить</button>':'')+'<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="at-save">Сохранить</button>') }
+function atCollect(){ const t=S.overlay.t, v=id=>($('#'+id)||{}).value;
+  t.when=v('at-when')||'both'; t.delay=Math.max(0,Math.round((+v('at-delay')||0)*(+v('at-du')||1))); t.on=!!($('#at-on')||{}).checked;
+  if(t.type==='bot'){ t.name=(v('at-name')||'').trim(); const steps=(t.steps&&t.steps.length?t.steps:[{t:'msg',text:''}]).map(x=>Object.assign({},x)); document.querySelectorAll('.at-sv').forEach(e=>{ const x=steps[+e.dataset.i]; if(x) x[e.dataset.k]=e.dataset.k==='min'?Math.max(1,+e.value||1):e.value }); t.steps=steps; t.stopOnReply=!!($('#at-stop')||{}).checked }
+  if(t.type==='task'){ const d=v('at-due'); if(d==='eod'){ t.due='eod'; t.dueMin=0 } else { t.due=''; t.dueMin=+d||0 } t.owner=v('at-owner')||'deal'; t.ttype=v('at-ttype'); t.text=(v('at-text')||'').trim() }
+  if(t.type==='stage') t.to=v('at-to');
+  if(t.type==='owner') t.pool=[...document.querySelectorAll('.at-pool-i:checked')].map(x=>x.value);
+  if(t.type==='webhook') t.url=(v('at-url')||'').trim(); return t }
 function vSetup(){
   if(!isBoss()) return '<div class="vh"><h1>Воронки</h1></div><div class="panel">'+emptyBox('Настройка недоступна','Воронки и этапы настраивает руководитель.')+'</div>';
   const p=pipeOf(S.pipe), st=stagesOf(p.id); const cnt=id=>vis('deals').filter(d=>d.stage===id).length; const total=vis('deals').filter(d=>dealPipe(d)===p.id).length;
@@ -2883,8 +2946,9 @@ function vSetup(){
   h+='<section class="panel"><header><h2>Воронка «'+esc(p.name)+'»</h2>'+(p.id!==MAIN?'<button class="btn sm ghost danger" data-a="pipe-del">Удалить воронку</button>':'')+'</header><div style="padding:14px 16px;display:flex;flex-direction:column;gap:8px"><label class="f">Название воронки<input class="inp" id="pipe-name" data-a="pipe-name" value="'+esc(p.name)+'" maxlength="60"></label><span style="color:var(--muted);font-size:12.5px">Сделок в воронке: <b class="num">'+total+'</b>. Название сохраняется, когда вы уходите из поля.</span></div></section>';
   h+='<div class="vh"><h2 style="font-size:16px;font-weight:800;margin-right:auto">Этапы</h2><button class="btn" data-a="stagereq-open">Обязательные поля по этапам</button><button class="btn primary" data-a="stage-add">+ Этап</button></div>';
   h+='<p class="notice" style="margin:0">Этапы «Успешно» и «Отказ» есть в каждой воронке, они внизу доски.</p>';
+  const autoH=autoBlock(p,st);
   h+='<section class="panel">'+st.map((s,i)=>'<div class="stage-row"><span class="num" style="color:var(--muted);width:20px">'+(i+1)+'</span><input class="inp" id="stage-'+esc(s.id)+'" value="'+esc(s.name)+'" data-a="stage-name" data-id="'+esc(s.id)+'" aria-label="Название этапа"><div class="swatches">'+PALETTE.map(c=>'<button class="sw" style="background:'+c+'" aria-label="Цвет" aria-pressed="'+(s.color===c)+'" data-a="stage-color" data-id="'+esc(s.id)+'" data-v="'+c+'"></button>').join('')+'</div><span class="pill num">'+cnt(s.id)+'</span><button class="btn sm ghost" data-a="stage-up" data-id="'+esc(s.id)+'" aria-label="Выше"'+(i?'':' disabled')+'>↑</button><button class="btn sm ghost" data-a="stage-down" data-id="'+esc(s.id)+'" aria-label="Ниже"'+(i<st.length-1?'':' disabled')+'>↓</button><button class="btn sm ghost danger" data-a="stage-del" data-id="'+esc(s.id)+'">Удалить</button></div>').join('')+'</section>';
-  return h }
+  return h+autoH }
 
 // ---------- окна ----------
 // Открытая карточка — отдельная запись в истории браузера: «Назад» в браузере закрывает её, как в amoCRM
@@ -2895,7 +2959,7 @@ window.addEventListener('popstate',e=>{ if(ovSkipPop){ ovSkipPop=false; return }
   // «Вперёд» на запись открытой карточки: открываем её снова, новую запись в истории не добавляем
   const o=new URLSearchParams(location.hash.split('?')[1]||'').get('o');
   if(e.state&&e.state.ov&&!S.overlay&&o&&/^(deal|contact|company|task):/.test(o)){ const i=o.indexOf(':'); ovPushed=true; S.pendingOpen={kind:o.slice(0,i),id:o.slice(i+1)}; restoreOpen() } });
-function openOverlay(o){ if(!S.overlay&&!ovPushed&&!S.pendingOpen){ try{ history.pushState({ov:1},'',location.href); ovPushed=true }catch(e){} } S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,merge:drawMerge,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
+function openOverlay(o){ if(!S.overlay&&!ovPushed&&!S.pendingOpen){ try{ history.pushState({ov:1},'',location.href); ovPushed=true }catch(e){} } S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,merge:drawMerge,auto:drawAuto,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
 function applyLock(o){ const root=$('#overlay'); applyPerms(root); const ent={deal:'deals',task:'tasks',contact:'contacts',company:'companies'}[o.kind];
   if(!ent||o.isNew||S.overlay!==o) return; const rec=S[ent][o.id]; if(!rec) return; const ed=can(ent,'edit',rec), dl=can(ent,'del',rec);
   root.querySelectorAll('[data-a="deal-del"],[data-a="task-del"],[data-a="contact-del"],[data-a="company-del"]').forEach(b=>{ b.hidden=!dl });
@@ -3911,6 +3975,24 @@ const A={
     if(!on){ try{ const r=await apiWz('group-link',{deal:o.id,group:gid}); if(S.full) delete S.full[o.id]; await loadDealFull(o.id); toast('Группа привязана'+(r.moved?' · сообщений перенесено: '+r.moved:'')); o.waTo=gid }catch(e){ toast(e.message) } } else { toast('Группа отвязана'); if(o.waTo===gid) o.waTo='' }
     const gl=(o.grpList||[]).find(x=>x.id===gid); if(gl) gl.deal=on?null:{id:o.id,title:d.title}; const b=$('#grpBox'); if(b) b.remove(); drawDeal(); renderDealLive(true) },
   'grp-close':()=>{ const b=$('#grpBox'); if(b) b.remove() },
+  'at-new':el=>{ if(!isBoss()) return; openOverlay({kind:'auto',t:{id:'at_'+Date.now().toString(36),pipe:el.dataset.p,stage:el.dataset.s,on:true,when:'both',delay:0}}) },
+  'at-edit':el=>{ const t=autoList().find(x=>x.id===el.dataset.id); if(t) openOverlay({kind:'auto',edit:true,t:JSON.parse(JSON.stringify(t))}) },
+  'at-type':el=>{ const o=S.overlay; o.t.type=el.dataset.v; if(o.t.type==='bot') o.t.steps=[{t:'msg',text:'Здравствуйте, {имя}! '}]; if(o.t.type==='task'){ o.t.ttype='Связаться'; o.t.owner='deal' } drawAuto() },
+  'at-sadd':el=>{ atCollect(); const t=S.overlay.t; t.steps=(t.steps||[]).concat([el.dataset.v==='wait'?{t:'wait',min:60}:{t:'msg',text:''}]); drawAuto() },
+  'at-sdel':el=>{ atCollect(); const t=S.overlay.t; t.steps.splice(+el.dataset.i,1); drawAuto() },
+  'at-save':async el=>{ const t=atCollect();
+    if(t.type==='bot'&&!(t.steps||[]).some(x=>x.t==='msg'&&String(x.text||'').trim())){ toast('Напишите хотя бы одно сообщение'); return }
+    if(t.type==='stage'&&!t.to){ toast('Выберите этап'); return } if(t.type==='owner'&&!(t.pool||[]).length){ toast('Выберите сотрудника'); return }
+    if(t.type==='webhook'&&!/^https:\/\//.test(t.url||'')){ toast('Адрес должен начинаться с https://'); return }
+    el.disabled=true; const list=autoList().filter(x=>x.id!==t.id).concat([t]);
+    if(!await saveConfig('automations',{list})){ el.disabled=false; return }
+    try{ await apiWz('auto-cronsetup',{}) }catch(e){ toast('Триггер сохранён, но расписание не включилось: '+e.message); closeOverlay(); render(true); return }
+    toast('Триггер сохранён'); closeOverlay(); render(true) },
+  'at-del':()=>{ const id=S.overlay.t.id; confirmBox('Удалить триггер?','Удалить',async()=>{ if(await saveConfig('automations',{list:autoList().filter(x=>x.id!==id)})){ toast('Триггер удалён'); closeOverlay(); render(true) } },'') },
+  'at-log':async()=>{ let j; try{ j=await apiWz('auto-log') }catch(e){ toast(e.message); return } const ts=autoList();
+    const st={done:'✓ выполнен',skip:'— пропущен',error:'⚠ ошибка',wait:'⏳ ждёт',run:'… выполняется'};
+    modal('Журнал срабатываний',(j.list||[]).length?(j.list||[]).map(x=>{ const t=ts.find(y=>y.id===x.trig), d=S.deals[x.deal];
+      return '<div class="at-logr"><b>'+esc(st[x.status]||x.status)+'</b> · '+esc(t?autoSummary(t):'удалённый триггер')+'<span class="m">'+esc(d?d.title:x.deal)+' · '+esc(fmtDate(x.doneAt||x.runAt||x.at,true))+(x.why?' · '+esc(x.why):'')+'</span></div>' }).join(''):'<p style="color:var(--muted)">Срабатываний пока не было.</p>','<button class="btn" data-a="close">Закрыть</button>') },
   'tk-close':()=>{ const o=S.overlay; if(o){ o.taskOpen=null; o.dockForce=true; renderDealLive() } },
   'tk-done':async el=>{ const o=S.overlay, id=el.dataset.id, t0=S.tasks[id]; if(!t0) return; if(!can('tasks','edit',t0)){ toast('Нет прав на изменение этой задачи'); return }
     const res=(($('#tk-res')||{}).value||'').trim(), f=o.tkNext||{}, nextOn=($('#tk-next')||{}).checked, type=($('#tk-type')||{}).value||'Связаться';

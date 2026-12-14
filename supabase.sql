@@ -1242,3 +1242,43 @@ begin
 end $$;
 drop trigger if exists docs_keep_prev_owner on public.docs;
 create trigger docs_keep_prev_owner before update on public.docs for each row when (new.col = 'deals') execute function public.keep_prev_owner();
+
+-- Цифровая воронка (как в amoCRM): триггеры этапов из config/automations. При создании сделки или переходе на этап
+-- база ставит задания (col='autojob'), сервер выполняет их раз в минуту (pg_cron → /api/wz?a=autorun).
+create index if not exists docs_autojob_due on public.docs ((data->>'runAt')) where col = 'autojob' and data->>'status' = 'wait';
+
+create or replace function public.auto_enqueue() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare cfg jsonb; t jsonb; ev text; pid text := coalesce(nullif(new.data->>'pipeline', ''), 'main'); st text := new.data->>'stage'; n int;
+begin
+  if new.col <> 'deals' then return new; end if;
+  if tg_op = 'UPDATE' and coalesce(old.data->>'stage', '') = coalesce(st, '') and coalesce(nullif(old.data->>'pipeline', ''), 'main') = pid then return new; end if;
+  select data->'list' into cfg from docs where col = 'config' and id = 'automations';
+  if cfg is null or jsonb_typeof(cfg) <> 'array' then return new; end if;
+  ev := case when tg_op = 'INSERT' then 'create' else 'move' end;
+  -- защита от зацикливания (триггер переводит в этап, где другой триггер переводит обратно): не больше 30 заданий на сделку за час
+  select count(*) into n from docs where col = 'autojob' and data->>'deal' = new.id and updated_at > now() - interval '1 hour';
+  if n >= 30 then return new; end if;
+  for t in select * from jsonb_array_elements(cfg) loop
+    if coalesce((t->>'on')::boolean, true) and t->>'pipe' = pid and t->>'stage' = st and (t->>'when' = 'both' or t->>'when' = ev) then
+      insert into docs (col, id, data) values ('autojob', 'aj_' || md5(random()::text || clock_timestamp()::text || new.id || (t->>'id')),
+        jsonb_build_object('deal', new.id, 'trig', t->>'id', 'pipe', pid, 'stage', st, 'step', 0, 'status', 'wait', 'event', ev,
+          'runAt', to_char((now() + make_interval(mins => coalesce((t->>'delay')::int, 0))) at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+          'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')));
+    end if;
+  end loop;
+  return new;
+end $$;
+drop trigger if exists docs_auto_enqueue on public.docs;
+create trigger docs_auto_enqueue after insert or update on public.docs for each row when (new.col = 'deals') execute function public.auto_enqueue();
+
+-- Раз в минуту — выполнение заданий (адрес с подписью передаёт сервер, секрет не проходит через браузер)
+create or replace function public.auto_cron_setup(p_url text) returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_url !~ '^https://[a-z0-9.-]+/api/wz\?a=autorun&k=[0-9a-f]{40}$' then raise exception 'bad url'; end if;
+  perform cron.unschedule(jobid) from cron.job where jobname = 'broks-auto';
+  perform cron.schedule('broks-auto', '* * * * *', format('select net.http_get(%L, timeout_milliseconds := 55000)', p_url));
+  return 'ok';
+end $$;
+revoke all on function public.auto_cron_setup(text) from public, anon, authenticated;
