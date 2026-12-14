@@ -51,7 +51,8 @@ async function settings() {
 
 async function onMessage(m, st) {
   if (st.use && st.use.length && !st.use.includes(m.channelId)) return 'чужой канал';
-  if (m.chatType === 'whatsgroup' || m.chatType === 'telegroup') return 'групповой чат';
+  if (m.chatType === 'whatsgroup') return onGroupMessage(m, st);
+  if (m.chatType === 'telegroup') return 'групповой чат';
   const id = 'wz_' + String(m.messageId).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
   const prev = await getDoc('chat', id);
   if (prev) { if (m.status && m.status !== prev.status && m.status !== 'inbound') await putDoc('chat', id, Object.assign({}, prev, { status: m.status })); return 'повтор'; }
@@ -94,6 +95,37 @@ async function onMessage(m, st) {
   });
   if (dir === 'in') await notifyDeal(deal.id, ddata, { kind: m.type === 'missing_call' ? 'call' : 'msg', title: (ct.name || cdata.name || 'Клиент') + ' · ' + (NAMES[channel] || channel), body: String(m.text || '').slice(0, 200) || (m.type === 'missing_call' ? '📞 Пропущенный звонок' : '📎 Файл') });
   return 'ok';
+}
+
+// Группа WhatsApp: контакт-группа (wg_…); сообщения — в сделку, к которой группа привязана (deal.groups), иначе ждут привязки
+const groupId = chatId => 'wg_' + String(chatId || '').replace(/[^A-Za-z0-9]/g, '').slice(-60);
+async function onGroupMessage(m, st) {
+  const id = 'wz_' + String(m.messageId).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
+  const prev = await getDoc('chat', id);
+  if (prev) { if (m.status && m.status !== prev.status && m.status !== 'inbound') await putDoc('chat', id, Object.assign({}, prev, { status: m.status })); return 'повтор'; }
+  if (st.paused) return 'пауза';
+  const dir = m.status === 'inbound' ? 'in' : 'out', now = m.dateTime ? new Date(m.dateTime).toISOString() : new Date().toISOString();
+  const ct = m.contact || {}, chatId = String(m.chatId || ''), gid = groupId(chatId);
+  const g = await getDoc('contacts', gid);
+  const gdata = Object.assign({ name: ct.name || 'Группа WhatsApp', phone: '', phoneNorm: '', email: '', company: '', owner: '', createdAt: now }, g || {},
+    { group: true, chat_whatsgroup: chatId, wzch_whatsgroup: m.channelId, lastAt: now });
+  await putDoc('contacts', gid, gdata);
+  const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&limit=5&data->groups=cs.' + encodeURIComponent(JSON.stringify([gid])));
+  const deals = Array.isArray(r.body) ? r.body : [], deal = deals.find(x => !['won', 'lost', 'cold'].includes(x.data.stage)) || deals[0] || null;
+  const chInfo = st.channels.find(c => c.id === m.channelId) || {};
+  const typeMap = { image: 'image', video: 'video', audio: 'voice', document: 'document' };
+  await putDoc('chat', id, {
+    deal: deal ? deal.id : '', contact: gid, group: true, owner: deal ? deal.data.owner || '' : '', channel: 'whatsapp', dir,
+    text: String(m.text || '').slice(0, 8000), type: typeMap[m.type] || (m.type === 'text' ? 'text' : m.type || 'text'), media_url: m.contentUri || '', file_name: '',
+    from: chInfo.phone || '', chatId, name: dir === 'in' ? (ct.name || '') : '', source: dir === 'in' ? '' : (m.sentFromApp ? 'phone' : m.authorName ? 'amo' : 'phone'),
+    amoBy: dir === 'out' ? (m.authorName || '') : '', by: '', msgId: m.messageId, status: dir === 'in' ? '' : (m.status || 'sent'), provider: 'wazzup', at: now
+  });
+  if (!deal) return 'группа без сделки';
+  const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: now });
+  if (dir === 'in') ddata.unread = (Number(ddata.unread) || 0) + 1;
+  await putDoc('deals', deal.id, ddata);
+  if (dir === 'in') await notifyDeal(deal.id, ddata, { kind: 'msg', title: '👥 ' + (((ddata.groupNames || {})[gid]) || gdata.name) + ' · WhatsApp', body: String(m.text || '').slice(0, 200) || '📎 Файл' }).catch(() => {});
+  return 'группа';
 }
 
 async function onStatus(s) {
@@ -147,7 +179,7 @@ module.exports = async (req, res) => {
       const channel = ['whatsapp', 'telegram', 'max', 'instagram'].includes(b.channel) ? b.channel : 'whatsapp';
       const row = await dealAs(token, b.deal);
       if (!row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
-      const cid = b.to && (b.to === row.data.contact || (row.data.contacts || []).includes(b.to)) ? b.to : row.data.contact;
+      const cid = b.to && (b.to === row.data.contact || (row.data.contacts || []).includes(b.to) || (row.data.groups || []).includes(b.to)) ? b.to : row.data.contact;
       const contact = cid ? await getDoc('contacts', cid) : null;
       if (!contact) return res.status(400).json({ error: 'У сделки нет контактного лица.' });
       const st = await settings();
@@ -155,15 +187,18 @@ module.exports = async (req, res) => {
       const want = normPhone(b.from);
       // Сначала выбранный номер, потом номер, через который клиент уже писал, — но только если канал работает
       const live = usable.filter(c => c.state === 'active');
-      const ch = (want && live.find(c => normPhone(c.phone) === want)) || live.find(c => c.id === contact['wzch_' + channel]) || live[0] || usable[0];
+      const isGroup = !!contact.group && channel === 'whatsapp', chatType = isGroup ? 'whatsgroup' : channel;
+      // в группу пишем только с того номера, который в ней состоит
+      const ch = isGroup ? (live.find(c => c.id === contact.wzch_whatsgroup) || usable.find(c => c.id === contact.wzch_whatsgroup))
+        : (want && live.find(c => normPhone(c.phone) === want)) || live.find(c => c.id === contact['wzch_' + channel]) || live[0] || usable[0];
       if (!ch) return res.status(400).json({ error: 'Нет подключённого канала ' + (NAMES[channel] || channel) + ' в Wazzup. Откройте «Настройки → Мессенджеры» и нажмите «Обновить каналы».' });
-      const chatId = contact['chat_' + channel] || (channel === 'whatsapp' ? normPhone(contact.phoneNorm || contact.phone) : '');
+      const chatId = isGroup ? contact.chat_whatsgroup : contact['chat_' + channel] || (channel === 'whatsapp' ? normPhone(contact.phoneNorm || contact.phone) : '');
       if (!chatId) return res.status(400).json({ error: 'У контакта нет ' + (channel === 'whatsapp' ? 'телефона' : 'чата ' + NAMES[channel]) + '.' });
       const crmMessageId = newId();
       // Автор сообщения — сотрудник «Брокс» в Wazzup (broks-<id>). Нет такого пользователя — заводим и повторяем; не вышло — отправляем без автора.
       // Текст и файл в Wazzup — разные сообщения: сначала текст, затем файл
       const wid = 'broks-' + user.id;
-      const sendOne = async extra => { const msg = Object.assign({ channelId: ch.id, chatType: channel, chatId }, extra);
+      const sendOne = async extra => { const msg = Object.assign({ channelId: ch.id, chatType, chatId }, extra);
         let rr = await wz('POST', 'message', Object.assign({ crmUserId: wid, crmMessageId: newId() }, msg));
         if (!rr.ok) { await wz('POST', 'users', [{ id: wid, name: String(me.name || 'Сотрудник').slice(0, 150) }]); rr = await wz('POST', 'message', Object.assign({ crmUserId: wid, crmMessageId: newId() }, msg)); }
         if (!rr.ok) rr = await wz('POST', 'message', Object.assign({ crmMessageId: newId() }, msg));
@@ -178,13 +213,33 @@ module.exports = async (req, res) => {
       }
       const now = new Date().toISOString(), out = [];
       const save = async (resp, extra) => { const msgId = (resp.body && resp.body.messageId) || newId();
-        const doc = Object.assign({ deal: row.id, contact: cid, owner: row.data.owner || '', channel, dir: 'out', text: '', type: 'text',
+        const doc = Object.assign({ deal: row.id, contact: cid, owner: row.data.owner || '', channel, dir: 'out', text: '', type: 'text', group: isGroup || undefined,
           from: ch.phone || '', chatId, source: 'crm', by: user.id, msgId, status: 'sent', provider: 'wazzup', at: now }, extra);
         const id = 'wz_' + String(msgId).replace(/[^A-Za-z0-9_.~:@+-]/g, ''); await putDoc('chat', id, doc); out.push({ id, data: doc }); };
       if (text) await save(r, { text });
       if (fr && fr.ok) await save(fr, { type: /^image\//.test(file.type || '') ? 'image' : /^audio\//.test(file.type || '') ? 'voice' : /^video\//.test(file.type || '') ? 'video' : 'document', media_url: file.url, file_name: String(file.name || 'Файл').slice(0, 200) });
       if (file && fr && !fr.ok) return res.status(400).json({ error: 'Текст отправлен, файл — нет: ' + wzError(fr), sent: out });
       return res.json(Object.assign({ ok: true, sent: out }, out[0] || {}));
+    }
+
+    if (a === 'groups') {
+      // Группы WhatsApp, из которых приходили сообщения (новые сверху), и к какой сделке каждая привязана
+      const g = await sb('/rest/v1/docs?col=eq.contacts&select=id,data&data->>group=eq.true&order=updated_at.desc&limit=300');
+      const list = (Array.isArray(g.body) ? g.body : []).map(x => ({ id: x.id, name: x.data.name || 'Группа WhatsApp', lastAt: x.data.lastAt || '' }));
+      const ids = list.map(x => x.id), linked = {};
+      for (const gid of ids) { const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data->>title&limit=1&data->groups=cs.' + encodeURIComponent(JSON.stringify([gid]))); const d = Array.isArray(r.body) && r.body[0]; if (d) linked[gid] = { id: d.id, title: d.title }; }
+      return res.json({ ok: true, list: list.map(x => Object.assign(x, { deal: linked[x.id] || null })) });
+    }
+    if (a === 'group-link') {
+      // После привязки группы к сделке: её прежние сообщения без сделки переходят в эту сделку
+      const b = body(req), gid = String(b.group || '');
+      const row = await dealAs(token, b.deal);
+      if (!row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
+      if (!(row.data.groups || []).includes(gid)) return res.status(400).json({ error: 'Группа не привязана к этой сделке.' });
+      const q = await sb('/rest/v1/docs?col=eq.chat&select=id,data&limit=1000&data->>contact=eq.' + encodeURIComponent(gid));
+      const rows = (Array.isArray(q.body) ? q.body : []).filter(x => !x.data.deal).map(x => ({ col: 'chat', id: x.id, data: Object.assign({}, x.data, { deal: row.id, owner: row.data.owner || '' }) }));
+      for (const x of rows) await putDoc('chat', x.id, x.data);
+      return res.json({ ok: true, moved: rows.length });
     }
 
     if (a === 'upload') {

@@ -734,6 +734,10 @@ body.rail-min .drawer.page{left:0}
 .dp-hc{display:flex;flex-wrap:wrap;gap:4px}
 .dp-t{background:var(--accent-soft);border-radius:6px;padding:2px 6px;font-size:12px;white-space:nowrap}
 @media (max-width:760px){ .due-pick{flex-wrap:wrap;max-height:85vh;overflow-y:auto} .dp-pre{flex-direction:row;flex-wrap:wrap;min-width:0;width:100%} .dp-pre button{border-right:1px solid var(--line)} .dp-day{width:100%} }
+.grp-box{max-width:560px;height:auto;max-height:80vh}
+.grp-body{padding:12px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.grp-row{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px}
+.grp-row .m{display:block;font-size:12px;color:var(--muted)}
 .emo-box{position:fixed;z-index:200;width:296px;max-height:236px;overflow-y:auto;display:grid;grid-template-columns:repeat(8,1fr);gap:2px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.18)}
 .emo-box button{border:0;background:none;font-size:20px;line-height:1;padding:5px 0;border-radius:6px;cursor:pointer}
 .emo-box button:hover{background:var(--bg)}
@@ -2967,11 +2971,14 @@ function dealPhone(d){ const c=S.contacts[d.contact], co=S.companies[d.company];
 function fmtPhone(p){ return p.length===11?'+'+p[0]+' '+p.slice(1,4)+' '+p.slice(4,7)+' '+p.slice(7,9)+' '+p.slice(9):'+'+p }
 // Все контакты сделки: основной и дополнительные
 function dealContacts(d){ return [d&&d.contact].concat((d&&d.contacts)||[]).filter((x,i,a)=>x&&a.indexOf(x)===i) }
+function dealGroups(d){ return ((d&&d.groups)||[]).filter(Boolean) }
+const groupName=(d,gid)=>((d&&d.groupNames)||{})[gid]||(S.contacts[gid]||{}).name||'Группа WhatsApp';
 // Кому пишем в WhatsApp: выбранный контакт сделки, иначе основной
-function waTarget(d){ const o=S.overlay||{}, ids=dealContacts(d), id=ids.includes(o.waTo)?o.waTo:d.contact, c=S.contacts[id];
+function waTarget(d){ const o=S.overlay||{}; if(dealGroups(d).includes(o.waTo)) return { id:o.waTo, name:'👥 '+groupName(d,o.waTo), phone:'', group:true };
+  const ids=dealContacts(d), id=ids.includes(o.waTo)?o.waTo:d.contact, c=S.contacts[id];
   return { id, name:(c&&c.name)||clientName(d), phone:id===d.contact?dealPhone(d):normPhone((c&&c.phone)||'') } }
 // Номер клиента у сообщения: из чата WhatsApp или из контакта
-function msgClient(c,d){ const ct=S.contacts[c.contact]||S.contacts[d.contact]||{}, raw=String(c.chatId||'').replace(/\D/g,'');
+function msgClient(c,d){ if(c.group) return { name:'👥 '+groupName(d,c.contact)+(c.name?' · '+c.name:''), phone:'' }; const ct=S.contacts[c.contact]||S.contacts[d.contact]||{}, raw=String(c.chatId||'').replace(/\D/g,'');
   return { name:ct.name||c.name||'', phone:c.channel==='whatsapp'&&raw.length>=10&&raw.length<=13?normPhone(raw):normPhone(ct.phone||'') } }
 function xcRow(id,c){ c=c||{}; const o=S.overlay||{};
   return '<div class="xc-row ph-wrap" data-cid="'+esc(id||'')+'"><input class="inp" data-xc="name" value="'+esc(c.name||'')+'" placeholder="Имя" aria-label="Имя контакта" maxlength="120">'+
@@ -3015,7 +3022,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
     '<div class="ctabs" role="tablist"><button role="tab" data-a="ctab" data-v="wa" aria-selected="true"><i class="dot" id="waDot"></i>WhatsApp</button><button role="tab" data-a="ctab" data-v="note" aria-selected="false">Примечание</button><button role="tab" data-a="ctab" data-v="im" aria-selected="false" title="Сообщение коллеге по этой сделке">Сотруднику</button><button role="tab" data-a="ctab" data-v="task" aria-selected="false">Задача</button><button role="tab" data-a="ctab" data-v="tpl" aria-selected="false">Шаблоны</button>'+(allowedViews().includes('mail')?'<button type="button" data-a="deal-mail" title="Написать письмо клиенту">✉ Письмо</button>':'')+'</div>'+
     '<div id="cp-wa" class="cpane"><div class="crow" id="waFile"></div>'+
      '<textarea class="inp" id="waText" rows="2" placeholder="Сообщение клиенту…"></textarea>'+
-     '<div class="crow"><button type="button" class="btn sm wa" data-a="chat-send">Отправить</button><span class="waTo" id="waTo"></span>'+(dealContacts(d).length>1?'<select class="inp" id="waToSel" data-a="wa-to" style="width:auto;height:30px;max-width:240px" aria-label="Кому писать">'+dealContacts(d).map(id=>{ const c=S.contacts[id]||{}; return '<option value="'+esc(id)+'"'+(id===(dealContacts(d).includes(o.waTo)?o.waTo:d.contact)?' selected':'')+'>Кому: '+esc(c.name||'Контакт')+(c.phone?' · '+esc(c.phone):'')+'</option>' }).join('')+'</select>':'')+(waNumbers().length>1?'<select class="inp" id="waFromSel" data-a="wa-from" style="width:auto;height:30px" aria-label="С какого номера WhatsApp">'+waNumbers().map(n=>'<option value="'+esc(n)+'"'+(n===o.waFrom?' selected':'')+'>С номера '+esc(fmtPhone(n))+' · '+waViaName(n)+'</option>').join('')+'</select>':'')+'<select class="inp" id="chatChannel" style="width:auto;height:30px" aria-label="Мессенджер">'+[['whatsapp','WhatsApp'],['telegram','Telegram'],['max','MAX']].map(([k,l])=>'<option value="'+k+'"'+(k===lastChannel(o.id)?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
+     '<div class="crow"><button type="button" class="btn sm wa" data-a="chat-send">Отправить</button><span class="waTo" id="waTo"></span>'+(dealContacts(d).length+dealGroups(d).length>1?'<select class="inp" id="waToSel" data-a="wa-to" style="width:auto;height:30px;max-width:260px" aria-label="Кому писать">'+dealContacts(d).map(id=>{ const c=S.contacts[id]||{}; return '<option value="'+esc(id)+'"'+(id===(dealContacts(d).concat(dealGroups(d)).includes(o.waTo)?o.waTo:d.contact)?' selected':'')+'>Кому: '+esc(c.name||'Контакт')+(c.phone?' · '+esc(c.phone):'')+'</option>' }).join('')+dealGroups(d).map(g=>'<option value="'+esc(g)+'"'+(g===o.waTo?' selected':'')+'>Кому: 👥 '+esc(groupName(d,g))+'</option>').join('')+'</select>':'')+'<button type="button" class="btn sm ghost" data-a="grp-open" title="Привязать группу WhatsApp к сделке">👥 Группа</button>'+(waNumbers().length>1?'<select class="inp" id="waFromSel" data-a="wa-from" style="width:auto;height:30px" aria-label="С какого номера WhatsApp">'+waNumbers().map(n=>'<option value="'+esc(n)+'"'+(n===o.waFrom?' selected':'')+'>С номера '+esc(fmtPhone(n))+' · '+waViaName(n)+'</option>').join('')+'</select>':'')+'<select class="inp" id="chatChannel" style="width:auto;height:30px" aria-label="Мессенджер">'+[['whatsapp','WhatsApp'],['telegram','Telegram'],['max','MAX']].map(([k,l])=>'<option value="'+k+'"'+(k===lastChannel(o.id)?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
      (wzOn()?'<button type="button" class="btn sm ghost" data-a="wz-history" title="Вся переписка с клиентом из Wazzup">💬 Вся переписка</button>':'')+
      '<button type="button" class="btn sm ghost" data-a="tpl-open" title="Все шаблоны сообщений">📋 Шаблоны</button><a class="btn sm ghost" id="waSend" data-a="wa-send" href="#" target="_blank" rel="noopener" title="Открыть чат в приложении WhatsApp">Открыть WhatsApp</a><button type="button" class="btn sm ghost" data-a="emo" data-t="waText" title="Эмодзи" aria-label="Эмодзи">😊</button><button type="button" class="btn sm ghost wa-rec" data-a="wa-rec" title="Записать голосовое сообщение">🎤</button><button type="button" class="btn sm ghost" data-a="wa-attach" title="Прикрепить файл (до 10 МБ)" aria-label="Прикрепить файл">📎 Прикрепить</button><input type="file" id="waAttach" hidden></div></div>'+
     '<div id="cp-tpl" class="cpane" hidden><div class="tpl-list">'+msgTemplates().map(t=>'<button type="button" class="tpl-item" data-a="tpl" data-id="'+esc(t.id)+'" title="'+esc(String(t.text||'').slice(0,300))+'"><b>'+esc(t.name)+'</b><span>'+esc(String(t.text||'').replace(/\s+/g,' ').slice(0,160))+'</span>'+(t.file?'<em>'+fileIcon(t.file)+' '+esc(t.file.name)+'</em>':'')+'</button>').join('')+'</div>'+(isBoss()?'<span class="set-hint" style="margin:0">Свои шаблоны с файлами добавляются в «Настройки → Шаблоны».</span>':'')+'</div>'+
@@ -3027,7 +3034,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   $('#overlay').innerHTML='<aside class="drawer page m-'+mp+'" role="dialog" aria-label="Сделка"><div class="mtabs"><button type="button" class="btn sm ghost" data-a="close" aria-label="Закрыть">←</button><span class="mt-t">'+esc(d.title||'Новая сделка')+'</span>'+(o.isNew?'':'<div class="seg" role="tablist"><button type="button" role="tab" data-a="mpane" data-v="feed" aria-pressed="'+(mp==='feed')+'">Чат</button><button type="button" role="tab" data-a="mpane" data-v="card" aria-pressed="'+(mp==='card')+'">Карточка</button></div>')+'</div><div class="dbody">'+
    '<div class="dleft">'+
     '<div class="dtop"><span style="display:flex;gap:4px">'+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew||!can('deals','del',d)?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
-    '<div class="dtrow"><button type="button" class="dback" data-a="close" aria-label="Назад" title="Назад">←</button><textarea class="dtitle" id="d-title" form="dealForm" required rows="1" placeholder="Название сделки" aria-label="Название сделки">'+esc(d.title)+'</textarea></div>'+
+    '<div class="dtrow"><button type="button" class="dback" data-a="close" aria-label="Назад" title="Назад">←</button><textarea class="dtitle" id="d-title" form="dealForm" rows="1" placeholder="Название сделки (необязательно)" aria-label="Название сделки">'+esc(d.title)+'</textarea></div>'+
     '<div class="dmeta">'+(o.isNew?'Новая сделка':(/^a\d+$/.test(o.id)?'№ '+esc(o.id.slice(1))+' · ':'')+'Создана '+esc(fmtDate(d.createdAt,true)))+'</div>'+
     '<div class="tags-row" id="dTags"></div>'+
     '<div id="stageBar"></div>'+
@@ -3077,6 +3084,16 @@ function emoPut(e){ const t=$('#'+emoTarget); if(!t) return; const a=t.selection
   t.value=t.value.slice(0,a)+e+t.value.slice(z); t.focus(); t.selectionStart=t.selectionEnd=a+e.length; t.dispatchEvent(new Event('input',{bubbles:true})) }
 document.addEventListener('mousedown',e=>{ const b=$('#emoBox'); if(b&&!b.contains(e.target)&&!(e.target.closest&&e.target.closest('[data-a="emo"]'))) b.remove() },true);
 document.addEventListener('keydown',e=>{ const b=$('#emoBox'); if(b&&e.key==='Escape'){ b.remove(); e.stopPropagation() } },true);
+// Окно «Группы WhatsApp»: из каких групп приходили сообщения; привязать к этой сделке или отвязать
+async function apiWz(a,body){ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a='+a,{method:body?'POST':'GET',headers:Object.assign({Authorization:'Bearer '+(session?session.access_token:'')},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined}); const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||'Сервер не ответил'); return j }
+function grpDraw(){ const o=S.overlay, d=S.deals[o&&o.id]; if(!d) return; let b=$('#grpBox'); if(!b){ b=document.createElement('div'); b.id='grpBox'; b.className='wz-frame'; document.body.appendChild(b) }
+  const q=(o.grpQ||'').toLowerCase(), list=(o.grpList||[]).filter(g=>!q||String(g.name).toLowerCase().includes(q));
+  b.innerHTML='<div class="wz-box grp-box" role="dialog" aria-label="Группы WhatsApp"><header><b>👥 Группы WhatsApp</b><button type="button" class="btn sm" data-a="grp-close">Закрыть</button></header><div class="grp-body">'+
+    '<p class="set-hint" style="margin:0 0 8px">Здесь группы, из которых уже приходили сообщения на ваши номера. Привяжите группу к сделке — её сообщения будут в этой сделке, и в «Кому» можно будет выбрать группу. Если группы нет в списке — пусть в ней кто-нибудь напишет сообщение.</p>'+
+    '<input class="inp" id="grpQ" placeholder="Поиск группы…" value="'+esc(o.grpQ||'')+'">'+
+    (list.length?list.map(g=>{ const mine=dealGroups(d).includes(g.id); return '<div class="grp-row"><div class="grow"><b>👥 '+esc(g.name)+'</b><span class="m">'+(g.lastAt?'последнее сообщение '+esc(fmtDate(g.lastAt,true)):'')+(g.deal&&!mine?' · привязана к «'+esc(g.deal.title||'сделке')+'»':'')+'</span></div><button type="button" class="btn sm'+(mine?' ghost':' primary')+'" data-a="grp-link" data-id="'+esc(g.id)+'">'+(mine?'Отвязать':'Привязать')+'</button></div>' }).join(''):'<p style="color:var(--muted)">Групп пока нет.</p>')+'</div></div>';
+  const i=$('#grpQ'); if(i&&o.grpFocus){ i.focus(); i.selectionStart=i.value.length } }
+document.addEventListener('input',e=>{ if(e.target&&e.target.id==='grpQ'&&S.overlay){ S.overlay.grpQ=e.target.value; S.overlay.grpFocus=true; grpDraw() } });
 function dtitleFit(){ const t=$('#d-title'); if(!t) return; t.style.height='auto'; t.style.height=t.scrollHeight+'px' }
 document.addEventListener('input',e=>{ if(e.target&&e.target.id==='d-title') dtitleFit() });
 document.addEventListener('keydown',e=>{ if(e.target&&e.target.id==='d-title'&&e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); const f=$('#dealForm'); if(f&&f.requestSubmit) f.requestSubmit(); else saveDeal() } });
@@ -3357,6 +3374,7 @@ function updateWa(){ const o=S.overlay; const a=$('#waSend'), to=$('#waTo'); if(
   const ws=waStatus(), dot=$('#waDot'); if(dot){ dot.style.background='var(--'+ws.cls+')'; dot.title=ws.text+'. '+ws.hint }
   const tg=waTarget(d), ph=tg.phone, txt=($('#waText')||{}).value||'';
   a.href=ph?'https://wa.me/'+ph+(txt.trim()?'?text='+encodeURIComponent(txt.trim()):''):'#';
+  if(tg.group){ a.href='#'; to.innerHTML='Кому: <b>'+esc(tg.name)+'</b> · в группу WhatsApp'; return }
   to.innerHTML=ph?'Кому: <b class="num">'+esc(fmtPhone(ph))+'</b> · '+esc(tg.name)+(o.waFrom&&(($('#chatChannel')||{}).value||'whatsapp')==='whatsapp'?' · с номера <b class="num">'+esc(fmtPhone(o.waFrom))+'</b>':''):'<span style="color:var(--warn)">Нет телефона. Впишите его в поле «Телефон контакта» слева и сохраните.</span>' }
 // Изменить (text) или удалить (null) примечание сделки по времени создания
 async function noteChange(at,text){ const o=S.overlay; if(!o) return false; let d=S.deals[o.id]; if(!d||!can('deals','edit',d)){ toast('Нет прав менять эту сделку'); return false }
@@ -3368,7 +3386,9 @@ async function logNote(kind,text,extra){ const id=S.overlay.id; const d=JSON.par
   d.notes=(d.notes||[]).concat([Object.assign({kind,by:S.me,at:now(),text:text.slice(0,4000)},extra||{})]).slice(-300); d.updatedAt=now();
   const ok=await put('deals',id,d); if(ok) renderDealLive(true); return ok }
 
-async function saveDeal(){ const o=S.overlay; const title=$('#d-title').value.trim(); if(!title){ toast('Введите название сделки'); $('#d-title').focus(); return }
+async function saveDeal(){ const o=S.overlay; let title=$('#d-title').value.trim();
+  // название необязательно: без него — по клиенту, контакту или телефону, иначе «Сделка от …»
+  if(!title){ const cv=($('#d-contact')||{}).value, cov=($('#d-company')||{}).value; title=(cov&&cov!=='__new'&&(S.companies[cov]||{}).name)||(($('#d-nco-name')||{}).value||'').trim()||(cv&&cv!=='__new'&&cv!=='__find'&&(S.contacts[cv]||{}).name)||(($('#d-nc-name')||{}).value||'').trim()||(($('#d-cphone')||{}).value||(($('#d-nc-phone')||{}).value)||'').trim()||(o.isNew?'Сделка от '+new Date().toLocaleDateString('ru-RU'):((S.deals[o.id]||{}).title||'Сделка')); $('#d-title').value=title }
   const cf=readFields(); if(cf.miss.length){ toast('Заполните: '+cf.miss.join(', ')); return }
   let contact=$('#d-contact').value, company=$('#d-company').value;
   if(company==='__new'){ const nm=$('#d-nco-name').value.trim(); if(!nm){ toast('Введите название новой компании'); return } company=newId(); await put('companies',company,{name:nm,owner:$('#d-owner').value||S.me,createdAt:now()}) }
@@ -3867,6 +3887,14 @@ const A={
   'dp-day':el=>{ const [y,m,d]=el.dataset.v.split('-').map(Number); DP.day=new Date(y,m-1,d); const t=(($('#dpTime')||{}).value||'10:00').split(':'); dpSet(new Date(y,m-1,d,+t[0],+t[1]||0),false) },
   'dp-hour':el=>{ const d=new Date(DP.day); if(el.dataset.v==='all') d.setHours(23,59,0,0); else d.setHours(+el.dataset.v,0,0,0); dpSet(d,true) },
   'dp-ok':()=>{ const t=(($('#dpTime')||{}).value||'10:00').split(':'), d=new Date(DP.day); d.setHours(+t[0],+t[1]||0,0,0); dpSet(d,true) },
+  'grp-open':async()=>{ const o=S.overlay; if(!o) return; let j; try{ j=await apiWz('groups') }catch(e){ toast(e.message); return } o.grpList=j.list||[]; o.grpQ=''; grpDraw() },
+  'grp-link':async el=>{ const o=S.overlay, d=S.deals[o&&o.id]; if(!d) return; const gid=el.dataset.id, g=(o.grpList||[]).find(x=>x.id===gid)||{}; const on=dealGroups(d).includes(gid);
+    const groups=on?dealGroups(d).filter(x=>x!==gid):dealGroups(d).concat([gid]), names=Object.assign({},d.groupNames||{}); if(on) delete names[gid]; else names[gid]=g.name||'Группа WhatsApp';
+    const note={sys:true,by:S.me,at:now(),text:(on?'Отвязана группа WhatsApp: ':'Привязана группа WhatsApp: ')+(g.name||names[gid]||'')};
+    el.disabled=true; if(!await put('deals',o.id,Object.assign({},S.deals[o.id],{groups,groupNames:names,notes:(S.deals[o.id].notes||[]).concat([note]).slice(-300),updatedAt:now()}))){ el.disabled=false; return }
+    if(!on){ try{ const r=await apiWz('group-link',{deal:o.id,group:gid}); if(S.full) delete S.full[o.id]; await loadDealFull(o.id); toast('Группа привязана'+(r.moved?' · сообщений перенесено: '+r.moved:'')); o.waTo=gid }catch(e){ toast(e.message) } } else { toast('Группа отвязана'); if(o.waTo===gid) o.waTo='' }
+    const gl=(o.grpList||[]).find(x=>x.id===gid); if(gl) gl.deal=on?null:{id:o.id,title:d.title}; const b=$('#grpBox'); if(b) b.remove(); drawDeal(); renderDealLive(true) },
+  'grp-close':()=>{ const b=$('#grpBox'); if(b) b.remove() },
   'tk-close':()=>{ const o=S.overlay; if(o){ o.taskOpen=null; o.dockForce=true; renderDealLive() } },
   'tk-done':async el=>{ const o=S.overlay, id=el.dataset.id, t0=S.tasks[id]; if(!t0) return; if(!can('tasks','edit',t0)){ toast('Нет прав на изменение этой задачи'); return }
     const res=(($('#tk-res')||{}).value||'').trim(), f=o.tkNext||{}, nextOn=($('#tk-next')||{}).checked, type=($('#tk-type')||{}).value||'Связаться';
