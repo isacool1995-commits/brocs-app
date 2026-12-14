@@ -2978,6 +2978,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
      '<div id="d-newco" hidden><label class="f fr"><span class="fl">Название бренда</span><input class="inp" id="d-nco-name"></label></div>'+
      '<label class="f fr"><span class="fl">Контактное лицо</span><select class="inp" id="d-contact" data-a="sel-new" data-t="d-newc">'+cOpts+'</select></label>'+
      '<div class="f" id="d-cfind" hidden><input class="inp" id="d-cq" placeholder="Имя или телефон контакта" autocomplete="off" aria-label="Поиск контакта"><div class="cfind-res" id="d-cres"></div></div>'+
+     '<label class="f fr" id="d-cnm"'+(d.contact?'':' hidden')+'><span class="fl">Имя контакта</span><input class="inp" id="d-cname" maxlength="120" value="'+esc((S.contacts[d.contact]||{}).name||'')+'" placeholder="Имя и фамилия"></label>'+
      '<div class="f fr ph-wrap" id="d-cph" data-cid="'+esc(d.contact||'')+'"><label class="fl" for="d-cphone">Телефон контакта</label><div class="crow ph-row"><input class="inp num" id="d-cphone" type="tel" value="'+esc((S.contacts[d.contact]||{}).phone||'')+'" placeholder="+7 7__ ___ __ __"'+(o.isNew?'':' data-ph="1" title="Нажмите, чтобы позвонить или написать"')+' autocomplete="off">'+(!o.isNew&&pbxOn()?'<button type="button" class="btn sm call-btn" data-a="pbx-call" title="Позвонить через onlinePBX" aria-label="Позвонить">📞</button>':'')+(!o.isNew&&waNumbers().length?'<button type="button" class="btn sm wa-btn" data-a="wa-open" title="Вся переписка WhatsApp с клиентом" aria-label="WhatsApp"><i class="wa-ic" style="background-color:#fff0" aria-hidden="true"></i>WhatsApp</button>':'')+'</div><div class="ph-menu" id="phMenu" role="menu" hidden></div></div>'+
      '<div id="d-newc" class="grid2" hidden><label class="f">Имя<input class="inp" id="d-nc-name"></label><label class="f">Телефон<input class="inp" id="d-nc-phone" type="tel" placeholder="+7 7__ ___ __ __"></label></div>'+
      '<div class="f" id="d-xc">'+((d.contacts||[]).length?'<div class="xc-h">Другие контакты</div>':'')+(d.contacts||[]).map(id=>xcRow(id,S.contacts[id]||{name:'Загружаем…'})).join('')+'</div>'+
@@ -3303,7 +3304,9 @@ async function saveDeal(){ const o=S.overlay; const title=$('#d-title').value.tr
   if(contact==='__new'){ const nm=$('#d-nc-name').value.trim(); if(!nm){ toast('Введите имя нового контакта'); return } contact=newId(); await put('contacts',contact,{name:nm,phone:$('#d-nc-phone').value.trim(),phoneNorm:normPhone($('#d-nc-phone').value),company:company||'',owner:$('#d-owner').value,createdAt:now()}) }
   else { const ph=$('#d-cphone').value.trim();
     // Телефон из карточки сделки сохраняем в контакт. Если контакта нет, создаём его по названию бренда или сделки.
-    if(contact&&ph!==((S.contacts[contact]||{}).phone||'')){ if(!await put('contacts',contact,Object.assign({},S.contacts[contact],{phone:ph,phoneNorm:normPhone(ph)}))) return }
+    const c0=S.contacts[contact]||{}, nm=(($('#d-cname')||{}).value||'').trim();
+    if(contact&&(ph!==(c0.phone||'')||(nm&&nm!==(c0.name||'')))){ if(!await put('contacts',contact,Object.assign({},c0,{phone:ph,phoneNorm:normPhone(ph)},nm?{name:nm}:{}))) return;
+      const op=$('#d-contact')&&$('#d-contact').querySelector('option[value="'+CSS.escape(contact)+'"]'); if(op&&nm) op.textContent=nm }
     else if(!contact&&ph){ contact=newId(); await put('contacts',contact,{name:(S.companies[company]||{}).name||$('#d-nco-name').value.trim()||title,phone:ph,phoneNorm:normPhone(ph),company:company||'',owner:$('#d-owner').value,createdAt:now()}) } }
   // Другие контакты: новые создаём, у старых обновляем имя и номер
   const xc=[];
@@ -3965,7 +3968,7 @@ const A={
   'ph-edit':()=>{ phMenu(false); S.phEdit=true; const i=(S.phInp&&S.phInp.isConnected?S.phInp:null)||$('#d-cphone'); i.focus(); i.select() },
   'cpick':el=>{ const id=el.dataset.id, c=S.contacts[id]||{}, sel=$('#d-contact'); if(!sel) return;
     if(![...sel.options].some(o=>o.value===id)) sel.insertAdjacentHTML('afterbegin','<option value="'+esc(id)+'">'+esc(c.name||'Контакт')+'</option>'), sel.insertBefore(sel.querySelector('option[value=""]'),sel.firstChild);
-    sel.value=id; sel.dataset.prev=id; $('#d-cfind').hidden=true; $('#d-cph').hidden=false; $('#d-cphone').value=c.phone||''; toast('Контакт выбран. Нажмите «Сохранить»') },
+    sel.value=id; sel.dataset.prev=id; $('#d-cfind').hidden=true; $('#d-cph').hidden=false; $('#d-cphone').value=c.phone||''; if($('#d-cnm')){ $('#d-cnm').hidden=false; $('#d-cname').value=c.name||'' } toast('Контакт выбран. Нажмите «Сохранить»') },
   'mpane':el=>{ const o=S.overlay, dr=document.querySelector('.drawer.page'); if(!o||!dr) return; o.mpane=el.dataset.v; dr.classList.toggle('m-feed',o.mpane==='feed'); dr.classList.toggle('m-card',o.mpane==='card');
     dr.querySelectorAll('[data-a="mpane"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===o.mpane))); if(o.mpane==='feed'){ const fw=$('#feedWrap'); if(fw) fw.scrollTop=fw.scrollHeight } },
   'xc-add':()=>{ const b=$('#d-xc'); if(!b) return; if(!b.querySelector('.xc-h')) b.insertAdjacentHTML('afterbegin','<div class="xc-h">Другие контакты</div>'); b.insertAdjacentHTML('beforeend',xcRow('',{})); const r=b.lastElementChild; r.querySelector('[data-xc="name"]').focus() },
@@ -4062,7 +4065,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   if(a==='deals-owner'){ S.dealsOwner=el.value; el.blur(); render(true) }
   else if(a==='sel-new'&&el.id==='d-contact'&&el.value==='__find'){ el.value=el.dataset.prev||((S.deals[(S.overlay||{}).id]||{}).contact)||''; $('#d-cfind').hidden=false; const q=$('#d-cq'); q.value=''; $('#d-cres').innerHTML=''; q.focus() }
   else if(a==='sel-new'){ $('#'+el.dataset.t).hidden=el.value!=='__new'; if(el.id==='d-contact'){ el.dataset.prev=el.value; $('#d-cfind').hidden=true }
-    if(el.id==='d-contact'){ $('#d-cph').hidden=el.value==='__new'; $('#d-cphone').value=(S.contacts[el.value]||{}).phone||'' } }
+    if(el.id==='d-contact'){ $('#d-cph').hidden=el.value==='__new'; $('#d-cphone').value=(S.contacts[el.value]||{}).phone||''; const cn=$('#d-cnm'); if(cn){ cn.hidden=!el.value||el.value==='__new'||el.value==='__find'; $('#d-cname').value=(S.contacts[el.value]||{}).name||'' } } }
   else if(a==='owner-sel'){ const o=S.overlay; if(o&&o.kind==='deal'&&!o.isNew) ownerSave(o.id,el.value) }
   else if(a==='stage-sel'){ const o=S.overlay; renderStageBar(el.value); if(o&&o.kind==='deal'&&!o.isNew) moveDeal(o.id,el.value,$('#d-pipe').value) }
   else if(a==='fe-type'){ feCollect(); drawFieldsEditor() }
