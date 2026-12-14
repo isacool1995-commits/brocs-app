@@ -802,6 +802,11 @@ grant execute on function public.docs_gone(timestamptz) to authenticated;
 
 -- Выполненные задачи для фильтра «Задачи» (при входе они не грузятся): по сроку, новые сначала, до 1000.
 -- Функция, а не запрос к таблице: под правами строк условия по data->> не доходят до индекса docs_tasks_due и база перебирает все задачи.
+-- Файлы, которые сотрудники отправляют клиентам в WhatsApp (Wazzup забирает их по открытой ссылке): каждый пишет только в свою папку
+insert into storage.buckets (id, name, public, file_size_limit) values ('outgoing', 'outgoing', true, 10485760) on conflict (id) do update set public = true, file_size_limit = 10485760;
+drop policy if exists outgoing_insert on storage.objects;
+create policy outgoing_insert on storage.objects for insert to authenticated with check (bucket_id = 'outgoing' and (storage.foldername(name))[1] = auth.uid()::text and public.is_active());
+
 create or replace function public.tasks_done(p_from text default null, p_to text default null, p_owners text[] default null)
 returns table(id text, data jsonb)
 language sql stable security definer set search_path = public as $$

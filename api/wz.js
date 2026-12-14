@@ -182,7 +182,7 @@ module.exports = async (req, res) => {
           from: ch.phone || '', chatId, source: 'crm', by: user.id, msgId, status: 'sent', provider: 'wazzup', at: now }, extra);
         const id = 'wz_' + String(msgId).replace(/[^A-Za-z0-9_.~:@+-]/g, ''); await putDoc('chat', id, doc); out.push({ id, data: doc }); };
       if (text) await save(r, { text });
-      if (fr && fr.ok) await save(fr, { type: /^image\//.test(file.type || '') ? 'image' : /^audio\//.test(file.type || '') ? 'voice' : 'document', media_url: file.url, file_name: String(file.name || 'Файл').slice(0, 200) });
+      if (fr && fr.ok) await save(fr, { type: /^image\//.test(file.type || '') ? 'image' : /^audio\//.test(file.type || '') ? 'voice' : /^video\//.test(file.type || '') ? 'video' : 'document', media_url: file.url, file_name: String(file.name || 'Файл').slice(0, 200) });
       if (file && fr && !fr.ok) return res.status(400).json({ error: 'Текст отправлен, файл — нет: ' + wzError(fr), sent: out });
       return res.json(Object.assign({ ok: true, sent: out }, out[0] || {}));
     }
