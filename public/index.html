@@ -227,6 +227,12 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .tpl-item em{flex:0 0 auto;font-style:normal;font-size:12.5px;color:var(--accent);font-weight:700;max-width:30%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #waFile:empty{display:none}
 .wa-rec.on{background:#E03131;color:#fff;border-color:#E03131}
+.sug{display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-height:0}
+.sug:empty{display:none}
+.sug-it{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:3px 12px;font:inherit;font-size:13px;color:var(--fg);cursor:pointer}
+.sug-it.first{border-color:var(--accent);color:var(--accent);font-weight:700}
+.sug-it:hover{background:var(--accent-soft)}
+.sug-hint{font-size:11px;color:var(--muted)}
 #dialW{position:fixed;right:18px;bottom:76px;z-index:39;display:flex;flex-direction:column-reverse;align-items:flex-end;gap:10px}
 .dial-fab{width:52px;height:52px;border-radius:50%;border:0;background:#2F9E44;color:#fff;font-size:22px;cursor:pointer;box-shadow:0 8px 22px rgba(0,0,0,.25)}
 .dial-fab.on{background:var(--muted);font-size:18px}
@@ -2920,6 +2926,35 @@ function lastChannel(dealId){ const cs=dealChat(dealId).filter(c=>c.channel!=='p
 async function waUpload(blob,type){ const b64=await new Promise((ok,bad)=>{ const r=new FileReader(); r.onload=()=>ok(String(r.result).split(',')[1]||''); r.onerror=bad; r.readAsDataURL(blob) });
   const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a=upload',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({type,data:b64})});
   const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||'Файл не загрузился'); return {url:j.url,name:j.name,type:j.type} }
+// ---------- Подсказки слов при наборе ----------
+const SUG_FIELDS=['waText','noteText','imText'];
+const SUG_BASE='Здравствуйте Добрый день вечер утро Спасибо пожалуйста обращение товарный товарного знак знака знаков регистрация регистрации зарегистрировать свидетельство свидетельства заявка заявку заявки оплата оплату оплаты стоимость стоимости договор договора документы документов отправим отправили отправьте подскажите уточните уточнить свяжемся перезвоним позвоните сегодня завтра конечно хорошо понятно информацию информация компании компания логотип название классы класса МКТУ пошлина пошлины госпошлина экспертиза экспертизы предварительная проверка патент патентный поверенный юридическое физическое лицо ИП ТОО счёт счет реквизиты Каспи рассрочка рассрочку предоплата консультация консультацию вопросы вопрос ответим ответить удобно время минут менеджер специалист Казахстан Узбекистан Россия срок сроки месяцев рабочих дней'.split(' ');
+let sugDict=null, sugAt=0;
+function sugBuild(){ if(sugDict&&Date.now()-sugAt<300000) return sugDict; const cnt=new Map();
+  const add=(t,w)=>String(t||'').split(/[^A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі-]+/).forEach(x=>{ x=x.replace(/^-+|-+$/g,''); if(x.length<4||x.length>30) return; const k=x.toLowerCase(), e=cnt.get(k)||{w:x,n:0,low:0}; e.n+=w; if(x===k) e.low+=w; else if(!e.cap) e.cap=x; cnt.set(k,e) });
+  SUG_BASE.forEach(x=>add(x,2));
+  for(const id in S.chat){ const c=S.chat[id]; if(c.dir==='out'&&c.text) add(c.text,1) }
+  for(const id in S.deals){ (S.deals[id].notes||[]).forEach(n=>{ if(!n.sys&&n.text) add(n.text,1) }) }
+  try{ msgTemplates().forEach(t=>add(t.text,3)) }catch(e){}
+  // форма слова: со строчной, если так пишут чаще; иначе как встречалось (ТОО, МКТУ, Каспи)
+  sugDict=[...cnt.entries()].map(([k,e])=>({k,w:e.low>=e.n/2?k:(e.cap||e.w),n:e.n})).sort((a,b)=>b.n-a.n); sugAt=Date.now(); return sugDict }
+function sugWordAt(el){ const v=el.value, p=el.selectionStart; if(p!==el.selectionEnd) return null; const m=v.slice(0,p).match(/([A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі-]+)$/); if(!m||m[1].length<2) return null;
+  if(/[A-Za-zА-Яа-яЁё]/.test(v.charAt(p))) return null; return {word:m[1],start:p-m[1].length,end:p} }
+function sugShow(el){ const box=sugBox(el), w=sugWordAt(el); if(!w){ box.innerHTML=''; return } const q=w.word.toLowerCase();
+  const list=sugDict||sugBuild(), out=[]; for(const e of list){ if(e.k.length>q.length&&e.k.startsWith(q)){ out.push(e); if(out.length>=3) break } }
+  if(!out.length){ box.innerHTML=''; return }
+  const fit=x=>w.word[0]===w.word[0].toUpperCase()&&w.word[0]!==w.word[0].toLowerCase()?x.charAt(0).toUpperCase()+x.slice(1):x;
+  box.dataset.for=el.id; box.innerHTML=out.map((e,i)=>'<button type="button" class="sug-it'+(i?'':' first')+'" data-sug="'+esc(fit(e.w))+'" tabindex="-1">'+esc(fit(e.w))+'</button>').join('')+'<span class="sug-hint">Tab — подставить</span>' }
+function sugBox(el){ let b=el.parentElement.querySelector(':scope > .sug'); if(!b){ b=document.createElement('div'); b.className='sug'; el.parentElement.insertBefore(b,el) } return b }
+function sugApply(el,word){ const w=sugWordAt(el); if(!w) return; const v=el.value; el.value=v.slice(0,w.start)+word+' '+v.slice(w.end); const p=w.start+word.length+1; el.setSelectionRange(p,p);
+  el.dispatchEvent(new Event('input',{bubbles:true})); el.focus() }
+let sugT=null;
+document.addEventListener('input',e=>{ const el=e.target; if(!el||!SUG_FIELDS.includes(el.id)) return; clearTimeout(sugT); sugT=setTimeout(()=>sugShow(el),60) });
+document.addEventListener('keydown',e=>{ const el=e.target; if(!el||!SUG_FIELDS.includes(el.id)) return; const box=el.parentElement.querySelector(':scope > .sug'); const first=box&&box.querySelector('.sug-it');
+  if(e.key==='Tab'&&first&&!e.shiftKey){ e.preventDefault(); sugApply(el,first.dataset.sug); return }
+  if(e.key==='Escape'&&first){ e.stopPropagation(); box.innerHTML='' } },true);
+document.addEventListener('mousedown',e=>{ const b=e.target.closest&&e.target.closest('.sug-it'); if(!b) return; e.preventDefault(); const box=b.closest('.sug'), el=document.getElementById(box.dataset.for); if(el) sugApply(el,b.dataset.sug) });
+document.addEventListener('focusout',e=>{ const el=e.target; if(el&&SUG_FIELDS.includes(el.id)) setTimeout(()=>{ const b=el.parentElement&&el.parentElement.querySelector(':scope > .sug'); if(b&&document.activeElement!==el) b.innerHTML='' },150) });
 // Любой файл до 10 МБ — прямо из браузера в хранилище outgoing (своя папка сотрудника)
 const TR={а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'i',й:'y',к:'k',л:'l',м:'m',н:'n',о:'o',п:'p',р:'r',с:'s',т:'t',у:'u',ф:'f',х:'h',ц:'c',ч:'ch',ш:'sh',щ:'sch',ъ:'',ы:'y',ь:'',э:'e',ю:'yu',я:'ya',ә:'a',ғ:'g',қ:'k',ң:'n',ө:'o',ұ:'u',ү:'u',һ:'h',і:'i'};
 const safeName=n=>String(n||'file').toLowerCase().split('').map(c=>TR[c]!=null?TR[c]:c).join('').replace(/[^a-z0-9._-]+/g,'_').replace(/_+/g,'_').slice(-80)||'file';
