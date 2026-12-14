@@ -1226,3 +1226,19 @@ end $$;
 
 -- 14.12: автокопия в «Рег Отдел» при «Успешно реализовано» отключена по решению руководителя — менеджеры сами переводят сделку в «Рег Отдел»
 drop trigger if exists docs_auto_reg on public.docs;
+
+-- Ответственный сам передал свою сделку другому — остаётся участником (выйти может сам, «Отписаться»). Передача администратором/руководителем — без этого.
+create or replace function public.keep_prev_owner() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare prev text := old.data->>'owner'; nxt text := new.data->>'owner'; uid text := auth.uid()::text;
+  ts text := to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
+begin
+  if new.col <> 'deals' or uid is null or coalesce(prev, '') = '' or prev is not distinct from nxt or uid <> prev then return new; end if;
+  if jsonb_typeof(new.data->'parts') = 'array' and new.data->'parts' ? prev then return new; end if;
+  new.data := jsonb_set(new.data, '{parts}', (case when jsonb_typeof(new.data->'parts') = 'array' then new.data->'parts' else '[]'::jsonb end) || to_jsonb(prev));
+  new.data := jsonb_set(new.data, '{notes}', coalesce(new.data->'notes', '[]'::jsonb) || jsonb_build_array(jsonb_build_object('sys', true, 'by', prev, 'at', ts,
+    'text', 'Прежний ответственный остался участником: ' || coalesce((select m.data->>'name' from docs m where m.col = 'members' and m.id = prev), ''))));
+  return new;
+end $$;
+drop trigger if exists docs_keep_prev_owner on public.docs;
+create trigger docs_keep_prev_owner before update on public.docs for each row when (new.col = 'deals') execute function public.keep_prev_owner();

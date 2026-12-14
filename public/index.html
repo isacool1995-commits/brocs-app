@@ -3421,6 +3421,7 @@ async function saveDeal(){ const o=S.overlay; let title=$('#d-title').value.trim
   // Смена ответственного попадает в историю сделки; новый ответственный получит уведомление.
   if(d.owner&&d.owner!==S.me&&(prev?prev.owner!==d.owner:true)) d.notes=(d.notes||[]).concat([{sys:true,kind:'owner',by:S.me,to:d.owner,at:now(),text:prev?'Ответственный: '+memberName(prev.owner)+' → '+memberName(d.owner):'Ответственный: '+memberName(d.owner)}]).slice(-300);
   else if(prev&&prev.owner!==d.owner) d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Ответственный: '+memberName(prev.owner)+' → '+memberName(d.owner)}]).slice(-300);
+  if(prev&&prev.owner!==d.owner) keepMeAsPart(prev,d);
   const toStage=$('#d-stage').value;
   if(!prev||prev.stage!==toStage||(prev.pipeline||'main')!==d.pipeline){ const miss=missingFor(d,d.pipeline||MAIN,toStage);
     if(miss.length){ toast('Чтобы перевести на этап «'+stageOf(toStage).name+'», заполните: '+miss.map(reqLabel).join(', ')); return } }
@@ -3430,9 +3431,13 @@ function applyStage(d,stage,prev){ const old=prev?prev.stage:null; d.stage=stage
   if(old!==stage){ d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:old?'Этап: '+stageOf(old).name+' → '+stageOf(stage).name:'Сделка создана на этапе «'+stageOf(stage).name+'»'}]).slice(-200);
     if(stage===WON||stage===LOST||stage===COLD) d.closedAt=now(); else delete d.closedAt } }
 // Смена ответственного из карточки — сразу в базу, с записью в истории (новый ответственный получит уведомление)
+// Передал свою сделку другому — остаюсь участником (как и правило в базе; выйти — «Отписаться»)
+function keepMeAsPart(prev,d){ if(!prev||prev.owner!==S.me||d.owner===S.me) return; const ps=Array.isArray(d.parts)?d.parts.slice():[]; if(ps.includes(S.me)) return;
+  d.parts=ps.concat([S.me]); d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Прежний ответственный остался участником: '+memberName(S.me)}]).slice(-300) }
 async function ownerSave(id,to){ const prev=S.deals[id]; if(!prev||!to||prev.owner===to) return; if(!can('deals','edit',prev)){ toast('Нет прав на изменение этой сделки'); const s=$('#d-owner'); if(s) s.value=prev.owner||''; return }
   const d=Object.assign({},prev,{owner:to,updatedAt:now()}), txt='Ответственный: '+memberName(prev.owner)+' → '+memberName(to);
   d.notes=(prev.notes||[]).concat([Object.assign({sys:true,by:S.me,at:now(),text:txt},to!==S.me?{kind:'owner',to}:{})]).slice(-300);
+  keepMeAsPart(prev,d);
   // открытые задачи прежнего ответственного по этой сделке переходят вместе со сделкой (сначала задачи — пока права на сделку ещё есть)
   const tids=Object.keys(S.tasks).filter(k=>{ const t=S.tasks[k]; return t&&t.deal===id&&!t.done&&t.owner===prev.owner }); let tn=0;
   if(tids.length){ const set={owner:to,movedBy:S.me,movedAt:now()}, r=await bulkPut('tasks',tids.map(k=>({id:k,set}))); tn=r.ok; if(r.ok===tids.length) tids.forEach(k=>{ S.tasks[k]=Object.assign({},S.tasks[k],set) }) }
@@ -3736,7 +3741,7 @@ const A={
       if(o.op==='stage'){ if(d.stage===v){ ok++; continue } if(missingFor(d,dealPipe(d),v).length){ skip++; continue }
         applyStage(d,v,S.deals[d0.id]) }
       if(o.op==='pipe'){ const [np,ns]=v.split('|'); if(dealPipe(d)===np&&d.stage===ns){ ok++; continue } if(missingFor(d,np,ns).length){ skip++; continue } d.pipeline=np; applyStage(d,ns,S.deals[d0.id]) }
-      if(o.op==='owner') d.owner=v;
+      if(o.op==='owner'){ d.owner=v; keepMeAsPart(S.deals[d0.id],d) }
       if(o.op==='tagadd'&&!hasTag(d,v)) d.tags=(d.tags||[]).concat([v]);
       if(o.op==='tagdel') d.tags=(d.tags||[]).filter(t=>String(t).toLowerCase()!==v.toLowerCase());
       d.updatedAt=now(); const prev=S.deals[d0.id], set={}; Object.keys(d).forEach(k=>{ if(k!=='notes'&&JSON.stringify(d[k])!==JSON.stringify(prev[k])) set[k]=d[k] });
