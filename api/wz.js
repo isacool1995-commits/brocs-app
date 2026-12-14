@@ -1,7 +1,7 @@
 // Wazzup (API v3, api.wazzup24.com): WhatsApp, Telegram, MAX и другие мессенджеры в сделках «Брокс».
 // hook — вебхук Wazzup (сообщения и статусы), send — отправка из сделки, setup — каналы и адрес вебхука (администратор).
 const crypto = require('crypto');
-const { URL_, ANON, caller, getDoc, putDoc, body, configured, isAdmin, sb } = require('./_sb');
+const { URL_, ANON, SRV, caller, getDoc, putDoc, body, configured, isAdmin, sb } = require('./_sb');
 const { normPhone, findContact, openDealFor, lastDealFor, firstStage, newDealOwner, newId } = require('./_chat');
 const { notifyDeal } = require('./_push');
 
@@ -141,7 +141,7 @@ module.exports = async (req, res) => {
       const b = body(req);
       const text = String(b.text || '').trim();
       // Файл из шаблона: только из хранилища шаблонов «Брокс» (открытая ссылка Supabase Storage)
-      const file = b.file && /^https:\/\/jlundeidupshqltjjrva\.supabase\.co\/storage\/v1\/object\/public\/templates\//.test(String(b.file.url || '')) ? b.file : null;
+      const file = b.file && /^https:\/\/jlundeidupshqltjjrva\.supabase\.co\/storage\/v1\/object\/public\/(templates|outgoing)\//.test(String(b.file.url || '')) ? b.file : null;
       if (!text && !file) return res.status(400).json({ error: 'Напишите сообщение.' });
       if (text.length > 4000) return res.status(400).json({ error: 'Сообщение длиннее 4000 символов.' });
       const channel = ['whatsapp', 'telegram', 'max', 'instagram'].includes(b.channel) ? b.channel : 'whatsapp';
@@ -182,11 +182,25 @@ module.exports = async (req, res) => {
           from: ch.phone || '', chatId, source: 'crm', by: user.id, msgId, status: 'sent', provider: 'wazzup', at: now }, extra);
         const id = 'wz_' + String(msgId).replace(/[^A-Za-z0-9_.~:@+-]/g, ''); await putDoc('chat', id, doc); out.push({ id, data: doc }); };
       if (text) await save(r, { text });
-      if (fr && fr.ok) await save(fr, { type: /^image\//.test(file.type || '') ? 'image' : 'document', media_url: file.url, file_name: String(file.name || 'Файл').slice(0, 200) });
+      if (fr && fr.ok) await save(fr, { type: /^image\//.test(file.type || '') ? 'image' : /^audio\//.test(file.type || '') ? 'voice' : 'document', media_url: file.url, file_name: String(file.name || 'Файл').slice(0, 200) });
       if (file && fr && !fr.ok) return res.status(400).json({ error: 'Текст отправлен, файл — нет: ' + wzError(fr), sent: out });
       return res.json(Object.assign({ ok: true, sent: out }, out[0] || {}));
     }
 
+    if (a === 'upload') {
+      // Скриншот или голосовое из сделки: в открытое хранилище outgoing (ссылку забирает Wazzup), до 4 МБ
+      const b = body(req), type = String(b.type || ''), data = String(b.data || '');
+      if (!/^(image\/(png|jpeg|gif|webp)|audio\/(ogg|mp4|mpeg|webm))$/.test(type)) return res.status(400).json({ error: 'Такой файл отправить нельзя.' });
+      const buf = Buffer.from(data, 'base64');
+      if (!buf.length || buf.length > 4 * 1024 * 1024) return res.status(400).json({ error: 'Файл больше 4 МБ.' });
+      const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'audio/ogg': 'ogg', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3', 'audio/webm': 'webm' }[type];
+      const H = { apikey: SRV, Authorization: 'Bearer ' + SRV };
+      await fetch(URL_ + '/storage/v1/bucket', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify({ id: 'outgoing', name: 'outgoing', public: true, file_size_limit: 10485760 }) }).catch(() => {});
+      const path = user.id + '/' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex') + '.' + ext;
+      const up = await fetch(URL_ + '/storage/v1/object/outgoing/' + path, { method: 'POST', headers: Object.assign({ 'Content-Type': type, 'x-upsert': 'false' }, H), body: buf });
+      if (!up.ok) return res.status(500).json({ error: 'Файл не загрузился: ' + up.status });
+      return res.json({ ok: true, url: URL_ + '/storage/v1/object/public/outgoing/' + path, type, name: (type.startsWith('audio') ? 'Голосовое' : 'Скриншот') + '.' + ext });
+    }
     if (a === 'iframe') {
       // Окно чата Wazzup со всей перепиской клиента (история хранится в Wazzup). Пользователь Wazzup — сотрудник amoCRM,
       // поэтому берём его amoId (у перенесённых из amoCRM он есть), иначе id в «Брокс».
