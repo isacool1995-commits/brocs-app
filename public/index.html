@@ -2932,16 +2932,17 @@ const SUG_BASE='Здравствуйте Добрый день вечер утр
 let sugDict=null, sugAt=0;
 function sugBuild(){ if(sugDict&&Date.now()-sugAt<300000) return sugDict; const cnt=new Map();
   const add=(t,w)=>String(t||'').split(/[^A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі-]+/).forEach(x=>{ x=x.replace(/^-+|-+$/g,''); if(x.length<4||x.length>30) return; const k=x.toLowerCase(), e=cnt.get(k)||{w:x,n:0,low:0}; e.n+=w; if(x===k) e.low+=w; else if(!e.cap) e.cap=x; cnt.set(k,e) });
-  SUG_BASE.forEach(x=>add(x,2));
+  SUG_BASE.forEach(x=>add(x,100));
   for(const id in S.chat){ const c=S.chat[id]; if(c.dir==='out'&&c.text) add(c.text,1) }
   for(const id in S.deals){ (S.deals[id].notes||[]).forEach(n=>{ if(!n.sys&&n.text) add(n.text,1) }) }
   try{ msgTemplates().forEach(t=>add(t.text,3)) }catch(e){}
   // форма слова: со строчной, если так пишут чаще; иначе как встречалось (ТОО, МКТУ, Каспи)
-  sugDict=[...cnt.entries()].map(([k,e])=>({k,w:e.low>=e.n/2?k:(e.cap||e.w),n:e.n})).sort((a,b)=>b.n-a.n); sugAt=Date.now(); return sugDict }
+  sugDict=[...cnt.entries()].filter(([k,e])=>e.n>=3).map(([k,e])=>({k,w:e.low>=e.n/2?k:(e.cap||e.w),n:e.n})).sort((a,b)=>b.n-a.n); sugAt=Date.now(); return sugDict }
 function sugWordAt(el){ const v=el.value, p=el.selectionStart; if(p!==el.selectionEnd) return null; const m=v.slice(0,p).match(/([A-Za-zА-Яа-яЁёӘәҒғҚқҢңӨөҰұҮүҺһІі-]+)$/); if(!m||m[1].length<2) return null;
   if(/[A-Za-zА-Яа-яЁё]/.test(v.charAt(p))) return null; return {word:m[1],start:p-m[1].length,end:p} }
 function sugShow(el){ const box=sugBox(el), w=sugWordAt(el); if(!w){ box.innerHTML=''; return } const q=w.word.toLowerCase();
-  const list=sugDict||sugBuild(), out=[]; for(const e of list){ if(e.k.length>q.length&&e.k.startsWith(q)){ out.push(e); if(out.length>=3) break } }
+  const near=(a,b)=>{ if(Math.abs(a.length-b.length)>1) return false; let i=0,j=0,d=0; while(i<a.length&&j<b.length){ if(a[i]===b[j]){ i++; j++; continue } if(++d>1) return false; if(a.length>b.length) i++; else if(b.length>a.length) j++; else { i++; j++ } } return d+(a.length-i)+(b.length-j)<=1 };
+  const list=sugDict||sugBuild(), out=[]; for(const e of list){ if(e.k.length>q.length&&e.k.startsWith(q)&&!out.some(o=>near(o.k,e.k)&&o.n>=e.n*3)){ out.push(e); if(out.length>=3) break } }
   if(!out.length){ box.innerHTML=''; return }
   const fit=x=>w.word[0]===w.word[0].toUpperCase()&&w.word[0]!==w.word[0].toLowerCase()?x.charAt(0).toUpperCase()+x.slice(1):x;
   box.dataset.for=el.id; box.innerHTML=out.map((e,i)=>'<button type="button" class="sug-it'+(i?'':' first')+'" data-sug="'+esc(fit(e.w))+'" tabindex="-1">'+esc(fit(e.w))+'</button>').join('')+'<span class="sug-hint">Tab — подставить</span>' }
