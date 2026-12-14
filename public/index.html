@@ -701,6 +701,7 @@ body.rail-min .drawer.page{left:0}
 .sr-stage .chk-l{font-size:12.5px;padding:4px 8px}
 .fe-head .inp{flex:1;min-width:0;font-weight:700}
 .dtitle{font-size:21px;font-weight:800;letter-spacing:-.01em;border:1px solid transparent;border-radius:8px;padding:4px 7px;margin:-4px -7px;background:transparent;width:calc(100% + 14px);resize:none;overflow:hidden;line-height:1.25;font-family:inherit;color:inherit;display:block;white-space:pre-wrap;overflow-wrap:anywhere;flex:none}
+.wa-prev{height:34px;max-width:320px}
 .emo-box{position:fixed;z-index:200;width:296px;max-height:236px;overflow-y:auto;display:grid;grid-template-columns:repeat(8,1fr);gap:2px;padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.18)}
 .emo-box button{border:0;background:none;font-size:20px;line-height:1;padding:5px 0;border-radius:6px;cursor:pointer}
 .emo-box button:hover{background:var(--bg)}
@@ -2850,7 +2851,8 @@ function drawTplEdit(){ const o=S.overlay, l=((S.config&&S.config.templates)||{}
 // Шаблон в сделке: текст в поле WhatsApp, файл — во вложение к сообщению
 function applyTpl(t){ const o=S.overlay; if(!o||o.isNew) return; const tab=document.querySelector('.ctabs [data-v="wa"]'); if(tab) tab.click();
   const w=$('#waText'); w.value=fillTpl(t.text||'',S.deals[o.id]); o.waFile=t.file||null; drawWaFile(); updateWa(); w.focus() }
-function drawWaFile(){ const b=$('#waFile'); if(!b) return; const f=(S.overlay||{}).waFile; b.innerHTML=f?'<span class="pill">'+fileIcon(f)+' '+esc(f.name)+'</span><button type="button" class="btn sm ghost" data-a="wa-file-del" aria-label="Убрать файл">×</button>':'' }
+function drawWaFile(){ const b=$('#waFile'); if(!b) return; const o=S.overlay||{}, f=o.waFile; if(o.waPrev&&o.waPrevFor!==f){ URL.revokeObjectURL(o.waPrev); o.waPrev=null; o.waPrevFor=null }
+  b.innerHTML=f?(o.waPrev?'<span class="pill">🎤 Голосовое</span><audio controls src="'+esc(o.waPrev)+'" class="wa-prev"></audio>':'<span class="pill">'+fileIcon(f)+' '+esc(f.name)+'</span>')+'<button type="button" class="btn sm ghost" data-a="wa-file-del" aria-label="Убрать файл" title="Удалить">×</button>':'' }
 function dealPhone(d){ const c=S.contacts[d.contact], co=S.companies[d.company]; let p=String((c&&c.phone)||(co&&co.phone)||'').replace(/\D/g,'');
   if(p.length===11&&p[0]==='8') p='7'+p.slice(1); if(p.length===10) p='7'+p; return p.length>=11?p:'' }
 function fmtPhone(p){ return p.length===11?'+'+p[0]+' '+p.slice(1,4)+' '+p.slice(4,7)+' '+p.slice(7,9)+' '+p.slice(9):'+'+p }
@@ -3081,14 +3083,14 @@ async function waRec(el){
   let stream; try{ stream=await navigator.mediaDevices.getUserMedia({audio:true}) }catch(e){ toast('Нет доступа к микрофону: разрешите его в браузере'); return }
   const mime=MediaRecorder.isTypeSupported('audio/webm;codecs=opus')?'audio/webm;codecs=opus':'';
   const rec=new MediaRecorder(stream,mime?{mimeType:mime}:{}), parts=[], t0=Date.now();
-  waRecS={rec}; el.classList.add('on'); const tick=setInterval(()=>{ const s=Math.round((Date.now()-t0)/1000); el.textContent='■ '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0') },500); el.textContent='■ 0:00'; el.title='Остановить и отправить';
+  waRecS={rec}; el.classList.add('on'); const tick=setInterval(()=>{ const s=Math.round((Date.now()-t0)/1000); el.textContent='■ '+Math.floor(s/60)+':'+String(s%60).padStart(2,'0') },500); el.textContent='■ 0:00'; el.title='Остановить запись';
   rec.ondataavailable=e=>{ if(e.data&&e.data.size) parts.push(e.data) };
   rec.onstop=async()=>{ clearInterval(tick); stream.getTracks().forEach(x=>x.stop()); waRecS=null; el.classList.remove('on'); el.textContent='🎤'; el.title='Записать голосовое сообщение';
     if(Date.now()-t0<800){ toast('Слишком короткое голосовое'); return }
     const raw=new Blob(parts,{type:rec.mimeType||'audio/webm'}); let blob=raw, type='audio/webm';
     try{ if(/webm/.test(raw.type)){ blob=new Blob([webmToOgg(new Uint8Array(await raw.arrayBuffer()))],{type:'audio/ogg'}); type='audio/ogg' } else if(/mp4/.test(raw.type)) type='audio/mp4' }catch(e){ console.warn('ogg',e) }
-    if(!S.overlay) return; toast('Отправляем голосовое…');
-    try{ S.overlay.waFile=await waUpload(blob,type); drawWaFile(); const b=document.querySelector('[data-a="chat-send"]'); if(b) await A['chat-send'](b) }catch(e){ toast(e.message) } };
+    if(!S.overlay) return; const o=S.overlay; toast('Готовим голосовое…');
+    try{ o.waFile=await waUpload(blob,type); o.waPrev=URL.createObjectURL(blob); o.waPrevFor=o.waFile; drawWaFile(); toast('Голосовое готово: прослушайте и нажмите «Отправить»') }catch(e){ toast(e.message) } };
   rec.start() }
 // WebM (Matroska) с Opus → OGG/Opus: вынимаем пакеты Opus из блоков и раскладываем по страницам Ogg
 function webmToOgg(u8){
