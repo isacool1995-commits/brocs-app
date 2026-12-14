@@ -900,8 +900,12 @@ body.rail-min .drawer.page{left:0}
 .tk-bulk b{color:var(--text);margin-left:6px}
 .bk-n{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted)}
 .bk-n .inp{width:64px;height:30px}
-.task-dock{display:flex;flex-direction:column;gap:6px;padding:0 16px;max-height:38vh;overflow-y:auto;border-top:1px solid var(--line);background:var(--surface)}
+.task-dock{display:flex;flex-direction:column;gap:6px;padding:0 16px;max-height:var(--tdH,38vh);flex:none;overflow-y:auto;border-top:1px solid var(--line);background:var(--surface)}
 .task-dock:empty{display:none}
+.td-split{height:10px;cursor:row-resize;display:flex;justify-content:center;align-items:center;touch-action:none;border-top:1px solid var(--line);background:var(--surface)}
+.td-split::before{content:'';width:46px;height:4px;border-radius:2px;background:var(--line)}
+.td-split:hover::before,.td-split.drag::before{background:var(--accent)}
+.td-split:has(+ .task-dock:empty){display:none}
 .fe-grip{cursor:grab;color:var(--muted);font-size:18px;line-height:1;padding:2px 4px;user-select:none}
 .fe-grip:active{cursor:grabbing}
 .fe-row.fe-dragging{opacity:.45}
@@ -3194,7 +3198,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
     '</form>'+
     '<div id="clientBox"></div>'+
    '</div>'+
-   '<div class="dright"><div id="pinBox"></div><div id="waBar"></div><div class="feedwrap" id="feedWrap"><div class="feed" id="feed">'+(o.isNew?emptyBox('Здесь будет переписка','Сначала заполните название и нажмите «Создать сделку».'):'')+'</div></div><div id="taskDock" class="task-dock"></div><div id="partsBar" class="parts-bar"></div>'+composer+'</div>'+
+   '<div class="dright"><div id="pinBox"></div><div id="waBar"></div><div class="feedwrap" id="feedWrap"><div class="feed" id="feed">'+(o.isNew?emptyBox('Здесь будет переписка','Сначала заполните название и нажмите «Создать сделку».'):'')+'</div></div><div class="td-split" role="separator" aria-orientation="horizontal" title="Потяните вверх или вниз, чтобы увеличить или уменьшить блок задач"></div><div id="taskDock" class="task-dock" style="--tdH:'+(+localStorage.getItem('broks.tdH')?localStorage.getItem('broks.tdH')+'px':'38vh')+'"></div><div id="partsBar" class="parts-bar"></div>'+composer+'</div>'+
   (o.isNew?'':dealWidgets(d))+
   '</div></aside>';
   if(o.isNew) o.tags=(d.tags||[]).slice();
@@ -3234,6 +3238,11 @@ document.addEventListener('input',e=>{ if(e.target&&e.target.id==='grpQ'&&S.over
 document.addEventListener('pointerdown',e=>{ const g=e.target.closest&&e.target.closest('.cmp-split'); if(!g) return; e.preventDefault(); const c=g.closest('.composer'), y0=e.clientY, h0=+(getComputedStyle(c).getPropertyValue('--cmpH')||'180').replace('px','')||180; g.classList.add('drag');
   const mv=ev=>{ const h=Math.max(60,Math.min(innerHeight*0.6,h0+(y0-ev.clientY))); c.style.setProperty('--cmpH',Math.round(h)+'px') };
   const up=()=>{ g.classList.remove('drag'); document.removeEventListener('pointermove',mv); document.removeEventListener('pointerup',up); try{ localStorage.setItem('broks.cmpH2',parseInt(c.style.getPropertyValue('--cmpH'))||180) }catch(x){} };
+  document.addEventListener('pointermove',mv); document.addEventListener('pointerup',up) });
+// Ползунок над блоком открытых задач сделки: тянуть вверх — блок выше, вниз — ниже (запоминается)
+document.addEventListener('pointerdown',e=>{ const g=e.target.closest&&e.target.closest('.td-split'); if(!g) return; e.preventDefault(); const dock=g.nextElementSibling; if(!dock) return; const y0=e.clientY, h0=dock.getBoundingClientRect().height; g.classList.add('drag');
+  const mv=ev=>{ const h=Math.max(50,Math.min(innerHeight*0.75,h0+(y0-ev.clientY))); dock.style.setProperty('--tdH',Math.round(h)+'px') };
+  const up=()=>{ g.classList.remove('drag'); document.removeEventListener('pointermove',mv); document.removeEventListener('pointerup',up); try{ localStorage.setItem('broks.tdH',parseInt(dock.style.getPropertyValue('--tdH'))||'') }catch(x){} };
   document.addEventListener('pointermove',mv); document.addEventListener('pointerup',up) });
 function dtitleFit(){ const t=$('#d-title'); if(!t) return; t.style.height='auto'; t.style.height=t.scrollHeight+'px' }
 document.addEventListener('input',e=>{ if(e.target&&e.target.id==='d-title') dtitleFit() });
