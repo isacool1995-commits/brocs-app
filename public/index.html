@@ -107,6 +107,9 @@ body.rail-min:not(.rail-open) .ntf-pop,body.deal-open:not(.rail-open) .ntf-pop{l
 .m-aud a{text-decoration:none;color:var(--muted);font-size:16px}
 .m-img{display:block;max-width:240px;max-height:240px;border-radius:8px;margin:2px 0}
 .m-vid{display:block;max-width:280px;max-height:260px;border-radius:8px;margin:2px 0}
+.ctx{position:fixed;z-index:60;min-width:220px;background:var(--surface);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.22);padding:4px;display:flex;flex-direction:column}
+.ctx button{border:0;background:none;font:inherit;font-size:13.5px;text-align:left;padding:8px 12px;border-radius:6px;color:var(--fg);cursor:pointer}
+.ctx button:hover{background:var(--accent-soft);color:var(--accent)}
 .ntf-dd{position:relative}
 .ntf-all{margin-left:auto}
 .ntf-row{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
@@ -3616,6 +3619,32 @@ const A={
 };
 function moveStage(id,dir){ const st=stages().slice(); const i=st.findIndex(s=>s.id===id), j=i+dir; if(i<0||j<0||j>=st.length) return; [st[i],st[j]]=[st[j],st[i]]; putStages(st) }
 
+// Адрес записи, на которую указывает элемент (для новой вкладки)
+function linkOf(el){ if(!el||!el.dataset) return ''; const a=el.dataset.a, id=el.dataset.id, base=location.pathname+location.search;
+  const u=(v,k,i)=>i?base+'#'+v+'?o='+k+':'+encodeURIComponent(i):'';
+  if(a==='open-deal') return u('deals','deal',id);
+  if(a==='open-task') return u('tasks','task',id);
+  if(a==='open-contact') return u('contacts','contact',id);
+  if(a==='open-company') return u('contacts','company',id);
+  if(a==='ntf-go'||a==='ntf-pop'){ const x=a==='ntf-go'?(S.ntfItems||[])[+el.dataset.i]:S.ntfPops[el.dataset.id]; if(!x) return '';
+    return x.deal?u('deals','deal',x.deal):x.task?u('tasks','task',x.task):x.mail?base+'#mail':'' }
+  return '' }
+const linkEl=t=>{ let el=t&&t.closest&&t.closest('[data-a]'); while(el&&!linkOf(el)) el=el.parentElement&&el.parentElement.closest('[data-a]'); return el };
+function ctxClose(){ const m=document.getElementById('ctxMenu'); if(m) m.remove() }
+document.addEventListener('contextmenu',e=>{ ctxClose(); if(e.target.closest('input,textarea,select,a[href]')) return; const el=linkEl(e.target), url=el&&linkOf(el); if(!url) return;
+  e.preventDefault(); const m=document.createElement('div'); m.id='ctxMenu'; m.className='ctx'; m.setAttribute('role','menu');
+  m.innerHTML='<button type="button" role="menuitem" data-ctx="tab">↗ Открыть в новой вкладке</button><button type="button" role="menuitem" data-ctx="copy">🔗 Скопировать ссылку</button>';
+  document.body.appendChild(m); const w=m.offsetWidth, h=m.offsetHeight; m.style.left=Math.min(e.clientX,innerWidth-w-8)+'px'; m.style.top=Math.min(e.clientY,innerHeight-h-8)+'px';
+  m.addEventListener('click',ev=>{ const b=ev.target.closest('[data-ctx]'); if(!b) return; ev.stopPropagation(); ctxClose();
+    if(b.dataset.ctx==='tab') window.open(url,'_blank','noopener');
+    else { const full=location.origin+url; (navigator.clipboard?navigator.clipboard.writeText(full):Promise.reject()).then(()=>toast('Ссылка скопирована')).catch(()=>prompt('Ссылка:',full)) } }) });
+['scroll','resize','blur'].forEach(ev=>window.addEventListener(ev,ctxClose,true));
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') ctxClose() });
+// Ctrl/⌘+клик и колёсико — в новой вкладке
+document.addEventListener('click',e=>{ if(!(e.ctrlKey||e.metaKey)) return; const el=linkEl(e.target), url=el&&linkOf(el); if(!url||e.target.closest('input,textarea,select,a[href]')) return;
+  e.preventDefault(); e.stopPropagation(); window.open(url,'_blank','noopener') },true);
+document.addEventListener('auxclick',e=>{ if(e.button!==1) return; const el=linkEl(e.target), url=el&&linkOf(el); if(!url) return; e.preventDefault(); window.open(url,'_blank','noopener') });
+document.addEventListener('mousedown',e=>{ if(!e.target.closest('#ctxMenu')) ctxClose(); if(e.button===1&&linkOf(linkEl(e.target))) e.preventDefault() });
 document.addEventListener('click',e=>{ const el=e.target.closest('[data-a]'); if(!el) return; const a=el.dataset.a;
   if(el.tagName==='SELECT'||el.tagName==='INPUT') return; if(A[a]) A[a](el,e) });
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ if(S.dfOpen) dfToggle(false); else if(S.ntfOpen) ntfToggle(false); else if($('#confirmLayer').innerHTML) $('#confirmLayer').innerHTML=''; else if(S.overlay) backOrClose() }
