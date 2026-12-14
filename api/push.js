@@ -83,9 +83,18 @@ module.exports = async (req, res) => {
       const chatDoc = { deal: dealId, contact: deal.contact || '', owner: deal.owner || '', type: 'imsg', dir: 'int', by: user.id, to: ok, text, at, source: 'crm' };
       const w = await putDoc('chat', 'im_' + rid, chatDoc);
       if (w && w.ok === false) return res.status(500).json({ error: 'Не удалось сохранить сообщение.' });
+      // Пишет ответственный (или участник) — адресат становится участником сделки
+      let parts = null;
+      if (deal.owner === user.id || (Array.isArray(deal.parts) && deal.parts.includes(user.id))) {
+        const cur = await getDoc('deals', dealId) || deal, ps = Array.isArray(cur.parts) ? cur.parts.slice() : [], add = ok.filter(id => id !== cur.owner && !ps.includes(id));
+        if (add.length) { parts = ps.concat(add);
+          const added = []; for (const id of add) added.push({ sys: true, by: user.id, at, text: 'Добавлен участник: ' + (((await getDoc('members', id)) || {}).name || 'сотрудник') });
+          const notes = (cur.notes || []).concat(added).slice(-300);
+          await putDoc('deals', dealId, Object.assign({}, cur, { parts, notes })); }
+      }
       for (const id of ok) await putDoc('imsg', rid + '-' + id, { by: user.id, to: id, deal: dealId, title: String(deal.title || '').slice(0, 200), text, at });
       const sentN = await sendPush(ok, { kind: 'staff', title: '💬 ' + (me.name || 'Коллега') + ' · ' + String(deal.title || 'Сделка').slice(0, 60), body: text.slice(0, 180), url: '/#deals?o=deal:' + dealId, tag: 'imsg-' + dealId }).catch(() => 0);
-      return res.json({ ok: true, to: ok, push: sentN, chat: { id: 'im_' + rid, data: chatDoc } });
+      return res.json({ ok: true, to: ok, push: sentN, parts, chat: { id: 'im_' + rid, data: chatDoc } });
     }
     if (a === 'prefs') {
       // Какие виды уведомлений сотрудник выбрал в колокольчике (пусто — все)

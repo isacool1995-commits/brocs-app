@@ -741,6 +741,7 @@ body.rail-min .drawer.page{left:0}
 .stg-pop button.stg-it:hover{filter:brightness(.93)}
 .stg-pop button.stg-it[aria-current="true"]{font-weight:800;box-shadow:inset 0 0 0 2px #1f2328}
 .stg-pop button.stg-it[aria-current="true"]::after{content:"✓";margin-left:auto}
+#stageBar .stg-dd>summary{font-size:15px;padding:9px 16px;min-height:40px;border-radius:10px;display:inline-flex;align-items:center;gap:6px}
 .stg-dd>summary.stg-sum{background:var(--sc);color:#1f2328;border-color:transparent}
 .stagelbl{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;flex-wrap:wrap}
 .dform{display:flex;flex-direction:column;gap:12px}
@@ -1149,7 +1150,11 @@ function roleOfMember(id){ const m=S.members[id], rs=roles();
   return rs.find(x=>x.id===(m&&m.role==='Руководитель'?'r_admin':'r_manager'))||rs[0] }
 function myRole(){ if(S.mode==='local'||S.owner) return DEFAULT_ROLES[0]; return roleOfMember(S.me) }
 function isBoss(){ return !!myRole().manage }
-function can(ent,act,rec){ const r=myRole(); if(r.manage) return true; const l=((r.perms||{})[ent]||{})[act]||'none';
+function can(ent,act,rec){ const r=myRole(); if(r.manage) return true;
+  // участник сделки работает с ней как ответственный (кроме удаления), и с задачами этой сделки
+  if(rec&&S.me&&(act==='view'||act==='edit')&&ent==='deals'&&Array.isArray(rec.parts)&&rec.parts.includes(S.me)) return true;
+  if(rec&&S.me&&act==='edit'&&ent==='tasks'&&rec.deal&&S.deals[rec.deal]&&Array.isArray(S.deals[rec.deal].parts)&&S.deals[rec.deal].parts.includes(S.me)) return true;
+  const l=((r.perms||{})[ent]||{})[act]||'none';
   if(l==='all') return true; if(l==='none') return false; if(act==='create') return true;
   const ow=rec&&rec.owner; if(!ow) return false; if(ow===S.me) return true;
   if(l==='dept'){ const me=S.members[S.me], o=S.members[ow]; return !!(me&&me.dept&&o&&o.dept===me.dept) } return false }
@@ -3581,7 +3586,7 @@ const A={
     o.busy=false; o.progress='Готово: создано '+ok+(bad?', с ошибкой '+bad:''); o.parsed=null; drawImport(); render(true) },
   'deal-del':()=>{ const id=S.overlay.id; confirmBox('Удалить сделку «'+(S.deals[id]||{}).title+'»?','Удалить',async()=>{ if(await del('deals',id)){ closeOverlay(); toast('Сделка удалена') } }) },
   'im-send':async el=>{ const t=$('#imText'), v=t.value.trim(), to=$('#imTo').value, o=S.overlay; if(!to){ toast('Выберите сотрудника'); $('#imTo').focus(); return } if(!v){ t.focus(); return }
-    el.disabled=true; try{ const j=await apiPush('imsg',{deal:o.id,to:[to],text:v}); t.value=''; o.imTo=to; if(j.chat) S.chat[j.chat.id]=j.chat.data; dataChanged(); renderDealLive(true); toast('Отправлено: '+memberName(to)+(j.push?' · уведомление пришло на его устройство':'')) }catch(e){ toast(e.message) } el.disabled=false },
+    el.disabled=true; try{ const j=await apiPush('imsg',{deal:o.id,to:[to],text:v}); t.value=''; o.imTo=to; if(j.chat) S.chat[j.chat.id]=j.chat.data; if(j.parts&&S.deals[o.id]){ S.deals[o.id]=Object.assign({},S.deals[o.id],{parts:j.parts}); toast('Участник добавлен: '+memberName(to)) } dataChanged(); renderDealLive(true); toast('Отправлено: '+memberName(to)+(j.push?' · уведомление пришло на его устройство':'')) }catch(e){ toast(e.message) } el.disabled=false },
   'im-reply':el=>{ const o=S.overlay; if(!o) return; o.imTo=el.dataset.id; const tab=document.querySelector('.ctabs [data-v="im"]'); if(tab) tab.click(); const s=$('#imTo'); if(s) s.value=el.dataset.id; const t=$('#imText'); if(t) t.focus() },
   'note-add':async()=>{ const t=$('#noteText'); const v=t.value.trim(); if(!v){ t.focus(); return } t.value=''; if(!await logNote('note',v)) t.value=v },
   ctab:el=>{ document.querySelectorAll('.ctabs button').forEach(b=>b.setAttribute('aria-selected',String(b===el))); ['wa','note','im','task','tpl'].forEach(k=>{ const p=$('#cp-'+k); if(p) p.hidden=k!==el.dataset.v });
