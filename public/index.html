@@ -1976,7 +1976,7 @@ function vTasks(){
     const rows=(showDone?ts:open).slice().sort((a,b)=>showDone?(b.doneAt||b.due||'').localeCompare(a.doneAt||a.due||''):(a.due||'9').localeCompare(b.due||'9'));
     const bulk=tf.status!=='done', sel=S.tkSel||(S.tkSel=new Set()); [...sel].forEach(id=>{ if(!S.tasks[id]||S.tasks[id].done) sel.delete(id) });
     S.tkRows=rows.map(t=>t.id);
-    h+=(bulk?'<div class="df-sum">'+'<span class="tk-bulk">Выбрать: <button type="button" class="btn sm ghost" data-a="tk-pick" data-v="overdue">просроченные</button><button type="button" class="btn sm ghost" data-a="tk-pick" data-v="today">на сегодня</button><button type="button" class="btn sm ghost" data-a="tk-pick" data-v="all">все</button>'+
+    h+=(bulk?'<div class="df-sum">'+'<span class="tk-bulk">Выбрать: <button type="button" class="btn sm ghost" data-a="tk-pick" data-v="overdue">просроченные</button><button type="button" class="btn sm ghost" data-a="tk-pick" data-v="today">на сегодня</button><button type="button" class="btn sm ghost" data-a="tk-pick" data-v="all">все ('+rows.filter(t=>!t.done).length+')</button><span class="bk-n">первые <input class="inp num" id="tkN" type="number" min="1" placeholder="N" aria-label="Сколько задач выбрать" value="'+esc(S.tkN||'')+'"><button type="button" class="btn sm ghost" data-a="tk-first">Выбрать</button></span>'+
         (sel.size?'<button type="button" class="btn sm ghost" data-a="tk-pick" data-v="none">снять</button><b class="num">Выбрано: '+sel.size+'</b><select class="inp tk-move" data-a="tasks-move" aria-label="Передать сотруднику"><option value="">↪ Передать сотруднику…</option>'+team().slice().sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru')).map(m=>'<option value="'+esc(m.id)+'">'+esc(memberName(m.id))+'</option>').join('')+'</select>'+(isBoss()?'<button type="button" class="btn sm primary" data-a="tasks-done-sel">✓ Выполнить '+sel.size+'</button>':''):'')+'</span></div>':'');
     if(!rows.length) return h+'<div class="panel">'+emptyBox('Задач нет','Создайте задачу: звонок, встречу или письмо клиенту.')+'</div>';
     h+='<div class="tablewrap"><table class="lf-table tk-table"><colgroup>'+(bulk?'<col style="width:36px">':'')+'<col style="width:44px"><col style="width:140px"><col style="width:150px"><col style="width:24%"><col style="width:120px"><col><col style="width:18%"></colgroup><thead><tr>'+(bulk?'<th><input type="checkbox" data-a="tk-pick-all" aria-label="Выбрать все"'+(rows.length&&rows.slice(0,LIM).every(t=>sel.has(t.id))?' checked':'')+'></th>':'')+'<th></th><th>Дата исполнения</th><th>Ответственный</th><th>Объект</th><th>Тип задачи</th><th>Текст задачи</th><th>Результат</th></tr></thead><tbody>'+
@@ -3391,6 +3391,7 @@ async function padCall(){ const i=$('#dialNum'), ph=normPhone((i||{}).value||'')
     callBar({dir:'out',phone:j.to,uuid:j.uuid||'',ext:j.ext,deal}); S.dialOpen=false; dialDraw() }
   catch(e){ toast(e.message) } }
 document.addEventListener('input',e=>{ if(e.target&&e.target.id==='dialNum') S.dialNum=e.target.value });
+document.addEventListener('keydown',e=>{ if(e.target&&e.target.id==='tkN'&&e.key==='Enter'){ e.preventDefault(); A['tk-first']() } });
 document.addEventListener('keydown',e=>{ if(e.target&&e.target.id==='dialNum'&&e.key==='Enter'){ e.preventDefault(); padCall() } });
 // Сделка открыта — меню сворачивается до значков (как в amoCRM), закрыта — возвращается как было
 new MutationObserver(()=>{ const on=!!document.querySelector('#overlay .drawer.page'); document.body.classList.toggle('deal-open',on); if(!on) document.body.classList.remove('rail-open'); dialDraw() }).observe(document.getElementById('overlay'),{childList:true});
@@ -3711,6 +3712,8 @@ const A={
   'tasks-done-sel':()=>{ const ids=[...(S.tkSel||[])].filter(id=>S.tasks[id]&&!S.tasks[id].done); if(ids.length) confirmBox('Выполнить '+ids.length+' '+plural(ids.length,'задачу','задачи','задач')+'?','Выполнить',()=>tasksDone(ids),'Задачи будут отмечены выполненными. Вернуть каждую можно галочкой в списке выполненных.') },
   'tk-sel':(el,e)=>{ e.stopPropagation(); const sel=S.tkSel||(S.tkSel=new Set()), id=el.dataset.id; if(sel.has(id)) sel.delete(id); else sel.add(id); render(true) },
   'tk-pick-all':(el,e)=>{ e.stopPropagation(); const sel=S.tkSel||(S.tkSel=new Set()), ids=(S.tkRows||[]).slice(0,LIM); if(ids.every(id=>sel.has(id))) ids.forEach(id=>sel.delete(id)); else ids.forEach(id=>sel.add(id)); render(true) },
+  'tk-first':()=>{ const n=Math.max(0,parseInt(($('#tkN')||{}).value,10)||0); if(!n){ toast('Впишите, сколько задач выбрать'); $('#tkN')&&$('#tkN').focus(); return }
+    S.tkN=n; const sel=S.tkSel=new Set(); (S.tkRows||[]).filter(id=>S.tasks[id]&&!S.tasks[id].done).slice(0,n).forEach(id=>sel.add(id)); render(true); toast('Выбрано задач: '+sel.size) },
   'tk-pick':el=>{ const v=el.dataset.v, sel=S.tkSel=new Set(); if(v!=='none') (S.tkRows||[]).forEach(id=>{ const t=S.tasks[id]; if(t&&!t.done&&(v==='all'||taskCol(t)===v)) sel.add(id) }); render(true) },
   'toggle-task':async(el,e)=>{ e.stopPropagation(); const id=el.dataset.id; if(!can('tasks','edit',S.tasks[id])){ toast('Нет прав на изменение этой задачи'); return } const t=Object.assign({},S.tasks[id]); t.done=!t.done; if(t.done) t.doneAt=now(); else delete t.doneAt; if(await put('tasks',id,t)){ toast(t.done?'Задача выполнена':'Задача снова в работе'); renderDealLive() } },
   'task-type':el=>{ $('#t-type').value=el.dataset.v; document.querySelectorAll('[data-a="task-type"]').forEach(b=>b.classList.toggle('primary',b===el)) },
@@ -3988,6 +3991,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='dial-st'){ const D=dialState(); D.f.stages=[...document.querySelectorAll('input[data-a="dial-st"]:checked')].map(x=>x.value); D.found=null; dialSave() }
   else if(a==='task-owner'){ S.taskOwner=el.value; render(true) }
   else if(a==='ntf-kind') A['ntf-kind'](el);
+  else if(a==='tk-pick-all') A['tk-pick-all'](el,{stopPropagation(){}});
   else if(a==='tasks-move'){ const to=el.value; el.value=''; if(to) tasksMove(to) }
   else if(a==='part-add'){ const v=el.value; el.value=''; if(v) dealParts(v,null) }
   else if(a==='ntf-sel') A['ntf-sel'](el);
