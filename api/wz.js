@@ -220,7 +220,7 @@ module.exports = async (req, res) => {
 
     if (a === 'sync-contacts') {
       if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
-      const after = String((req.query && req.query.after) || ''), lim = 1500, since = new Date(Date.now() - 180 * 864e5).toISOString();
+      const after = String((req.query && req.query.after) || ''), lim = 1000, since = new Date(Date.now() - 180 * 864e5).toISOString();
       const r = await sb('/rest/v1/docs?col=eq.deals&select=id,owner:data->>owner,contact:data->>contact,stage:data->>stage,upd:data->>updatedAt&order=id&limit=' + lim + (after ? '&id=gt.' + encodeURIComponent(after) : ''));
       const ds = Array.isArray(r.body) ? r.body : [];
       if (!r.ok) return res.status(500).json({ error: 'База не отдала сделки: ' + r.status });
