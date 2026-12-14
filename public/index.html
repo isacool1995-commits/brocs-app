@@ -2794,7 +2794,7 @@ function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), cal
   const waBlock=(name,bg,nums,extra)=>'<details class="wid" open><summary style="background:'+bg+'"><span style="font-size:19px;letter-spacing:.2px">'+name+'</span></summary><div class="wb">'+
     (ph?'<div>Клиент: <b class="num">'+esc(fmtPhone(ph))+'</b></div>':'<div style="color:var(--warn)">У контакта нет телефона</div>')+extra+
     '<div style="color:var(--muted)">Написать с номера:</div>'+nums.map(n=>'<button type="button" class="btn sm" data-a="ph-wa" data-from="'+esc(n)+'"><i class="wa-ic" aria-hidden="true"></i> '+esc(fmtPhone(n))+'</button>').join('')+'</div></details>';
-  if(wzN.length) h+=waBlock('Wazzup','#5CB85C',wzN,'<div style="color:var(--muted)">Сообщений в сделке: '+msgs+'</div><button type="button" class="btn sm wa-btn" data-a="wa-open">Открыть переписку</button>');
+  if(wzN.length) h+=waBlock('Wazzup','#5CB85C',wzN,'<div style="color:var(--muted)">Сообщений в сделке: '+msgs+'</div><button type="button" class="btn sm wa-btn" data-a="wz-history">Открыть переписку</button>');
   if(pbN.length) h+=waBlock('ProfitBot','#3B5BDB',pbN,wzN.length?'':'<button type="button" class="btn sm wa-btn" data-a="wa-open">Открыть переписку</button>');
   if(pbxOn()) h+='<details class="wid" open><summary style="background:#2F6FDB">📞 Телефония</summary><div class="wb">'+
     '<div style="color:var(--muted)">Звонков в сделке: '+calls+'</div>'+(ph?'<button type="button" class="btn sm primary" data-a="pbx-call">Позвонить '+esc(fmtPhone(ph))+'</button>':'<div style="color:var(--warn)">У контакта нет телефона</div>')+'</div></details>';

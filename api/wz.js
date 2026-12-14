@@ -21,6 +21,28 @@ async function wz(method, path, data) {
 }
 const wzError = r => (r.body && (r.body.description || r.body.error)) || ('Wazzup ответил ' + r.status);
 
+// Контакт в Wazzup с ответственным (пользователь Wazzup «broks-<id сотрудника>»). Без ответственного — тот, кто по умолчанию получает новых.
+let members = null;
+async function activeMembers() {
+  if (members) return members;
+  const r = await sb('/rest/v1/docs?col=eq.members&select=id,data->>blocked,data->>pending');
+  members = new Set((Array.isArray(r.body) ? r.body : []).filter(x => x.blocked !== 'true' && x.pending !== 'true').map(x => x.id));
+  return members;
+}
+async function wzContactRow(cid, c, owner, dealId) {
+  const ms = await activeMembers();
+  const who = ms.has(owner) ? owner : await newDealOwner();
+  const chatId = String(c.chat_whatsapp || c.phoneNorm || '').replace(/\D/g, '');
+  if (!who || !ms.has(who) || chatId.length < 10) return null;
+  return { id: String(cid).slice(0, 64), responsibleUserId: 'broks-' + who, name: String(c.name || ('+' + chatId)).slice(0, 200),
+    contactData: [{ chatType: 'whatsapp', chatId }], uri: 'https://brocs-app.vercel.app/#deals?o=deal:' + encodeURIComponent(dealId) };
+}
+async function wzContacts(rows) {
+  rows = rows.filter(Boolean); let ok = 0, err = '';
+  for (let i = 0; i < rows.length; i += 100) { const r = await wz('POST', 'contacts', rows.slice(i, i + 100)); if (r.ok) ok += rows.slice(i, i + 100).length; else err = wzError(r); }
+  return { ok, err };
+}
+
 async function settings() {
   const m = (await getDoc('config', 'messaging')) || {};
   const ch = (await getDoc('config', 'messaging_wz')) || {};
@@ -60,6 +82,7 @@ async function onMessage(m, st) {
   const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: now });
   if (dir === 'in') ddata.unread = (Number(ddata.unread) || 0) + 1;
   await putDoc('deals', deal.id, ddata);
+  if (channel === 'whatsapp') await wzContacts([await wzContactRow(contact.id, cdata, ddata.owner, deal.id)]).catch(() => {});
   const chInfo = st.channels.find(c => c.id === m.channelId) || {};
   const typeMap = { image: 'image', video: 'video', audio: 'voice', document: 'document' };
   await putDoc('chat', id, {
@@ -175,6 +198,7 @@ module.exports = async (req, res) => {
       const chatId = (contact && contact.chat_whatsapp) || phone;
       if (!chatId) return res.status(400).json({ error: 'У контакта нет телефона.' });
       // Пользователь окна — сотрудник «Брокс» в интеграции Wazzup по API (сотрудники amoCRM живут в другой интеграции Wazzup).
+      if (contact) await wzContacts([await wzContactRow(row.data.contact, contact, row.data.owner, b.deal)]).catch(() => {});
       const wid = 'broks-' + user.id, name = String(me.name || 'Сотрудник').slice(0, 150);
       const open = () => wz('POST', 'iframe', { user: { id: wid, name }, scope: 'card', filter: [{ chatType: 'whatsapp', chatId }], activeChat: { chatType: 'whatsapp', chatId } });
       let r = await open();
@@ -194,6 +218,24 @@ module.exports = async (req, res) => {
       return res.json({ ok: true, url: r.body.url });
     }
 
+    if (a === 'sync-contacts') {
+      if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
+      const after = String((req.query && req.query.after) || ''), lim = 1500, since = new Date(Date.now() - 180 * 864e5).toISOString();
+      const r = await sb('/rest/v1/docs?col=eq.deals&select=id,owner:data->>owner,contact:data->>contact,stage:data->>stage,upd:data->>updatedAt&order=id&limit=' + lim + (after ? '&id=gt.' + encodeURIComponent(after) : ''));
+      const ds = Array.isArray(r.body) ? r.body : [];
+      if (!r.ok) return res.status(500).json({ error: 'База не отдала сделки: ' + r.status });
+      // по контакту — его самая свежая рабочая сделка
+      const best = {};
+      ds.forEach(d => { if (!d.contact) return; const open = !['won', 'lost', 'cold'].includes(d.stage); if (!open && (d.upd || '') < since) return;
+        const p = best[d.contact]; if (!p || (open && !p.open) || (open === p.open && (d.upd || '') > (p.upd || ''))) best[d.contact] = { id: d.id, owner: d.owner, upd: d.upd, open }; });
+      const ids = Object.keys(best), rows = [];
+      for (let i = 0; i < ids.length; i += 150) {
+        const q = await sb('/rest/v1/docs?col=eq.contacts&select=id,data&id=in.(' + ids.slice(i, i + 150).map(encodeURIComponent).join(',') + ')');
+        for (const c of (Array.isArray(q.body) ? q.body : [])) rows.push(await wzContactRow(c.id, c.data, best[c.id].owner, best[c.id].id));
+      }
+      const out = await wzContacts(rows);
+      return res.json({ ok: true, deals: ds.length, last: ds.length ? ds[ds.length - 1].id : after, done: ds.length < lim, contacts: rows.filter(Boolean).length, pushed: out.ok, error: out.err });
+    }
     if (a === 'probe') {
       // Проверка прав ключа на отправку: сообщение через удалённый (заблокированный) канал никуда не уходит.
       if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
