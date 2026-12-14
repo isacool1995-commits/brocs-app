@@ -1166,7 +1166,8 @@ function isBoss(){ return !!myRole().manage }
 function can(ent,act,rec){ const r=myRole(); if(r.manage) return true;
   // участник сделки работает с ней как ответственный (кроме удаления), и с задачами этой сделки
   if(rec&&S.me&&(act==='view'||act==='edit')&&ent==='deals'&&Array.isArray(rec.parts)&&rec.parts.includes(S.me)) return true;
-  if(rec&&S.me&&act==='edit'&&ent==='tasks'&&rec.deal&&S.deals[rec.deal]&&Array.isArray(S.deals[rec.deal].parts)&&S.deals[rec.deal].parts.includes(S.me)) return true;
+  if(rec&&S.me&&act==='edit'&&ent==='tasks'&&rec.deal&&S.deals[rec.deal]&&can('deals','edit',S.deals[rec.deal])) return true; // задачи своей сделки
+  if(rec&&S.me&&act==='view'&&ent==='tasks'&&rec.deal&&S.deals[rec.deal]&&can('deals','view',S.deals[rec.deal])) return true;
   const l=((r.perms||{})[ent]||{})[act]||'none';
   if(l==='all') return true; if(l==='none') return false; if(act==='create') return true;
   const ow=rec&&rec.owner; if(!ow) return false; if(ow===S.me) return true;
@@ -1325,6 +1326,10 @@ async function applyChanges(c,since){ const r=await sb.rpc('docs_changed',{p_col
 // Удалённое с момента кэша (в том числе копии сделок, объединённые со сделками из amoCRM): убираем из кэша
 async function applyGone(since){ const r=await sb.rpc('docs_gone',{p_since:since}); if(r.error) throw r.error;
   (r.data||[]).forEach(x=>{ if(S[x.gcol]) delete S[x.gcol][x.gid] }) }
+// Сделки и задачи, которые больше не видны (передали другому): живая подписка о них молчит, поэтому спрашиваем базу сами
+async function applyLost(){ if(!sb||isBoss()) return 0; let n=0; const open=S.overlay&&S.overlay.id;
+  for(const c of ['deals','tasks']){ const ids=Object.keys(S[c]||{}); for(let i=0;i<ids.length;i+=3000){ const r=await sb.rpc('docs_lost',{p_col:c,p_ids:ids.slice(i,i+3000)}); if(r.error) throw r.error; (r.data||[]).forEach(x=>{ if(S[c][x.id]&&x.id!==open){ delete S[c][x.id]; n++ } }) } }
+  if(n){ dataChanged(); renderSoon(); saveCacheSoon() } return n }
 async function loadHeavy(){ const seq=(S.heavySeq=(S.heavySeq||0)+1);
   let at=null; try{ at=await serverNow() }catch(e){ console.warn('serverNow',e) }
   const cache=S.bootCache||await idbGet(cacheKey()); S.bootCache=null;
@@ -1338,6 +1343,7 @@ async function loadHeavy(){ const seq=(S.heavySeq=(S.heavySeq||0)+1);
       if(ok) S.cacheDone.push(c) }
     // Удалённое за 30 дней, а не с момента кэша: кэш могла перезаписать давно открытая вкладка со старыми данными
     try{ await applyGone(new Date(Date.now()-30*864e5).toISOString()) }catch(e){ console.warn('gone',e) }
+    try{ await applyLost() }catch(e){ console.warn('lost',e) }
     S.syncing=false; dataChanged(); render(); if(at) saveCache() }
   // Остальные грузим целиком, по одной; каждую сразу сохраняем, чтобы обновление страницы не начинало всё заново
   const rest=HEAVY.filter(c=>!S.cacheDone.includes(c));
@@ -1382,6 +1388,8 @@ function subscribe(){
     renderSoon(); saveCacheSoon() }).subscribe();
   // Данные держит живая подписка; полностью перечитываем только при возврате на вкладку после 5 минут отсутствия.
   setInterval(()=>{ if(pbxOn()) fetch('/api/pbx?a=sync',{method:'POST'}).catch(()=>{}) },60000);
+  // раз в 3 минуты: что передали другому — убрать из своей копии
+  setInterval(()=>{ if(document.visibilityState==='visible') applyLost().catch(()=>{}) },180000);
   let hiddenAt=0; document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') hiddenAt=Date.now(); else if(hiddenAt&&Date.now()-hiddenAt>300000) reloadSoon() }) }
 let renderT=null;
 function renderSoon(){ if(renderT) return; renderT=setTimeout(()=>{ renderT=null; render() },250) }

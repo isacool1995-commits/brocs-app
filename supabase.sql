@@ -1043,3 +1043,114 @@ language sql stable security definer set search_path = public as $$
   where d.col = p_col and d.id = any(p_ids[1:1000])
     and (public.docs_can_view(p_col, d.data) or (p_col in ('contacts', 'companies') and public.linked_deal_view(p_col, d.id)))
 $$;
+-- Сделки и задачи, изменённые с p_since, которые сотруднику больше не видны (передали другому, убрали из участников).
+-- Браузер убирает их из своей копии: живая подписка о таких изменениях не сообщает.
+create or replace function public.docs_lost(p_col text, p_since timestamptz)
+returns table(id text)
+language sql stable security definer set search_path = public as $$
+  select d.id from public.docs d
+  where p_col in ('deals', 'tasks') and d.col = p_col and d.updated_at > p_since
+    and not public.docs_can_view(p_col, d.data)
+  order by d.updated_at desc limit 5000
+$$;
+revoke all on function public.docs_lost(text, timestamptz) from public, anon;
+grant execute on function public.docs_lost(text, timestamptz) to authenticated;
+
+-- Задачи сделки меняет тот, кто может менять саму сделку (ответственный, участник, руководитель по иерархии)
+create or replace function public.can_do(c text, act text, d jsonb) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare r jsonb; lvl text; mydept text; odept text; pid text;
+begin
+  r := public.my_role();
+  if r is null then return false; end if;
+  if coalesce((r->>'manage')::boolean, false) then return true; end if;
+  -- участник сделки видит её (и через неё — переписку), даже если сделка чужая
+  -- участник сделки работает с ней как ответственный: видит и меняет её (удалять не может), меняет задачи этой сделки
+  if c = 'deals' and act in ('view', 'edit') and jsonb_typeof(d->'parts') = 'array' and d->'parts' ? auth.uid()::text then return true; end if;
+  if c = 'tasks' and act = 'edit' and coalesce(d->>'deal', '') <> '' and exists (select 1 from docs x where x.col = 'deals' and x.id = d->>'deal' and public.can_do('deals', 'edit', x.data)) then return true; end if;
+  if c = 'deals' and jsonb_typeof(r->'pipes') = 'array' then
+    pid := coalesce(nullif(d->>'pipeline', ''), 'main');
+    if not (r->'pipes' ? pid) then return false; end if;
+  end if;
+  lvl := coalesce(r->'perms'->c->>act, 'none');
+  if lvl = 'all' then return true; end if;
+  if lvl = 'none' then return false; end if;
+  if act = 'create' then return true; end if;
+  if d->>'owner' = auth.uid()::text then return true; end if;
+  if lvl = 'dept' then
+    mydept := public.me()->>'dept';
+    select data->>'dept' into odept from docs where col = 'members' and id = d->>'owner';
+    return coalesce(mydept, '') <> '' and mydept = odept;
+  end if;
+  return false;
+end $$;
+
+create or replace function public.docs_bulk(p_col text, p_rows jsonb)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare r jsonb := public.my_role(); uid text := auth.uid()::text; manage boolean; lvl text; pipes jsonb; own text[]; n int;
+begin
+  if r is null then raise exception 'Нет доступа'; end if;
+  if p_col not in ('deals', 'tasks', 'contacts', 'companies') then raise exception 'Нельзя менять оптом: %', p_col; end if;
+  if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) > 500 then raise exception 'До 500 записей за раз'; end if;
+  manage := coalesce((r->>'manage')::boolean, false);
+  lvl := coalesce(r->'perms'->p_col->>'edit', 'none');
+  pipes := case when p_col = 'deals' and jsonb_typeof(r->'pipes') = 'array' then r->'pipes' else null end;
+  if not manage and lvl = 'dept' then
+    own := array(select m.id from docs m where m.col = 'members' and coalesce(m.data->>'dept', '') <> '' and m.data->>'dept' = (public.me()->>'dept'));
+  end if;
+  with v as (select x->>'id' as id, coalesce(x->'set', '{}'::jsonb) as st, coalesce(x->'add_notes', '[]'::jsonb) as an from jsonb_array_elements(p_rows) x),
+  u as (
+    update docs d set data = case when jsonb_array_length(v.an) > 0
+        then (d.data || v.st) || jsonb_build_object('notes', coalesce(d.data->'notes', '[]'::jsonb) || v.an)
+        else d.data || v.st end
+    from v
+    where d.col = p_col and d.id = v.id
+      and (
+        -- обычная правка: свои записи (или все/отдел — по роли)
+        ((manage or lvl = 'all' or d.data->>'owner' = uid or (lvl = 'dept' and d.data->>'owner' = any(own)))
+          and (pipes is null or manage or (pipes ? coalesce(nullif(d.data->>'pipeline', ''), 'main') and pipes ? coalesce(nullif(v.st->>'pipeline', ''), nullif(d.data->>'pipeline', ''), 'main'))))
+        -- передача задачи другому сотруднику: любому, кто видит задачу (меняется только ответственный)
+        or (p_col = 'tasks' and jsonb_array_length(v.an) = 0 and (v.st - array['owner','movedBy','movedAt']) = '{}'::jsonb and v.st ? 'owner' and public.can_do('tasks', 'view', d.data))
+        -- участник сделки — как ответственный: сама сделка и её задачи
+        or (p_col = 'deals' and jsonb_typeof(d.data->'parts') = 'array' and d.data->'parts' ? uid)
+        or (p_col = 'tasks' and coalesce(d.data->>'deal', '') <> '' and exists (select 1 from docs x where x.col = 'deals' and x.id = d.data->>'deal' and public.can_do('deals', 'edit', x.data)))
+        -- контакт или компания сделки, которую сотрудник может менять (ответственного контакта не меняем)
+        or (p_col in ('contacts', 'companies') and coalesce(v.st->>'owner', d.data->>'owner', '') = coalesce(d.data->>'owner', '') and public.linked_deal_edit(p_col, d.id))
+      )
+    returning 1)
+  select count(*) into n from u;
+  return jsonb_build_object('ok', n, 'skip', jsonb_array_length(p_rows) - n);
+end $$;
+
+-- Записи из копии браузера, которые сотруднику больше не видны (передали другому, удалили): браузер убирает их у себя
+drop function if exists public.docs_lost(text, timestamptz);
+create or replace function public.docs_lost(p_col text, p_ids text[])
+returns table(id text)
+language sql stable security definer set search_path = public as $$
+  select x.id from unnest(p_ids[1:3000]) as x(id)
+  where p_col in ('deals', 'tasks')
+    and not exists (select 1 from public.docs d where d.col = p_col and d.id = x.id and public.docs_can_view(p_col, d.data))
+$$;
+revoke all on function public.docs_lost(text, text[]) from public, anon;
+grant execute on function public.docs_lost(text, text[]) to authenticated;
+
+-- Задачи сделки видны всем, кто видит сделку (в карточке сделки), и не считаются «потерянными»
+create or replace function public.deal_bundle(p_deal text)
+returns table(col text, id text, data jsonb)
+language sql stable security definer set search_path = public as $$
+  with dv as (select coalesce((select public.can_do('deals', 'view', x.data) from public.docs x where x.col = 'deals' and x.id = p_deal), false) v)
+  select d.col, d.id, d.data from public.docs d, dv
+  where ((d.col = 'deals' and d.id = p_deal) or (d.col in ('chat','tasks') and d.data->>'deal' = p_deal))
+    and (case when d.col = 'chat' then public.can_see_chat(d.data)
+              when d.col = 'tasks' then dv.v or public.can_do('tasks', 'view', d.data)
+              else public.can_do(d.col, 'view', d.data) end)
+$$;
+create or replace function public.docs_lost(p_col text, p_ids text[])
+returns table(id text)
+language sql stable security definer set search_path = public as $$
+  select x.id from unnest(p_ids[1:3000]) as x(id)
+  where p_col in ('deals', 'tasks')
+    and not exists (select 1 from public.docs d where d.col = p_col and d.id = x.id and (public.docs_can_view(p_col, d.data)
+      or (p_col = 'tasks' and exists (select 1 from public.docs s where s.col = 'deals' and s.id = d.data->>'deal' and public.can_do('deals', 'view', s.data)))))
+$$;
