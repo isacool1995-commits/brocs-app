@@ -871,3 +871,67 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.tasks_done(text, text, text[]) from public, anon;
 grant execute on function public.tasks_done(text, text, text[]) to authenticated;
+create index if not exists docs_deals_contacts on public.docs using gin ((data->'contacts')) where col = 'deals';
+create index if not exists docs_deals_company on public.docs ((data->>'company')) where col = 'deals';
+
+-- Контакт или компания сделки: менять может тот, кто может менять саму сделку (ответственный, руководитель по иерархии роли)
+create or replace function public.linked_deal_edit(p_col text, p_id text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from docs d where d.col = 'deals'
+    and (case when p_col = 'companies' then d.data->>'company' = p_id
+              else d.data->>'contact' = p_id or d.data->'contacts' ? p_id end)
+    and public.can_do('deals', 'edit', d.data))
+$$;
+revoke all on function public.linked_deal_edit(text, text) from public, anon;
+grant execute on function public.linked_deal_edit(text, text) to authenticated;
+
+create or replace function public.docs_bulk(p_col text, p_rows jsonb)
+returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare r jsonb := public.my_role(); uid text := auth.uid()::text; manage boolean; lvl text; pipes jsonb; own text[]; n int;
+begin
+  if r is null then raise exception 'Нет доступа'; end if;
+  if p_col not in ('deals', 'tasks', 'contacts', 'companies') then raise exception 'Нельзя менять оптом: %', p_col; end if;
+  if jsonb_typeof(p_rows) <> 'array' or jsonb_array_length(p_rows) > 500 then raise exception 'До 500 записей за раз'; end if;
+  manage := coalesce((r->>'manage')::boolean, false);
+  lvl := coalesce(r->'perms'->p_col->>'edit', 'none');
+  pipes := case when p_col = 'deals' and jsonb_typeof(r->'pipes') = 'array' then r->'pipes' else null end;
+  if not manage and lvl = 'dept' then
+    own := array(select m.id from docs m where m.col = 'members' and coalesce(m.data->>'dept', '') <> '' and m.data->>'dept' = (public.me()->>'dept'));
+  end if;
+  with v as (select x->>'id' as id, coalesce(x->'set', '{}'::jsonb) as st, coalesce(x->'add_notes', '[]'::jsonb) as an from jsonb_array_elements(p_rows) x),
+  u as (
+    update docs d set data = case when jsonb_array_length(v.an) > 0
+        then (d.data || v.st) || jsonb_build_object('notes', coalesce(d.data->'notes', '[]'::jsonb) || v.an)
+        else d.data || v.st end
+    from v
+    where d.col = p_col and d.id = v.id
+      and (
+        -- обычная правка: свои записи (или все/отдел — по роли)
+        ((manage or lvl = 'all' or d.data->>'owner' = uid or (lvl = 'dept' and d.data->>'owner' = any(own)))
+          and (pipes is null or manage or (pipes ? coalesce(nullif(d.data->>'pipeline', ''), 'main') and pipes ? coalesce(nullif(v.st->>'pipeline', ''), nullif(d.data->>'pipeline', ''), 'main'))))
+        -- передача задачи другому сотруднику: любому, кто видит задачу (меняется только ответственный)
+        or (p_col = 'tasks' and jsonb_array_length(v.an) = 0 and (v.st - array['owner','movedBy','movedAt']) = '{}'::jsonb and v.st ? 'owner' and public.can_do('tasks', 'view', d.data))
+        -- контакт или компания сделки, которую сотрудник может менять (ответственного контакта не меняем)
+        or (p_col in ('contacts', 'companies') and coalesce(v.st->>'owner', d.data->>'owner', '') = coalesce(d.data->>'owner', '') and public.linked_deal_edit(p_col, d.id))
+      )
+    returning 1)
+  select count(*) into n from u;
+  return jsonb_build_object('ok', n, 'skip', jsonb_array_length(p_rows) - n);
+end $$;
+-- Участник сам отписывается от сделки (как «Отписаться» в amoCRM)
+create or replace function public.deal_part_leave(p_deal text) returns boolean
+language plpgsql volatile security definer set search_path = public as $$
+declare uid text := auth.uid()::text; n int;
+begin
+  if public.my_role() is null then raise exception 'Нет доступа'; end if;
+  update docs set data = data
+      || jsonb_build_object('parts', (select coalesce(jsonb_agg(e), '[]'::jsonb) from jsonb_array_elements(data->'parts') e where e #>> '{}' <> uid))
+      || jsonb_build_object('notes', coalesce(data->'notes', '[]'::jsonb) || jsonb_build_array(jsonb_build_object('sys', true, 'by', uid,
+           'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'text', 'Отписался от сделки: ' || coalesce(public.me()->>'name', 'сотрудник'))))
+    where col = 'deals' and id = p_deal and jsonb_typeof(data->'parts') = 'array' and data->'parts' ? uid;
+  get diagnostics n = row_count;
+  return n > 0;
+end $$;
+revoke all on function public.deal_part_leave(text) from public, anon;
+grant execute on function public.deal_part_leave(text) to authenticated;
