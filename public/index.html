@@ -831,6 +831,11 @@ body.rail-min .drawer.page{left:0}
 .bk-n .inp{width:64px;height:30px}
 .task-dock{display:flex;flex-direction:column;gap:6px;padding:0 16px;max-height:38vh;overflow-y:auto;border-top:1px solid var(--line);background:var(--surface)}
 .task-dock:empty{display:none}
+.fe-grip{cursor:grab;color:var(--muted);font-size:18px;line-height:1;padding:2px 4px;user-select:none}
+.fe-grip:active{cursor:grabbing}
+.fe-row.fe-dragging{opacity:.45}
+.fe-row.fe-over{box-shadow:inset 0 3px 0 var(--accent)}
+.fe-row.fe-over.fe-after{box-shadow:inset 0 -3px 0 var(--accent)}
 .parts-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px 16px;border-top:1px solid var(--line);background:var(--surface);font-size:12.5px;color:var(--muted)}
 .parts-bar .pb-l{font-weight:700}
 .parts-bar .part{display:inline-flex;align-items:center;gap:4px;font-size:12px}
@@ -1541,7 +1546,7 @@ function fieldsBlock(d){ const fs=dealFields(); if(!fs.length) return isBoss()?'
   const vals=d.f||{};
   const one=f=>'<'+(f.type==='multiselect'||f.type==='checkbox'?'div':'label')+' class="f fr"><span class="fl">'+esc(f.name)+(f.required?' <span style="color:var(--bad)">*</span>':'')+'</span>'+fieldInput(f,vals[f.id])+'</'+(f.type==='multiselect'||f.type==='checkbox'?'div':'label')+'>';
   const main=fs.filter(f=>!f.hidden), more=fs.filter(f=>f.hidden), filled=more.filter(f=>vals[f.id]!=null&&vals[f.id]!=='').length;
-  return '<div class="cf-block">'+main.map(one).join('')+(more.length?'<details class="cf-more"><summary>Ещё поля ('+more.length+(filled?', заполнено '+filled:'')+')</summary>'+more.map(one).join('')+'</details>':'')+'</div>' }
+  return '<div class="cf-block">'+main.map(one).join('')+(more.length?'<details class="cf-more"><summary>Показать скрытые поля ('+more.length+(filled?', заполнено '+filled:'')+')</summary>'+more.map(one).join('')+'</details>':'')+'</div>' }
 function readFields(){ const out={}, miss=[];
   dealFields().forEach(f=>{ let v;
     if(f.type==='multiselect') v=[...document.querySelectorAll('[data-cf="'+CSS.escape(f.id)+'"]:checked')].map(x=>x.value);
@@ -1554,11 +1559,11 @@ function readFields(){ const out={}, miss=[];
 function drawFieldsEditor(){ const o=S.overlay; if(!o.list) o.list=JSON.parse(JSON.stringify(dealFields()));
   const L=o.list;
   modal('Поля сделки',
-    '<p class="set-hint" style="margin:0">Эти поля видны в карточке каждой сделки. Название, бюджет, этап, ответственный, клиент и контакт есть всегда. Изменения применятся ко всей команде после «Сохранить».</p>'+
-    (L.length?L.map((f,i)=>'<div class="fe-row">'+
-      '<div class="fe-head"><span class="num" style="color:var(--muted)">'+(i+1)+'</span><input class="inp" id="fe-name-'+i+'" value="'+esc(f.name)+'" maxlength="60" aria-label="Название поля" data-a="fe-sync"><button type="button" class="btn sm ghost" data-a="fe-up" data-i="'+i+'"'+(i?'':' disabled')+' aria-label="Выше">↑</button><button type="button" class="btn sm ghost" data-a="fe-down" data-i="'+i+'"'+(i<L.length-1?'':' disabled')+' aria-label="Ниже">↓</button><button type="button" class="btn sm ghost danger" data-a="fe-del" data-i="'+i+'">Удалить</button></div>'+
+    '<p class="set-hint" style="margin:0">Порядок меняйте, зажав ⠿ слева от поля и перетащив его (колесо мыши прокручивает список). «Скрытое» поле в карточке сделки спрятано под кнопкой «Показать скрытые поля». Эти поля видны в карточке каждой сделки. Название, бюджет, этап, ответственный, клиент и контакт есть всегда. Изменения применятся ко всей команде после «Сохранить».</p>'+
+    (L.length?L.map((f,i)=>'<div class="fe-row" data-fe="'+i+'">'+
+      '<div class="fe-head"><span class="fe-grip" draggable="true" data-fe="'+i+'" title="Зажмите и перетащите" aria-label="Перетащить поле">⠿</span><span class="num" style="color:var(--muted)">'+(i+1)+'</span><input class="inp" id="fe-name-'+i+'" value="'+esc(f.name)+'" maxlength="60" aria-label="Название поля" data-a="fe-sync"><button type="button" class="btn sm ghost" data-a="fe-up" data-i="'+i+'"'+(i?'':' disabled')+' aria-label="Выше">↑</button><button type="button" class="btn sm ghost" data-a="fe-down" data-i="'+i+'"'+(i<L.length-1?'':' disabled')+' aria-label="Ниже">↓</button><button type="button" class="btn sm ghost danger" data-a="fe-del" data-i="'+i+'">Удалить</button></div>'+
       '<div class="grid2"><label class="f">Тип<select class="inp" id="fe-type-'+i+'" data-a="fe-type" data-i="'+i+'">'+FIELD_TYPES.map(t=>'<option value="'+t[0]+'"'+(t[0]===f.type?' selected':'')+'>'+t[1]+'</option>').join('')+'</select></label>'+
-      '<label class="chk-l" style="align-self:end;height:36px"><input type="checkbox" id="fe-req-'+i+'"'+(f.required?' checked':'')+'> Обязательное</label></div>'+
+      '<div style="display:flex;gap:14px;align-self:end;flex-wrap:wrap"><label class="chk-l" style="height:36px"><input type="checkbox" id="fe-req-'+i+'"'+(f.required?' checked':'')+'> Обязательное</label><label class="chk-l" style="height:36px" title="Поле спрятано под кнопкой «Показать скрытые поля» в карточке сделки"><input type="checkbox" id="fe-hid-'+i+'"'+(f.hidden?' checked':'')+'> Скрытое</label></div></div>'+
       (HAS_OPTS(f.type)?'<label class="f">Варианты (каждый с новой строки)<textarea class="inp" id="fe-opts-'+i+'" rows="4">'+esc((f.options||[]).join('\n'))+'</textarea></label>':'')+
       '</div>').join(''):'<p style="margin:0;color:var(--muted)">Полей пока нет.</p>')+
     '<div class="crow"><button type="button" class="btn" data-a="fe-add">+ Добавить поле</button><button type="button" class="btn ghost" data-a="stagereq-open">Обязательные по этапам →</button></div>',
@@ -1602,8 +1607,21 @@ function drawStageReq(){ const o=S.overlay; if(!o.rules) o.rules=JSON.parse(JSON
       return '<details class="fe-row sr-stage"'+(o.openStage===s.id?' open':'')+'><summary><b>'+esc(s.name)+'</b> <span class="sr-sum" id="sr-sum-'+esc(s.id)+'">'+(on.length?esc(on.map(reqLabel).filter(Boolean).join(', ')):'нет обязательных')+'</span></summary><div class="chips">'+
         keys.map(([k,l],i)=>'<label class="chk-l"><input type="checkbox" id="sr-'+esc(s.id)+'-'+i+'" data-a="sr-toggle" data-s="'+esc(s.id)+'" value="'+esc(k)+'"'+(on.includes(k)?' checked':'')+'> '+esc(l)+'</label>').join('')+'</div></details>' }).join(''),
     (o.back?'<button class="btn" data-a="task-back">Назад</button>':'<button class="btn" data-a="close">Отмена</button>')+'<button class="btn primary" data-a="sr-save">Сохранить</button>') }
-function feCollect(){ const L=S.overlay.list; L.forEach((f,i)=>{ const n=$('#fe-name-'+i), t=$('#fe-type-'+i), r=$('#fe-req-'+i), op=$('#fe-opts-'+i);
-  if(n) f.name=n.value.trim().slice(0,60); if(t) f.type=t.value; if(r) f.required=r.checked;
+// Перетаскивание полей в редакторе
+let feDrag=null;
+document.addEventListener('dragstart',e=>{ const g=e.target.closest&&e.target.closest('.fe-grip'); if(!g) return; feDrag=+g.dataset.fe; const row=g.closest('.fe-row');
+  e.dataTransfer.effectAllowed='move'; try{ e.dataTransfer.setData('text/plain','fe'); if(row) e.dataTransfer.setDragImage(row,20,20) }catch(x){} if(row) row.classList.add('fe-dragging') });
+document.addEventListener('dragover',e=>{ if(feDrag==null) return; const row=e.target.closest&&e.target.closest('.fe-row[data-fe]'); if(!row) return; e.preventDefault();
+  document.querySelectorAll('.fe-row.fe-over').forEach(x=>{ if(x!==row) x.classList.remove('fe-over','fe-after') });
+  const r=row.getBoundingClientRect(); row.classList.add('fe-over'); row.classList.toggle('fe-after',e.clientY>r.top+r.height/2);
+  // у края окна — прокрутка, чтобы дотащить поле вниз или вверх
+  const box=row.closest('.mb')||row.closest('.modal')||document.scrollingElement, br=box.getBoundingClientRect?box.getBoundingClientRect():{top:0,bottom:innerHeight};
+  if(e.clientY<br.top+50) box.scrollBy(0,-14); else if(e.clientY>br.bottom-50) box.scrollBy(0,14) });
+document.addEventListener('drop',e=>{ if(feDrag==null) return; const row=e.target.closest&&e.target.closest('.fe-row[data-fe]'); e.preventDefault(); const from=feDrag; feDrag=null;
+  if(!row||!S.overlay||!S.overlay.list) return; let to=+row.dataset.fe; if(row.classList.contains('fe-after')) to++; feCollect(); const L=S.overlay.list, it=L.splice(from,1)[0]; if(to>from) to--; L.splice(to,0,it); drawFieldsEditor() });
+document.addEventListener('dragend',()=>{ feDrag=null; document.querySelectorAll('.fe-dragging,.fe-over').forEach(x=>x.classList.remove('fe-dragging','fe-over','fe-after')) });
+function feCollect(){ const L=S.overlay.list; L.forEach((f,i)=>{ const n=$('#fe-name-'+i), t=$('#fe-type-'+i), r=$('#fe-req-'+i), hd=$('#fe-hid-'+i), op=$('#fe-opts-'+i);
+  if(n) f.name=n.value.trim().slice(0,60); if(t) f.type=t.value; if(r) f.required=r.checked; if(hd){ if(hd.checked) f.hidden=true; else delete f.hidden }
   if(op) f.options=op.value.split('\n').map(s=>s.trim()).filter(Boolean).slice(0,200); if(!HAS_OPTS(f.type)) delete f.options }) }
 const emptyBox=(t,s)=>'<div class="empty"><b>'+t+'</b>'+s+'</div>';
 
