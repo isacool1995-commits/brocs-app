@@ -834,19 +834,23 @@ begin
   manage := coalesce((r->>'manage')::boolean, false);
   lvl := coalesce(r->'perms'->p_col->>'edit', 'none');
   pipes := case when p_col = 'deals' and jsonb_typeof(r->'pipes') = 'array' then r->'pipes' else null end;
-  if not manage and lvl = 'none' then return jsonb_build_object('ok', 0, 'skip', jsonb_array_length(p_rows)); end if;
   if not manage and lvl = 'dept' then
     own := array(select m.id from docs m where m.col = 'members' and coalesce(m.data->>'dept', '') <> '' and m.data->>'dept' = (public.me()->>'dept'));
   end if;
   with v as (select x->>'id' as id, coalesce(x->'set', '{}'::jsonb) as st, coalesce(x->'add_notes', '[]'::jsonb) as an from jsonb_array_elements(p_rows) x),
   u as (
     update docs d set data = case when jsonb_array_length(v.an) > 0
-        then (d.data || v.st) || jsonb_build_object('notes', (select coalesce(jsonb_agg(e), '[]'::jsonb) from (select e from jsonb_array_elements(coalesce(d.data->'notes', '[]'::jsonb) || v.an) e) z))
+        then (d.data || v.st) || jsonb_build_object('notes', coalesce(d.data->'notes', '[]'::jsonb) || v.an)
         else d.data || v.st end
     from v
     where d.col = p_col and d.id = v.id
-      and (manage or lvl = 'all' or d.data->>'owner' = uid or (lvl = 'dept' and d.data->>'owner' = any(own)))
-      and (pipes is null or manage or (pipes ? coalesce(nullif(d.data->>'pipeline', ''), 'main') and pipes ? coalesce(nullif(v.st->>'pipeline', ''), nullif(d.data->>'pipeline', ''), 'main')))
+      and (
+        -- обычная правка: свои записи (или все/отдел — по роли)
+        ((manage or lvl = 'all' or d.data->>'owner' = uid or (lvl = 'dept' and d.data->>'owner' = any(own)))
+          and (pipes is null or manage or (pipes ? coalesce(nullif(d.data->>'pipeline', ''), 'main') and pipes ? coalesce(nullif(v.st->>'pipeline', ''), nullif(d.data->>'pipeline', ''), 'main'))))
+        -- передача задачи другому сотруднику: любому, кто видит задачу (меняется только ответственный)
+        or (p_col = 'tasks' and jsonb_array_length(v.an) = 0 and (v.st - array['owner','movedBy','movedAt']) = '{}'::jsonb and v.st ? 'owner' and public.can_do('tasks', 'view', d.data))
+      )
     returning 1)
   select count(*) into n from u;
   return jsonb_build_object('ok', n, 'skip', jsonb_array_length(p_rows) - n);
