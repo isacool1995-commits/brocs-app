@@ -1070,7 +1070,8 @@ module.exports = async (req, res) => {
         inc.forEach(x => scan(x.data && (x.data.author || x.data.contact || x.data.source || x.data), 'msg'));
         const best = Object.keys(found).sort((p, q) => found[q] - found[p])[0] || '';
         const keys = [...new Set(Object.values(items.chats || {}).flatMap(c => Object.keys(c || {})))].slice(0, 30);
-        const row = { id, uids: uids.length, shape: req.query.shape === '1' ? shape(Object.values(items.chats || {})[0]) : undefined, inc: inc.length, phones: Object.keys(found).length, best: best ? best.slice(0, 4) + '…' + best.slice(-2) : '', where: where[best] || '', chatKeys: keys };
+        const origins = [...new Set(Object.values(items.chats || {}).flatMap(c => Object.values((c && c.contacts) || {}).map(x => (x && x.origin || '') + '|' + (x && x.origin_title || '') + '|' + (x && x.source_name || ''))))];
+        const row = { id, origins, uids: uids.length, shape: req.query.shape === '1' ? shape(Object.values(items.chats || {})[0]) : undefined, inc: inc.length, phones: Object.keys(found).length, best: best ? best.slice(0, 4) + '…' + best.slice(-2) : '', where: where[best] || '', chatKeys: keys };
         if (best && !dry) {
           const cid = d.contact; const cur = cid ? await getDoc('contacts', cid) : null;
           if (cur) { await putDoc('contacts', cid, Object.assign({}, cur, { phone: '+' + best, phoneNorm: best })); row.saved = 'contact'; }
