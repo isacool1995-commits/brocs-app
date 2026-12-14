@@ -251,8 +251,9 @@ async function savePins(id, pins) {
   list.sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const cur = await getDoc('deals', id); if (!cur) return 0;
   // закреплённые вручную в «Брокс» (pinBy) не трогаем — заменяем только пришедшие из amoCRM
-  const own = (cur.pinned || []).filter(p => p && p.pinBy);
-  await putDoc('deals', id, Object.assign({}, cur, { pinned: own.concat(list), pinsAt: new Date().toISOString() }));
+  // и изменённые сотрудниками (editBy), и удалённые ими (pinsDel) — тоже
+  const own = (cur.pinned || []).filter(p => p && (p.pinBy || p.editBy)), skip = new Set((cur.pinsDel || []).concat(own.map(p => p.note)).filter(Boolean).map(String));
+  await putDoc('deals', id, Object.assign({}, cur, { pinned: own.concat(list.filter(p => !skip.has(String(p.note)))), pinsAt: new Date().toISOString() }));
   return list.length;
 }
 
