@@ -1392,7 +1392,9 @@ const cacheKey=()=>'cache:'+S.me;
 let cacheT=null;
 function saveCacheSoon(){ clearTimeout(cacheT); cacheT=setTimeout(saveCache,30000) }
 // В кэш пишем все коллекции; done — крупные, загруженные целиком и актуальные на момент at.
-async function saveCache(){ if(!S.me||!S.cacheAt) return; const cols={}; COLS.forEach(c=>{ cols[c]=S[c] }); await idbSet(cacheKey(),{at:S.cacheAt,saved:Date.now(),done:(S.cacheDone||[]).slice(),cols}) }
+async function saveCache(){ if(!S.me||!S.cacheAt) return; const cols={}; COLS.forEach(c=>{ cols[c]=S[c] }); await idbSet(cacheKey(),{at:S.cacheAt,saved:Date.now(),done:(S.cacheDone||[]).slice(),cols,sig:accessSig()}) }
+// Права сотрудника (роль, отдел, воронки): поменялись — копию в браузере не используем, грузим заново (иначе не появятся ранее скрытые сделки)
+function accessSig(){ const m=S.members[S.me]||{}; return JSON.stringify([m.access||'',m.role||'',m.dept||'',myRole()]) }
 async function serverNow(){ const r=await sb.rpc('docs_changed',{p_col:'__none',p_since:new Date().toISOString()}); const row=(r.data||[]).find(x=>x.id==null); return row?row.last_id:new Date().toISOString() }
 // Изменения одной коллекции с момента since. Если изменений больше 900 — грузим коллекцию заново.
 async function applyChanges(c,since){ const r=await sb.rpc('docs_changed',{p_col:c,p_since:since}); if(r.error) throw r.error;
@@ -1409,7 +1411,7 @@ async function applyLost(){ if(!sb||isBoss()) return 0; let n=0; const open=S.ov
 async function loadHeavy(){ const seq=(S.heavySeq=(S.heavySeq||0)+1);
   let at=null; try{ at=await serverNow() }catch(e){ console.warn('serverNow',e) }
   const cache=S.bootCache||await idbGet(cacheKey()); S.bootCache=null;
-  const fresh=cache&&cache.cols&&cache.at&&Date.now()-(cache.saved||0)<CACHE_DAYS*864e5;
+  const fresh=cache&&cache.cols&&cache.at&&Date.now()-(cache.saved||0)<CACHE_DAYS*864e5&&cache.sig===accessSig();
   // Крупные коллекции, уже лежащие в кэше целиком: показываем и дозапрашиваем изменения
   const done=fresh?(cache.done||(cache.cols.deals?HEAVY:[])).filter(c=>HEAVY.includes(c)):[];
   S.cacheDone=[]; S.cacheAt=at;
