@@ -1075,7 +1075,8 @@ module.exports = async (req, res) => {
         const nd = Object.assign({}, d, { contact: d.contact || mainId, contacts: have.concat(extra.filter(id => !have.includes(id))) });
         if (nd.contact !== d.contact || nd.contacts.length !== have.length) { rows.push({ col: 'deals', id: 'a' + l.id, data: nd }); out.dealsFixed++; }
       }
-      if (rows.length) await bulk(rows);
+      const uniq = Object.values(Object.fromEntries(rows.map(r => [r.col + '|' + r.id, r])));
+      if (uniq.length) await bulk(uniq);
       return res.json(Object.assign({ ok: true }, out));
     }
     if (a === 'deal-contacts') {
