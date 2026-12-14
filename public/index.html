@@ -3812,7 +3812,8 @@ function renderBell(){ const b=$('#bell'); if(!b) return; b.hidden=!S.me; if(!S.
   b.innerHTML=icon('bell')+'<span class="lbl">Уведомления</span>'+(n?'<span class="cnt num">'+(n>99?'99+':n)+'</span>':'');
   b.setAttribute('aria-expanded',String(!!S.ntfOpen)); b.setAttribute('aria-label','Уведомления'+(n?': новых '+n:'')); b.title='Уведомления' }
 function drawNtf(){ const L=$('#ntfLayer'); if(!S.ntfOpen){ L.innerHTML=''; return }
-  const ks=ntfKinds(), items=ntfShown(); S.ntfItems=items; const unread=items.filter(ntfIsNew).length;
+  const ks=ntfKinds(), all=ntfShown(), items=all.filter(ntfIsNew).concat(all.filter(x=>!ntfIsNew(x))); S.ntfItems=items;
+  const oldList=L.querySelector('.ntf-list'), keepTop=oldList?oldList.scrollTop:0; const unread=items.filter(ntfIsNew).length;
   const sel=S.ntfSel||(S.ntfSel=new Set()); [...sel].forEach(k=>{ if(!items.some(x=>x.key===k&&ntfIsNew(x))) sel.delete(k) }); const selN=sel.size;
   const chips='<div class="ntf-kinds"><span>Показывать:</span><details class="ntf-dd"'+(S.ntfDdOpen?' open':'')+'><summary class="btn sm">'+esc(ntfKindsLabel())+' ▾</summary><div class="ntf-dd-pop">'+
     '<label class="ntf-opt"><input type="checkbox" data-a="ntf-kind" value="all"'+(ks.length?'':' checked')+'><span>Все</span></label>'+
@@ -3822,7 +3823,8 @@ function drawNtf(){ const L=$('#ntfLayer'); if(!S.ntfOpen){ L.innerHTML=''; retu
   const perm=!S.pushOn&&(!('Notification' in window)||Notification.permission!=='granted'||PUSH_OK);
   L.innerHTML='<div class="ntf-scrim" data-a="ntf-close"></div><aside class="ntf" role="dialog" aria-label="Уведомления"><header><h2>Уведомления</h2><button type="button" class="btn sm ghost" data-a="ntf-close" aria-label="Закрыть">✕</button></header>'+
     (S.pushOn||pushOff()||(perm&&!(IS_IOS&&!IS_APP))?'<button type="button" class="ntf-sw" data-a="push-toggle" role="switch" aria-checked="'+!!S.pushOn+'"><span><b>📱 Уведомления на этом устройстве</b><small>'+(S.pushOn?'Включены: приходят, даже когда «Брокс» закрыт':'Выключены')+'</small></span><span class="sw'+(S.pushOn?' on':'')+'"></span></button>'+(S.pushOn?'<button type="button" class="ntf-test" data-a="push-test">Прислать проверочное уведомление</button>':''):perm?'<button type="button" class="ntf-perm" data-a="ntf-perm">🔔 Как получать уведомления на iPhone</button>':'')+
-    chips+'<div class="ntf-list">'+(items.length?items.map((x,i)=>{ const nw=ntfIsNew(x); return '<div class="ntf-row'+(sel.has(x.key)?' sel':'')+'">'+(nw?'<label class="ntf-chk" title="Выбрать"><input type="checkbox" data-a="ntf-sel" value="'+esc(x.key)+'"'+(sel.has(x.key)?' checked':'')+' aria-label="Выбрать уведомление"></label>':'<span class="ntf-chk"></span>')+ntfItem(x,'data-a="ntf-go" data-i="'+i+'"',nw)+'</div>' }).join(''):emptyBox('Уведомлений нет','Здесь появятся сообщения клиентов, переданные вам сделки, задачи и письма за последние '+NTF_DAYS+' дней.'))+'</div></aside>' }
+    chips+'<div class="ntf-list">'+(items.length?items.map((x,i)=>{ const nw=ntfIsNew(x); return '<div class="ntf-row'+(sel.has(x.key)?' sel':'')+'">'+(nw?'<label class="ntf-chk" title="Выбрать"><input type="checkbox" data-a="ntf-sel" value="'+esc(x.key)+'"'+(sel.has(x.key)?' checked':'')+' aria-label="Выбрать уведомление"></label>':'<span class="ntf-chk"></span>')+ntfItem(x,'data-a="ntf-go" data-i="'+i+'"',nw)+'</div>' }).join(''):emptyBox('Уведомлений нет','Здесь появятся сообщения клиентов, переданные вам сделки, задачи и письма за последние '+NTF_DAYS+' дней.'))+'</div></aside>';
+  if(keepTop){ const nl=L.querySelector('.ntf-list'); if(nl) nl.scrollTop=keepTop } }
 setTimeout(()=>pushSync(),4000);
 function ntfToggle(open){ S.ntfDdOpen=false; S.ntfOpen=!!open; drawNtf(); renderBell() }
 async function ntfOpenItem(x){ if(!x) return; ntfSetRead([x.key]); ntfToggle(false);
