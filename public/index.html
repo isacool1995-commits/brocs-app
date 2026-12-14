@@ -2931,7 +2931,7 @@ function renderStageBar(cur){ const box=$('#stageBar'); if(!box) return;
   box.innerHTML='<div class="stagelbl">'+stageMenu(cur,pname,lbl)+(cur!==LOST?'<button type="button" class="btn sm ghost danger" data-a="stage-pick" data-v="'+LOST+'">Закрыть с отказом</button>':'')+(cur!==COLD?'<button type="button" class="btn sm ghost" style="color:#4F86C6" data-a="stage-pick" data-v="'+COLD+'">❄ В холодные</button>':'')+'</div>' }
 
 function normPhone(p){ let s=String(p||'').replace(/\D/g,''); if(s.length===11&&s[0]==='8') s='7'+s.slice(1); if(s.length===10) s='7'+s; return s.length>=10?s:'' }
-function lastChannel(dealId){ const cs=dealChat(dealId).filter(c=>c.channel!=='phone').sort((a,b)=>(b.at||'').localeCompare(a.at||'')); return (cs[0]&&cs[0].channel)||'whatsapp' }
+function lastChannel(dealId){ const cs=dealChat(dealId).filter(c=>c.channel&&c.channel!=='phone').sort((a,b)=>(b.at||'').localeCompare(a.at||'')); return (cs[0]&&cs[0].channel)||'whatsapp' }
 // Файл для WhatsApp — в хранилище outgoing через сервер
 async function waUpload(blob,type){ const b64=await new Promise((ok,bad)=>{ const r=new FileReader(); r.onload=()=>ok(String(r.result).split(',')[1]||''); r.onerror=bad; r.readAsDataURL(blob) });
   const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a=upload',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({type,data:b64})});
@@ -3090,6 +3090,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
     else if(it.kind==='wa_out') h+='<div class="msg out"><div class="x">'+esc(n.text)+'</div><div class="mt">'+esc(memberName(n.by))+' · '+esc(tm(n.at))+' · WhatsApp</div></div>';
     else if(it.kind==='wa_in') h+='<div class="msg in"><div class="mh">'+esc(n.from||clientName(d))+'</div><div class="x">'+esc(n.text)+'</div><div class="mt">'+esc(tm(n.at))+' · записал '+esc(memberName(n.by))+'</div></div>';
     else if(it.kind==='chat'&&it.c.type==='call') h+=callHtml(it.c,tm);
+    else if(it.kind==='chat'&&it.c.type==='imsg'){ const c=it.c; h+='<div class="fi note imsg">'+avatar(c.by,'sm')+'<div class="grow"><div class="fh"><b>💬 Сотруднику</b> · '+esc(memberName(c.by))+' → '+esc((c.to||[]).map(memberName).join(', '))+' · '+esc(tm(c.at))+((c.to||[]).includes(S.me)&&c.by!==S.me?' · <button type="button" class="lnk" data-a="im-reply" data-id="'+esc(c.by)+'">Ответить</button>':'')+'</div><div class="x">'+esc(c.text)+'</div></div></div>' }
     else if(it.kind==='chat'){ const c=it.c, chl={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'}[c.channel]||c.channel;
       const st={queued:'⏳ в очереди',sent:'✓ отправлено',delivered:'✓✓ доставлено',read:'✓✓ прочитано',failed:'⚠ не доставлено'}[c.status]||'';
       const mu=esc(c.media_url||''), isAud=c.type==='voice'||c.type==='audio'||/\.(ogg|oga|opus|m4a|mp3|wav|aac)(\?|$)/i.test(c.media_url||'');
@@ -3348,8 +3349,10 @@ function drawNtf(){ const L=$('#ntfLayer'); if(!S.ntfOpen){ L.innerHTML=''; retu
     chips+'<div class="ntf-list">'+(items.length?items.map((x,i)=>{ const nw=ntfIsNew(x); return '<div class="ntf-row'+(sel.has(x.key)?' sel':'')+'">'+(nw?'<label class="ntf-chk" title="Выбрать"><input type="checkbox" data-a="ntf-sel" value="'+esc(x.key)+'"'+(sel.has(x.key)?' checked':'')+' aria-label="Выбрать уведомление"></label>':'<span class="ntf-chk"></span>')+ntfItem(x,'data-a="ntf-go" data-i="'+i+'"',nw)+'</div>' }).join(''):emptyBox('Уведомлений нет','Здесь появятся сообщения клиентов, переданные вам сделки, задачи и письма за последние '+NTF_DAYS+' дней.'))+'</div></aside>' }
 setTimeout(()=>pushSync(),4000);
 function ntfToggle(open){ S.ntfDdOpen=false; S.ntfOpen=!!open; drawNtf(); renderBell() }
-function ntfOpenItem(x){ if(!x) return; ntfSetRead([x.key]); ntfToggle(false);
+async function ntfOpenItem(x){ if(!x) return; ntfSetRead([x.key]); ntfToggle(false);
+  if(x.deal&&!S.deals[x.deal]&&sb){ await loadDealFull(x.deal) }
   if(x.deal&&S.deals[x.deal]) openOverlay({kind:'deal',id:x.deal});
+  else if(x.deal&&!x.imsg) toast('Сделка не открылась: нет доступа или она удалена');
   else if(x.imsg) toast('Эта сделка вам недоступна. Попросите автора открыть доступ.');
   else if(x.task&&S.tasks[x.task]) openOverlay({kind:'task',id:x.task});
   else if(x.mail&&S.mail[x.mail]){ if(S.overlay) closeOverlay(); S.mailFolder='in'; S.mailSel=x.mail; go('mail') } }
@@ -3457,7 +3460,7 @@ const A={
     o.busy=false; o.progress='Готово: создано '+ok+(bad?', с ошибкой '+bad:''); o.parsed=null; drawImport(); render(true) },
   'deal-del':()=>{ const id=S.overlay.id; confirmBox('Удалить сделку «'+(S.deals[id]||{}).title+'»?','Удалить',async()=>{ if(await del('deals',id)){ closeOverlay(); toast('Сделка удалена') } }) },
   'im-send':async el=>{ const t=$('#imText'), v=t.value.trim(), to=$('#imTo').value, o=S.overlay; if(!to){ toast('Выберите сотрудника'); $('#imTo').focus(); return } if(!v){ t.focus(); return }
-    el.disabled=true; try{ const j=await apiPush('imsg',{deal:o.id,to:[to],text:v}); t.value=''; o.imTo=to; toast('Отправлено: '+memberName(to)+(j.push?' · уведомление пришло на его устройство':'')) }catch(e){ toast(e.message) } el.disabled=false },
+    el.disabled=true; try{ const j=await apiPush('imsg',{deal:o.id,to:[to],text:v}); t.value=''; o.imTo=to; if(j.chat) S.chat[j.chat.id]=j.chat.data; dataChanged(); renderDealLive(true); toast('Отправлено: '+memberName(to)+(j.push?' · уведомление пришло на его устройство':'')) }catch(e){ toast(e.message) } el.disabled=false },
   'im-reply':el=>{ const o=S.overlay; if(!o) return; o.imTo=el.dataset.id; const tab=document.querySelector('.ctabs [data-v="im"]'); if(tab) tab.click(); const s=$('#imTo'); if(s) s.value=el.dataset.id; const t=$('#imText'); if(t) t.focus() },
   'note-add':async()=>{ const t=$('#noteText'); const v=t.value.trim(); if(!v){ t.focus(); return } t.value=''; if(!await logNote('note',v)) t.value=v },
   ctab:el=>{ document.querySelectorAll('.ctabs button').forEach(b=>b.setAttribute('aria-selected',String(b===el))); ['wa','note','im','task','tpl'].forEach(k=>{ const p=$('#cp-'+k); if(p) p.hidden=k!==el.dataset.v });

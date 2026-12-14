@@ -80,11 +80,12 @@ module.exports = async (req, res) => {
       const ok = []; for (const id of to) { const m = await getDoc('members', id); if (m && !m.blocked && !m.pending) ok.push(id); }
       if (!ok.length) return res.status(400).json({ error: 'Сотрудник не найден или отключён.' });
       const at = new Date().toISOString(), rid = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-      deal.notes = (deal.notes || []).concat([{ kind: 'msg', by: user.id, to: ok, at, text }]).slice(-300); deal.updatedAt = at;
-      const w = await putDoc('deals', dealId, deal); if (w && w.ok === false) return res.status(500).json({ error: 'Не удалось сохранить сообщение.' });
+      const chatDoc = { deal: dealId, contact: deal.contact || '', owner: deal.owner || '', type: 'imsg', dir: 'int', by: user.id, to: ok, text, at, source: 'crm' };
+      const w = await putDoc('chat', 'im_' + rid, chatDoc);
+      if (w && w.ok === false) return res.status(500).json({ error: 'Не удалось сохранить сообщение.' });
       for (const id of ok) await putDoc('imsg', rid + '-' + id, { by: user.id, to: id, deal: dealId, title: String(deal.title || '').slice(0, 200), text, at });
       const sentN = await sendPush(ok, { kind: 'staff', title: '💬 ' + (me.name || 'Коллега') + ' · ' + String(deal.title || 'Сделка').slice(0, 60), body: text.slice(0, 180), url: '/#deals?o=deal:' + dealId, tag: 'imsg-' + dealId }).catch(() => 0);
-      return res.json({ ok: true, to: ok, push: sentN });
+      return res.json({ ok: true, to: ok, push: sentN, chat: { id: 'im_' + rid, data: chatDoc } });
     }
     if (a === 'prefs') {
       // Какие виды уведомлений сотрудник выбрал в колокольчике (пусто — все)
