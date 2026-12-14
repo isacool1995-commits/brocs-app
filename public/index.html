@@ -3443,7 +3443,7 @@ async function moveDeal(id,stage,pid){ const prev=S.deals[id]; if(!prev) return;
     const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id}:null; openOverlay({kind:'reqfill',id,stage,pid,miss,back}); return }
   const d=JSON.parse(JSON.stringify(prev)); d.updatedAt=now(); const movedPipe=dealPipe(prev)!==pid; if(movedPipe) d.pipeline=pid; applyStage(d,stage,prev);
   if(movedPipe&&!(stage===WON||stage===LOST||stage===COLD)){ if(await put('deals',id,d)){ toast('Сделка переведена: '+pipeOf(pid).name+' → '+stageOf(stage).name); if(S.overlay&&S.overlay.kind==='deal'&&S.overlay.id===id) openOverlay({kind:'deal',id}) } return }
-  if(await put('deals',id,d)&&(stage===WON||stage===LOST||stage===COLD)) toast(stage===WON?'Сделка закрыта успешно'+(dealPipe(d)===MAIN?' и передана в «Рег Отдел»':''):stage===COLD?'Сделка перенесена в холодные':'Сделка закрыта с отказом') }
+  if(await put('deals',id,d)&&(stage===WON||stage===LOST||stage===COLD)) toast(stage===WON?'Сделка закрыта успешно':stage===COLD?'Сделка перенесена в холодные':'Сделка закрыта с отказом') }
 
 function drawTask(){ const o=S.overlay; const t=o.isNew?{text:'',type:'Звонок',due:(()=>{const d=new Date();d.setHours(d.getHours()+1,0,0,0);return d.toISOString()})(),owner:S.me,deal:o.deal||''}:S.tasks[o.id];
   if(!t){ closeOverlay(); return }

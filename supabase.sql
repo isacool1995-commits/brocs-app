@@ -1223,3 +1223,6 @@ begin
   select count(*) into n from u;
   return jsonb_build_object('ok', n, 'skip', jsonb_array_length(p_rows) - n);
 end $$;
+
+-- 14.12: автокопия в «Рег Отдел» при «Успешно реализовано» отключена по решению руководителя — менеджеры сами переводят сделку в «Рег Отдел»
+drop trigger if exists docs_auto_reg on public.docs;
