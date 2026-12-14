@@ -1197,6 +1197,7 @@ function isBoss(){ return !!myRole().manage }
 function can(ent,act,rec){ const r=myRole(); if(r.manage) return true;
   // участник сделки работает с ней как ответственный (кроме удаления), и с задачами этой сделки
   if(rec&&S.me&&(act==='view'||act==='edit')&&ent==='deals'&&Array.isArray(rec.parts)&&rec.parts.includes(S.me)) return true;
+  if(rec&&S.me&&ent==='tasks'&&(act==='view'||act==='edit')&&rec.by===S.me) return true; // автор задачи видит и меняет её
   if(rec&&S.me&&act==='edit'&&ent==='tasks'&&rec.deal&&S.deals[rec.deal]&&can('deals','edit',S.deals[rec.deal])) return true; // задачи своей сделки
   if(rec&&S.me&&act==='view'&&ent==='tasks'&&rec.deal&&S.deals[rec.deal]&&can('deals','view',S.deals[rec.deal])) return true;
   const l=((r.perms||{})[ent]||{})[act]||'none';
@@ -1851,11 +1852,11 @@ function dfCount(){ const c=$('#dfCnt'); if(!c) return;
   c.textContent='Найдено: '+n+' '+plural(n,'сделка','сделки','сделок') }
 function dfToggle(open){ S.dfOpen=open; S.dfDraft=null; dfDraw(); renderDfBtn() }
 // ---------- Фильтр задач (та же кнопка в строке поиска, раздел «Задачи») ----------
-const TF_PRESETS=[['mine','Только мои задачи'],['overdue','Просроченные задачи'],['done','Выполненные задачи'],['all','Все задачи']];
+const TF_PRESETS=[['mine','Только мои задачи'],['byme','Поставленные мной'],['overdue','Просроченные задачи'],['done','Выполненные задачи'],['all','Все задачи']];
 const TF_BY=[['created','Созданы'],['due','Срок'],['done','Выполнены']];
 const TF_STATUS=[['open','Не завершённые'],['done','Завершённые'],['any','Все']];
 const tfBlank=p=>({preset:p||'',per:'all',pFrom:'',pTo:'',by:'due',types:[],pipes:[],stages:[],status:'open',owners:[],authors:[]});
-function tfPresetVals(p){ const f=tfBlank(p); if(p==='mine') f.owners=[S.me]; if(p==='overdue') f.over=true; if(p==='done') f.status='done'; return f }
+function tfPresetVals(p){ const f=tfBlank(p); if(p==='mine') f.owners=[S.me]; if(p==='byme') f.authors=[S.me]; if(p==='overdue') f.over=true; if(p==='done') f.status='done'; return f }
 function tfGet(){ if(!S.me) return tfBlank('all'); if(!S.tf){ let x=null; try{ x=JSON.parse(tabGet('broks.tf')||'null') }catch(e){} S.tf=x?Object.assign(tfBlank(''),x):tfPresetVals('mine') } return S.tf }
 function tfSet(f){ const same=f.preset?[f.preset]:TF_PRESETS.find(([k])=>JSON.stringify(Object.assign({},tfPresetVals(k),{preset:''}))===JSON.stringify(Object.assign({},f,{preset:''})));
   f.preset=same?same[0]:''; S.tf=f; try{ tabSet('broks.tf',JSON.stringify(f)) }catch(e){}
@@ -3300,7 +3301,7 @@ function taskDockDraw(o,d){ partsBarDraw(o,d); const box=$('#taskDock'); if(!box
   if(!o.dockForce&&box.contains(document.activeElement)&&box.querySelector('.tk-edit')) return; o.dockForce=false; // идёт редактирование — фоновые обновления не перерисовывают
   box.innerHTML=ts.map(t=>{ const b=bucket(t), tOpen=o.taskOpen===t.id;
     return '<div class="fi task dock'+(tOpen?' open':'')+'" data-a="'+(tOpen?'':'task-inline')+'" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="false" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button>'+
-      '<div class="grow"><div class="fh"><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span> · для <b>'+esc(memberName(t.owner))+'</b> · '+esc(ttl(t.type||'Дело'))+'</div>'+(t.text?'<div class="t">'+esc(t.text)+'</div>':'')+'</div>'+(tOpen?taskEditHtml(t):'')+'</div>' }).join('') }
+      '<div class="grow"><div class="fh"><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span> · для <b>'+esc(memberName(t.owner))+'</b>'+(t.by&&t.by!==t.owner?' · поставил(а) '+esc(t.by===S.me?'я':memberName(t.by)):'')+' · '+esc(ttl(t.type||'Дело'))+'</div>'+(t.text?'<div class="t">'+esc(t.text)+'</div>':'')+'</div>'+(tOpen?taskEditHtml(t):'')+'</div>' }).join('') }
 function taskEditHtml(t){ const o=S.overlay, f=o.tkNext||{on:false,type:'Связаться',when:''};
   const q=(k,l)=>'<button type="button" class="tk-q" data-a="tk-when" data-v="'+k+'" aria-pressed="'+(f.on&&f.when===k)+'">'+l+'</button>';
   const ed=can('tasks','edit',t)?'<div class="crow tk-ed"><input class="inp" type="datetime-local" id="tk-edue" data-due="tk-eowner" value="'+esc(t.due?toLocalInput(t.due):'')+'" aria-label="Срок"><select class="inp" id="tk-eowner" aria-label="Ответственный">'+memberOptions(t.owner)+'</select><select class="inp" id="tk-etype" aria-label="Тип">'+TASK_TYPES.map(x=>'<option value="'+esc(x)+'"'+(x===(t.type||'Дело')?' selected':'')+'>'+esc(ttl(x))+'</option>').join('')+'</select></div>'+
