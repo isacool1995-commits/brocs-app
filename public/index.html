@@ -1835,7 +1835,7 @@ function drawBulk(){ const o=S.overlay, n=bulkDeals().length, pid=S.pipe;
   const body={
     pipe:'<label class="f">Воронка и этап<select class="inp" id="bk-v">'+pipelines().filter(p=>pipeOk(p.id)&&p.id!==pid).map(p=>'<optgroup label="'+esc(p.name)+'">'+stagesOf(p.id).map(st=>opt(p.id+'|'+st.id,p.name+' → '+st.name)).join('')+'</optgroup>').join('')+'</select></label>',
     stage:'<label class="f">Новый этап<select class="inp" id="bk-v">'+stagesOf(pid).map(st=>opt(st.id,st.name)).join('')+opt(WON,'Успешно реализовано')+opt(LOST,'Закрыто: отказ')+opt(COLD,'Холодная')+'</select></label>',
-    owner:'<label class="f">Ответственный<select class="inp" id="bk-v">'+team().sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru')).map(m=>opt(m.id,memberName(m.id))).join('')+'</select></label>',
+    owner:'<label class="f">Ответственный<select class="inp" id="bk-v">'+team().sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru')).map(m=>opt(m.id,memberName(m.id))).join('')+'</select></label><label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="bk-tasks" checked> Передать и открытые задачи этих сделок</label>',
     tagadd:'<label class="f">Тег<input class="inp" id="bk-v" list="bk-tags" placeholder="Например: VIP"></label><datalist id="bk-tags">'+allTags().map(t=>'<option value="'+esc(t)+'">').join('')+'</datalist>',
     tagdel:'<label class="f">Убрать тег<select class="inp" id="bk-v">'+[...new Set(bulkDeals().flatMap(d=>d.tags||[]))].map(t=>opt(t,t)).join('')+'</select></label>'
   }[o.op];
@@ -3555,8 +3555,12 @@ const A={
       if(o.op==='tagdel') d.tags=(d.tags||[]).filter(t=>String(t).toLowerCase()!==v.toLowerCase());
       d.updatedAt=now(); const prev=S.deals[d0.id], set={}; Object.keys(d).forEach(k=>{ if(k!=='notes'&&JSON.stringify(d[k])!==JSON.stringify(prev[k])) set[k]=d[k] });
       const an=(d.notes||[]).slice((prev.notes||[]).length); rows.push({id:d0.id,set,add_notes:an}); upd[d0.id]=Object.assign({},prev,set,an.length&&prev.notes?{notes:prev.notes.concat(an)}:{}) }
+    const withTasks=o.op==='owner'&&!!($('#bk-tasks')||{}).checked;
     if(rows.length){ el.textContent='Сохраняем '+rows.length+'…'; const res=await bulkPut('deals',rows); ok+=res.ok; skip+=res.skip; if(res.ok) Object.assign(S.deals,upd) }
-    closeOverlay(); render(true); bulkBar(); toast('Изменено: '+ok+(skip?'. Пропущено: '+skip+' (нет прав или не заполнены обязательные поля этапа)':'')) },
+    let tn=0; if(withTasks){ const moved=new Set(rows.map(r=>r.id).filter(id=>S.deals[id]&&S.deals[id].owner===v));
+      const tids=Object.keys(S.tasks).filter(id=>{ const t=S.tasks[id]; return t&&!t.done&&moved.has(t.deal)&&t.owner!==v });
+      if(tids.length){ el.textContent='Передаём задачи: '+tids.length+'…'; const set={owner:v,movedBy:S.me,movedAt:now()}, tr=await bulkPut('tasks',tids.map(id=>({id,set}))); tn=tr.ok; if(tr.ok) tids.forEach(id=>{ S.tasks[id]=Object.assign({},S.tasks[id],set) }); dataChanged() } }
+    closeOverlay(); render(true); bulkBar(); toast('Изменено: '+ok+(tn?'. Задач передано: '+tn:'')+(skip?'. Пропущено: '+skip+' (нет прав или не заполнены обязательные поля этапа)':'')) },
   'bulk-del':()=>{ const ds=bulkDeals().filter(d=>can('deals','del',d)); if(!ds.length){ toast('Нет прав на удаление выбранных сделок'); return }
     confirmBox('Удалить '+ds.length+' '+plural(ds.length,'сделку','сделки','сделок')+'?','Удалить',async()=>{ let ok=0; for(const d of ds){ if(await del('deals',d.id)){ ok++; S.bulk.delete(d.id) } } render(true); bulkBar(); toast('Удалено: '+ok) }) },
   'deals-export':el=>{ const ds=el.dataset.sel?bulkDeals():(S.dealsShown||[]); if(!ds.length){ toast('Нет сделок для экспорта'); return }
