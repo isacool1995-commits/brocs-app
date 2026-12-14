@@ -3222,6 +3222,9 @@ function taskEditHtml(t){ const o=S.overlay, f=o.tkNext||{on:false,type:'Свя�
     '<div class="crow"><label class="chk-l" title="Поставить следующую задачу"><input type="checkbox" id="tk-next"'+(f.on?' checked':'')+' data-a="tk-next"></label><select class="inp" id="tk-type" style="width:auto;height:30px">'+TASK_TYPES.map(x=>'<option value="'+esc(x)+'"'+(x===f.type?' selected':'')+'>'+esc(ttl(x))+'</option>').join('')+'</select>'+
     q('tomorrow','завтра')+q('week','через неделю')+q('month','через месяц')+(can('tasks','del',t)?'<button type="button" class="tk-del" data-a="tk-del" data-id="'+esc(t.id)+'">Удалить</button>':'')+'</div></div>' }
 function followDue(k){ const d=new Date(); d.setDate(d.getDate()+({tomorrow:1,week:7,month:30}[k]||1)); d.setHours(10,0,0,0); return d.toISOString() }
+// запись остановили — дорисовать ленту, если пока играло, пришли обновления
+document.addEventListener('pause',e=>{ const o=S.overlay; if(o&&o.feedPending&&/^(AUDIO|VIDEO)$/.test(e.target.tagName)) setTimeout(()=>{ if(S.overlay===o&&o.feedPending) renderDealLive() },300) },true);
+document.addEventListener('ended',e=>{ const o=S.overlay; if(o&&o.feedPending) setTimeout(()=>{ if(S.overlay===o) renderDealLive() },300) },true);
 function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
   if(d.unread>0&&can('deals','edit',d)&&!o.unreadCleared){ o.unreadCleared=true; put('deals',o.id,Object.assign({},d,{unread:0})) }
   renderDealTags();
@@ -3277,9 +3280,14 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
   if(pb){ const pinH=S.pinH==null?(S.pinH=+(localStorage.getItem('broks.pinH')||0)):S.pinH;
     const ph=pins.length?'<details class="pins" open'+(pinH?' style="max-height:none;height:'+pinH+'px"':'')+'><summary>📌 Закреплено · '+pins.length+'</summary>'+pins.map((p,i)=>'<div class="pin">'+(p.file?(p.file.missing?'<div>📎 '+esc(p.file.name)+' <span class="set-hint" style="margin:0">файл не удалось скачать из amoCRM</span></div>':'<button type="button" class="btn sm" data-a="pin-file" data-path="'+esc(p.file.path)+'">📎 '+esc(p.file.name)+'</button>'):'')+((pm=>pm?attHtml(pm.url,pm.type,pm.name):'')(p.media||(p.noteAt&&((d.notes||[]).find(n=>n.at===p.noteAt)||{}).file)))+(p.text&&o.pinEdit!==i?'<div class="x">'+esc(p.text)+'</div>':'')+(o.pinEdit===i?'<textarea class="inp pin-ed" id="pinEdText" rows="3" maxlength="8000">'+esc(p.text||'')+'</textarea><div class="crow"><button type="button" class="btn sm primary" data-a="pin-save" data-i="'+i+'">Сохранить</button><button type="button" class="btn sm ghost" data-a="pin-cancel">Отмена</button></div>':'')+
     '<div class="mt">'+esc([p.by,p.at?fmtDate(p.at,true):'',p.pinBy?'закрепил(а) '+memberName(p.pinBy):'',p.editBy?'изменил(а) '+memberName(p.editBy):''].filter(Boolean).join(' · '))+' <button type="button" class="pin-del" data-a="pin-edit" data-i="'+i+'" title="Изменить" aria-label="Изменить закреплённое">✏</button><button type="button" class="pin-del" data-a="pin-del" data-i="'+i+'" title="Удалить" aria-label="Удалить закреплённое">✕</button></div></div>').join('')+'</details><div class="pin-split" role="separator" aria-orientation="horizontal" title="Потяните вверх или вниз"></div>':'';
-    if(pb.innerHTML!==ph&&!(o.pinEdit!=null&&$('#pinEdText')&&!o.pinForce)){ pb.innerHTML=ph; o.pinForce=false; const t=$('#pinEdText'); if(t&&document.activeElement!==t){ t.focus(); t.selectionStart=t.value.length } } }
+    if(pb.__h!==ph&&![...pb.querySelectorAll('audio,video')].some(m=>!m.paused&&!m.ended)&&!(o.pinEdit!=null&&$('#pinEdText')&&!o.pinForce)){ pb.innerHTML=ph; pb.__h=ph; o.pinForce=false; const t=$('#pinEdText'); if(t&&document.activeElement!==t){ t.focus(); t.selectionStart=t.value.length } } }
   if(o.noteEdit&&$('#noteEdText')&&!o.noteForce) return; o.noteForce=false;
-  feed.innerHTML=h||(o.waOnly?emptyBox('Переписки в WhatsApp пока нет','Напишите клиенту — сообщение уйдёт с выбранного номера.'):'')||emptyBox('Переписки пока нет','Напишите клиенту в WhatsApp или добавьте примечание. Всё сохранится здесь, и команда это увидит.');
+  // пока играет аудио или видео — ленту не перерисовываем (иначе плеер пересоздаётся и запись сбрасывается); обновим, когда остановят
+  const playing=[...document.querySelectorAll('#feed audio,#feed video,#pinBox audio,#pinBox video')].some(m=>!m.paused&&!m.ended);
+  if(playing){ o.feedPending=true; return } o.feedPending=false;
+  const fh=h||(o.waOnly?emptyBox('Переписки в WhatsApp пока нет','Напишите клиенту — сообщение уйдёт с выбранного номера.'):'')||emptyBox('Переписки пока нет','Напишите клиенту в WhatsApp или добавьте примечание. Всё сохранится здесь, и команда это увидит.');
+  if(feed.__h===fh){ if(forceBottom) wrap.scrollTop=wrap.scrollHeight; return } feed.__h=fh;
+  feed.innerHTML=fh;
   if(forceBottom||atBottom) wrap.scrollTop=wrap.scrollHeight }
 
 function updateWa(){ const o=S.overlay; const a=$('#waSend'), to=$('#waTo'); if(!a||!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
