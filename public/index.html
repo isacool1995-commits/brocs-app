@@ -858,7 +858,7 @@ body.rail-min .drawer.page{left:0}
 .tk-edit .tk-del{margin-left:auto;color:var(--bad);background:none;border:0;cursor:pointer;font:inherit}
 .fi.task .t{font-weight:700}
 .composer{background:var(--surface);border-top:1px solid var(--line);padding:10px 16px 14px;display:flex;flex-direction:column;gap:8px;position:relative}
-.composer .cmp-ta{height:var(--cmpH,110px);min-height:60px;max-height:60vh;resize:vertical;line-height:1.45}
+.composer .cmp-ta{height:var(--cmpH,180px);min-height:80px;max-height:60vh;resize:vertical;line-height:1.45}
 .cmp-split{position:absolute;left:0;right:0;top:-5px;height:10px;cursor:row-resize;z-index:2;display:flex;justify-content:center;align-items:center;touch-action:none}
 .cmp-split::before{content:'';width:46px;height:4px;border-radius:2px;background:var(--line)}
 .cmp-split:hover::before,.cmp-split.drag::before{background:var(--accent)}
@@ -3154,7 +3154,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   const cOpts='<option value="">Без контакта</option>'+(d.contact?'<option value="'+esc(d.contact)+'" selected>'+esc((S.contacts[d.contact]||{}).name||'Контакт')+'</option>':'')+'<option value="__find">🔍 Найти другой контакт…</option><option value="__new">+ Новый контакт…</option>';
   const coOpts='<option value="">Клиент не выбран</option>'+vis('companies').sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')).map(c=>'<option value="'+esc(c.id)+'"'+(d.company===c.id?' selected':'')+'>'+esc(c.name)+(c.city?' · '+esc(c.city):'')+'</option>').join('')+'<option value="__new">+ Новый клиент…</option>';
   const composer=o.isNew?'<div class="composer"><p style="margin:0;color:var(--muted)">Переписка, примечания и задачи появятся после создания сделки.</p></div>':
-   '<div class="composer" style="--cmpH:'+(+localStorage.getItem('broks.cmpH')||110)+'px"><div class="cmp-split" role="separator" aria-orientation="horizontal" title="Потяните вверх или вниз, чтобы увеличить или уменьшить поле"></div>'+
+   '<div class="composer" style="--cmpH:'+(+localStorage.getItem('broks.cmpH2')||180)+'px"><div class="cmp-split" role="separator" aria-orientation="horizontal" title="Потяните вверх или вниз, чтобы увеличить или уменьшить поле"></div>'+
     '<div class="ctabs" role="tablist"><button role="tab" data-a="ctab" data-v="wa" aria-selected="true"><i class="dot" id="waDot"></i>WhatsApp</button><button role="tab" data-a="ctab" data-v="note" aria-selected="false">Примечание</button><button role="tab" data-a="ctab" data-v="im" aria-selected="false" title="Сообщение коллеге по этой сделке">Сотруднику</button><button role="tab" data-a="ctab" data-v="task" aria-selected="false">Задача</button><button role="tab" data-a="ctab" data-v="tpl" aria-selected="false">Шаблоны</button>'+(allowedViews().includes('mail')?'<button type="button" data-a="deal-mail" title="Написать письмо клиенту">✉ Письмо</button>':'')+'</div>'+
     '<div id="cp-wa" class="cpane"><div class="crow" id="waFile"></div>'+
      '<textarea class="inp cmp-ta" id="waText" rows="4" placeholder="Сообщение клиенту…"></textarea>'+
@@ -3231,9 +3231,9 @@ function grpDraw(){ const o=S.overlay, d=S.deals[o&&o.id]; if(!d) return; let b=
   const i=$('#grpQ'); if(i&&o.grpFocus){ i.focus(); i.selectionStart=i.value.length } }
 document.addEventListener('input',e=>{ if(e.target&&e.target.id==='grpQ'&&S.overlay){ S.overlay.grpQ=e.target.value; S.overlay.grpFocus=true; grpDraw() } });
 // Ползунок над полем сообщения/примечания/задачи: высота поля, запоминается в этом браузере
-document.addEventListener('pointerdown',e=>{ const g=e.target.closest&&e.target.closest('.cmp-split'); if(!g) return; e.preventDefault(); const c=g.closest('.composer'), y0=e.clientY, h0=+(getComputedStyle(c).getPropertyValue('--cmpH')||'110').replace('px','')||110; g.classList.add('drag');
+document.addEventListener('pointerdown',e=>{ const g=e.target.closest&&e.target.closest('.cmp-split'); if(!g) return; e.preventDefault(); const c=g.closest('.composer'), y0=e.clientY, h0=+(getComputedStyle(c).getPropertyValue('--cmpH')||'180').replace('px','')||180; g.classList.add('drag');
   const mv=ev=>{ const h=Math.max(60,Math.min(innerHeight*0.6,h0+(y0-ev.clientY))); c.style.setProperty('--cmpH',Math.round(h)+'px') };
-  const up=()=>{ g.classList.remove('drag'); document.removeEventListener('pointermove',mv); document.removeEventListener('pointerup',up); try{ localStorage.setItem('broks.cmpH',parseInt(c.style.getPropertyValue('--cmpH'))||110) }catch(x){} };
+  const up=()=>{ g.classList.remove('drag'); document.removeEventListener('pointermove',mv); document.removeEventListener('pointerup',up); try{ localStorage.setItem('broks.cmpH2',parseInt(c.style.getPropertyValue('--cmpH'))||180) }catch(x){} };
   document.addEventListener('pointermove',mv); document.addEventListener('pointerup',up) });
 function dtitleFit(){ const t=$('#d-title'); if(!t) return; t.style.height='auto'; t.style.height=t.scrollHeight+'px' }
 document.addEventListener('input',e=>{ if(e.target&&e.target.id==='d-title') dtitleFit() });
