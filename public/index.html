@@ -334,6 +334,13 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .callbar.sip.ringing{border-left-color:var(--warn)}
 .callbar .cb-x{border:0;background:none;font-size:20px;line-height:1;color:var(--muted);cursor:pointer;padding:2px 4px}
 .rc-btns{display:inline-flex;gap:4px;white-space:nowrap}
+/* Таблица звонков без горизонтальной прокрутки: что не влезает — обрезается многоточием */
+.rep-tbl.call-tbl{table-layout:fixed;width:100%;min-width:0}
+.call-tbl th,.call-tbl td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.call-tbl .linkbtn{display:inline;white-space:nowrap}
+.call-tbl .c-dt{width:16%}.call-tbl .c-res{width:17%}.call-tbl .c-dur{width:13%}.call-tbl .c-rec{width:84px}
+.call-tbl tr.rc-play td{padding-top:0}
+.call-tbl tr.rc-play audio{width:100%;height:36px;display:block}
 .cb-kp{margin:0 0 8px auto;width:240px;max-width:100%;padding:10px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.25)}
 .cb-kp .cb-dt{font-weight:800;font-size:18px;text-align:center;min-height:24px;margin-bottom:8px;letter-spacing:2px;overflow:hidden;white-space:nowrap}
 .cb-kp .cb-dt:empty::before{content:'Набор во время звонка';font-size:12.5px;font-weight:400;letter-spacing:0;color:var(--muted)}
@@ -2408,8 +2415,8 @@ function vRepCalls(){ const per=repPeriod(), mode=S.callMode||'n', dir=S.callDir
   const recBtns=x=>x.talk>0&&(x.uuid||x.link)?'<span class="rc-btns"><button type="button" class="btn sm ghost" data-a="rep-rec" data-u="'+esc(x.uuid||'')+'" data-l="'+esc(x.link||'')+'" title="Прослушать" aria-label="Прослушать запись">▶</button><button type="button" class="btn sm ghost" data-a="rep-rec" data-dl="1" data-u="'+esc(x.uuid||'')+'" data-l="'+esc(x.link||'')+'" title="Скачать" aria-label="Скачать запись">⬇</button></span>':'';
   h+='<section class="panel"><header><h2>Звонки</h2><div class="seg">'+[['','Все'],['in','Входящие'],['out','Исходящие']].map(([k,l])=>'<button data-a="rep-call-dir" data-v="'+k+'" aria-pressed="'+(dir===k)+'">'+l+'</button>').join('')+'</div></header>'+
     '<div class="crow rep-range" style="padding:10px 14px 0">'+whoSel+resSel+'<span class="m">'+rec.length+(D.recent.length>=200?'+':'')+' '+plural(rec.length,'звонок','звонка','звонков')+'</span></div>'+
-    '<div style="overflow-x:auto"><table class="rep-tbl"><thead><tr><th>Дата звонка</th><th>Событие</th><th>Результат</th><th class="r">Длительность</th><th>Запись</th></tr></thead><tbody>'+
-    (rec.length?rec.map(x=>'<tr><td class="num" style="white-space:nowrap">'+esc(fmtDate(x.at,true))+'</td><td>'+esc(whoName(x.who))+(x.dir==='in'?' ← ':' → ')+(x.deal?'<button type="button" class="linkbtn" data-a="open-deal" data-id="'+esc(x.deal)+'">'+esc(x.title||'Сделка')+'</button>':esc(x.phone?fmtPhone(x.phone):''))+'</td><td>'+(x.missed?'<span style="color:var(--bad)">✕ Пропущен</span>':x.talk>0?'<span style="color:var(--ok)">✓</span> Разговор':'<span style="color:var(--muted)">✕ Не дозвонился</span>')+'</td><td class="r num">'+(x.talk>0?hms(x.talk):'—')+'</td><td class="rc-cell">'+recBtns(x)+'</td></tr>').join(''):'<tr><td colspan="5">Звонков нет</td></tr>')+'</tbody></table></div></section>';
+    '<table class="rep-tbl call-tbl"><colgroup><col class="c-dt"><col><col class="c-res"><col class="c-dur"><col class="c-rec"></colgroup><thead><tr><th>Дата звонка</th><th>Событие</th><th>Результат</th><th class="r">Длительность</th><th>Запись</th></tr></thead><tbody>'+
+    (rec.length?rec.map(x=>'<tr><td class="num" title="'+esc(fmtDate(x.at,true))+'">'+esc(fmtDate(x.at,true))+'</td><td title="'+esc(whoName(x.who)+(x.dir==='in'?' ← ':' → ')+(x.deal?x.title||'Сделка':x.phone?fmtPhone(x.phone):''))+'">'+esc(whoName(x.who))+(x.dir==='in'?' ← ':' → ')+(x.deal?'<button type="button" class="linkbtn" data-a="open-deal" data-id="'+esc(x.deal)+'">'+esc(x.title||'Сделка')+'</button>':esc(x.phone?fmtPhone(x.phone):''))+'</td><td>'+(x.missed?'<span style="color:var(--bad)">✕ Пропущен</span>':x.talk>0?'<span style="color:var(--ok)">✓</span> Разговор':'<span style="color:var(--muted)">✕ Не дозвонился</span>')+'</td><td class="r num">'+(x.talk>0?hms(x.talk):'—')+'</td><td class="rc-cell">'+recBtns(x)+'</td></tr>').join(''):'<tr><td colspan="5">Звонков нет</td></tr>')+'</tbody></table></section>';
   if(D.recent.length>=200) h+='<p class="set-hint">Показаны последние 200 звонков. Чтобы увидеть остальные, выберите сотрудника или период покороче.</p>';
   return h+'<p class="set-hint">Звонки onlinePBX, которые попали в «Брокс». Звонок относится к сотруднику по его внутреннему номеру (Настройки → Пользователи). «Без сотрудника» — номер не указан в карточке пользователя.</p>' }
 
@@ -4346,7 +4353,8 @@ const A={
     try{ const url=el.dataset.l||(await apiPbx('rec',{uuid:el.dataset.u},'GET')).url;
       if(el.dataset.dl){ try{ const r=await fetch(url); if(!r.ok) throw 0; const b=await r.blob(), a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='zvonok-'+(el.dataset.u||'amo')+((b.type||'').includes('wav')?'.wav':'.mp3'); document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove() },1000) }
         catch(e){ window.open(url,'_blank','noopener') } el.disabled=false }
-      else if(cell) cell.innerHTML='<audio controls autoplay preload="none" src="'+esc(url)+'" style="height:32px;max-width:260px"></audio>' }
+      else if(cell){ const tr=cell.closest('tr'), nx=tr.nextElementSibling; if(nx&&nx.classList.contains('rc-play')) nx.remove();
+        tr.insertAdjacentHTML('afterend','<tr class="rc-play"><td colspan="5"><audio controls autoplay preload="none" src="'+esc(url)+'"></audio></td></tr>'); el.disabled=false } }
     catch(e){ toast(e.message); el.disabled=false } },
   'rep-fold':el=>{ const id=el.dataset.id, o=repOpen(); S.repOpen=o.includes(id)?o.filter(x=>x!==id):o.concat([id]);
     try{ localStorage.setItem('broks.repOpen',JSON.stringify(S.repOpen)) }catch(e){} render(true) },
