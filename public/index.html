@@ -723,6 +723,27 @@ body.rail-min .drawer.page{left:0}
 .wid-add{color:var(--accent);font-weight:700;background:none;border:0;text-align:left;cursor:pointer;padding:2px}
 .dleft{overflow-y:auto;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:14px;padding:14px 18px 24px}
 .dtop{display:flex;justify-content:flex-end;gap:8px;margin:0 -8px}
+/* Шапка сделки тёмным блоком, как в amoCRM */
+.dhead{background:#2c3e50;color:#fff;margin:-14px -18px 0;padding:12px 18px 14px;display:flex;flex-direction:column;gap:10px}
+.dhead .dtop .btn{color:#cfd8e3}.dhead .dtop .btn.danger{color:#ff8a8f}
+.dhead .dtitle{color:#fff}
+.dhead .dtitle:hover,.dhead .dtitle:focus{border-color:rgba(255,255,255,.25);background:rgba(255,255,255,.06)}
+.dhead .dback{color:#cfd8e3}
+.dhead .dmeta{color:#9fb0c2;margin-top:-4px}
+.dhead .tags-row{margin:0}
+.dhead .stg-head{display:block;cursor:pointer;color:#fff;padding:2px 0}
+.dhead .stg-head small{display:block;color:#9fb0c2;font-size:12.5px}
+.dhead .stg-head b{font-size:15px;font-weight:700}
+.dhead .stg-days{color:#9fb0c2;font-size:13.5px}
+.dhead .stg-arr{color:#9fb0c2;font-size:12px}
+#stageBar .stg-dd>summary.stg-head{display:block;padding:2px 0;min-height:0;font-size:inherit;border-radius:0;background:none;box-shadow:none}
+.stg-prog{display:flex;gap:2px;height:4px;margin-top:6px}
+.stg-prog i{flex:1;border-radius:2px}
+.dhead .stagelbl{margin-top:2px}
+.dhead .stagelbl .btn{color:#ff8a8f}
+.stg-pname{font-size:12px;color:var(--muted);padding:6px 8px 4px;font-weight:600}
+.stg-others{display:flex;flex-direction:column;gap:4px;margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
+.stg-pop button.stg-other{border:1px solid var(--line);color:var(--muted);font-weight:600}
 .cf-block{display:flex;flex-direction:column;gap:12px;padding-top:12px;border-top:1px solid var(--line)}
 .ms{position:relative}
 .ms-sum{height:36px;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:0 30px 0 10px;font-size:14px;letter-spacing:0;text-transform:none;display:flex;align-items:center;cursor:pointer;list-style:none;position:relative;font-weight:600;color:var(--fg)}
@@ -3415,11 +3436,11 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   const mp=o.isNew?'card':(o.mpane||'feed');
   $('#overlay').innerHTML='<aside class="drawer page m-'+mp+'" role="dialog" aria-label="Сделка"><div class="mtabs"><button type="button" class="btn sm ghost" data-a="close" aria-label="Закрыть">←</button><span class="mt-t">'+esc(d.title||'Новая сделка')+'</span>'+(o.isNew?'':'<div class="seg" role="tablist"><button type="button" role="tab" data-a="mpane" data-v="feed" aria-pressed="'+(mp==='feed')+'">Чат</button><button type="button" role="tab" data-a="mpane" data-v="card" aria-pressed="'+(mp==='card')+'">Карточка</button></div>')+'</div><div class="dbody">'+
    '<div class="dleft">'+
-    '<div class="dtop"><span style="display:flex;gap:4px">'+(o.isNew||!botList().length?'':'<button type="button" class="btn sm ghost" data-a="bot-run" title="Запустить Salesbot для этой сделки">🤖 Бот</button>')+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew||!can('deals','del',d)?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
+    '<div class="dhead"><div class="dtop"><span style="display:flex;gap:4px">'+(o.isNew||!botList().length?'':'<button type="button" class="btn sm ghost" data-a="bot-run" title="Запустить Salesbot для этой сделки">🤖 Бот</button>')+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew||!can('deals','del',d)?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
     '<div class="dtrow"><button type="button" class="dback" data-a="close" aria-label="Назад" title="Назад">←</button><textarea class="dtitle" id="d-title" form="dealForm" rows="1" placeholder="Название сделки (необязательно)" aria-label="Название сделки">'+esc(d.title)+'</textarea></div>'+
     '<div class="dmeta">'+(o.isNew?'Новая сделка':(/^a\d+$/.test(o.id)?'№ '+esc(o.id.slice(1))+' · ':'')+'Создана '+esc(fmtDate(d.createdAt,true)))+'</div>'+
     '<div class="tags-row" id="dTags"></div>'+
-    '<div id="stageBar"></div>'+
+    '<div id="stageBar"></div></div>'+
     '<form class="dform" id="dealForm">'+
      '<label class="f fr"><span class="fl">Ответственный</span><select class="inp" id="d-owner" data-a="owner-sel">'+memberOptions(d.owner,true)+'</select>'+(!d.owner&&d.amoOwner?'<span class="set-hint" style="margin:0">В amoCRM: '+esc(d.amoOwner)+'</span>':'')+'</label>'+
      (o.isNew?'':'<div class="f fr"><span class="fl">Участники</span><div class="parts">'+(d.parts||[]).map(id=>'<span class="pill part">'+esc(memberName(id))+(isBoss()||d.owner===S.me||id===S.me?'<button type="button" data-a="part-del" data-id="'+esc(id)+'" aria-label="Убрать участника" title="Убрать">✕</button>':'')+'</span>').join('')+
@@ -3514,15 +3535,21 @@ const CLOSE_COLORS={won:'#8ee89a',lost:'#ff9a9c',cold:'#8fd8ff'};
 function stagePop(cur){ const o=S.overlay||{}, pid=o.pipe||S.pipe, vp=S.stgView&&pipelines().some(p=>p.id===S.stgView)?S.stgView:pid;
   const item=(p,s,name,color)=>'<button type="button" class="stg-it" style="--sc:'+esc(color)+'" data-a="stage-go" data-p="'+esc(p)+'" data-v="'+esc(s)+'" aria-current="'+(p===pid&&s===cur)+'">'+esc(name)+'</button>';
   const ps=pipelines().filter(p=>pipeOk(p.id)||p.id===pid);
-  return '<details class="stg-pipe"><summary>'+esc(pipeOf(vp).name)+' <span aria-hidden="true">▾</span></summary><div class="stg-pipes">'+ps.map(p=>'<button type="button" data-a="stg-view" data-p="'+esc(p.id)+'" aria-current="'+(p.id===vp)+'">'+esc(p.name)+'</button>').join('')+'</div></details>'+
-    stagesOf(vp).map(s=>item(vp,s.id,s.name,s.color)).join('')+
-    '<h4>Закрыть</h4>'+item(vp,WON,'Успешно реализовано',CLOSE_COLORS[WON])+item(vp,LOST,'Закрыто: отказ',CLOSE_COLORS[LOST])+item(vp,COLD,'Холодная',CLOSE_COLORS[COLD]) }
-function stageMenu(cur,pname,lbl){ S.stgView=null;
-  return '<details class="stg-dd"><summary class="pill stg-sum" style="--sc:'+esc(CLOSE_COLORS[cur]||lbl.color)+'" title="Выбрать воронку и этап"><span style="opacity:.65;font-weight:600">'+esc(pname)+' ·</span> '+esc(lbl.name)+' <span aria-hidden="true">▾</span></summary>'+
+  return '<div class="stg-pname">'+esc(pipeOf(vp).name)+'</div>'+stagesOf(vp).map(s=>item(vp,s.id,s.name,s.color)).join('')+
+    item(vp,WON,'Успешно реализовано',CLOSE_COLORS[WON])+item(vp,LOST,'Закрыто и не реализовано',CLOSE_COLORS[LOST])+item(vp,COLD,'Холодная',CLOSE_COLORS[COLD])+
+    '<div class="stg-others">'+ps.filter(p=>p.id!==vp).map(p=>'<button type="button" class="stg-other" data-a="stg-view" data-p="'+esc(p.id)+'">'+esc(p.name)+'</button>').join('')+'</div>' }
+function stageMenu(cur,pname,lbl,days){ S.stgView=null;
+  return '<details class="stg-dd"><summary class="stg-head" title="Выбрать воронку и этап"><small>'+esc(pname)+'</small><b>'+esc(lbl.name)+'</b>'+(days!=null?' <span class="stg-days">('+days+' '+plural(days,'день','дня','дней')+')</span>':'')+' <span class="stg-arr" aria-hidden="true">▾</span></summary>'+
     '<div class="stg-pop" role="menu" id="stgPop">'+stagePop(cur)+'</div></details>' }
+// Сколько дней сделка на этом этапе: от последней записи «Этап: …» в ленте, иначе от создания
+function stageDays(d){ if(!d) return null; const ns=(d.notes||[]).filter(n=>n.sys&&/^Этап:|^Сделка создана на этапе|возвращена в работу/.test(n.text||'')); const at=(ns.length?ns[ns.length-1].at:'')||d.createdAt; if(!at) return null;
+  return Math.max(0,Math.floor((Date.now()-new Date(at))/864e5)) }
 function renderStageBar(cur){ const box=$('#stageBar'); if(!box) return;
-  const lbl=stageOf(cur), pname=pipeOf((S.overlay&&S.overlay.pipe)||S.pipe).name;
-  box.innerHTML='<div class="stagelbl">'+stageMenu(cur,pname,lbl)+(cur!==LOST?'<button type="button" class="btn sm ghost danger" data-a="stage-pick" data-v="'+LOST+'">Закрыть с отказом</button>':'')+(cur!==COLD?'<button type="button" class="btn sm ghost" style="color:#4F86C6" data-a="stage-pick" data-v="'+COLD+'">❄ В холодные</button>':'')+'</div>' }
+  const o=S.overlay||{}, pid=o.pipe||S.pipe, lbl=stageOf(cur), pname=pipeOf(pid).name, d=!o.isNew&&S.deals[o.id], days=d?stageDays(d):null;
+  const st=stagesOf(pid), ci=st.findIndex(x=>x.id===cur), closed=cur===WON||cur===LOST||cur===COLD;
+  const bar='<div class="stg-prog" aria-hidden="true">'+st.map((x,i)=>'<i style="background:'+esc(x.color||'#888')+';opacity:'+(closed?(cur===WON?1:.25):i<=ci?1:.22)+'"></i>').join('')+'</div>';
+  box.innerHTML=stageMenu(cur,pname,lbl,days)+bar+
+    '<div class="stagelbl">'+(cur!==LOST?'<button type="button" class="btn sm ghost danger" data-a="stage-pick" data-v="'+LOST+'">Закрыть с отказом</button>':'')+(cur!==COLD?'<button type="button" class="btn sm ghost" style="color:#7fb3ff" data-a="stage-pick" data-v="'+COLD+'">❄ В холодные</button>':'')+'</div>' }
 
 function normPhone(p){ let s=String(p||'').replace(/\D/g,''); if(s.length===11&&s[0]==='8') s='7'+s.slice(1); if(s.length===10) s='7'+s; return s.length>=10?s:'' }
 function lastChannel(dealId){ const cs=dealChat(dealId).filter(c=>c.channel&&c.channel!=='phone').sort((a,b)=>(b.at||'').localeCompare(a.at||'')); return (cs[0]&&cs[0].channel)||'whatsapp' }
