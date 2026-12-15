@@ -339,11 +339,10 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .call-tbl th,.call-tbl td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .call-tbl .linkbtn{display:inline;white-space:nowrap}
 .call-tbl .c-dt{width:16%}.call-tbl .c-res{width:17%}.call-tbl .c-dur{width:13%}.call-tbl .c-rec{width:84px}
-#recPlayer{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:61;display:flex;align-items:center;gap:10px;width:min(640px,calc(100vw - 32px));padding:8px 10px 8px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.25)}
-#recPlayer .rp-l{flex:0 1 auto;min-width:0;max-width:40%;font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#recPlayer audio{flex:1;min-width:0;height:36px}
-#recPlayer .rp-x{border:0;background:none;font-size:18px;line-height:1;color:var(--muted);cursor:pointer;padding:4px}
-@media (max-width:700px){#recPlayer{flex-wrap:wrap;bottom:calc(70px + env(safe-area-inset-bottom,0px))}#recPlayer .rp-l{max-width:calc(100% - 40px);flex:1}#recPlayer audio{flex-basis:100%;order:3}}
+.rp-box{display:flex;align-items:center;gap:6px;margin-top:6px}
+.rp-box audio{flex:1;min-width:0;height:36px}
+.rp-box .rp-x{border:0;background:none;font-size:18px;line-height:1;color:var(--muted);cursor:pointer;padding:4px}
+.call-tbl tr.rc-play td{padding-top:0;overflow:visible}
 .cb-kp{margin:0 0 8px auto;width:240px;max-width:100%;padding:10px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.25)}
 .cb-kp .cb-dt{font-weight:800;font-size:18px;text-align:center;min-height:24px;margin-bottom:8px;letter-spacing:2px;overflow:hidden;white-space:nowrap}
 .cb-kp .cb-dt:empty::before{content:'Набор во время звонка';font-size:12.5px;font-weight:400;letter-spacing:0;color:var(--muted)}
@@ -1650,7 +1649,7 @@ function render(force){ dataChanged(); setTimeout(dialDraw,0); setTimeout(()=>dr
   if(S.mode==='live'&&S.loading&&S.loading.length) html+='<div class="notice">Загружаем '+S.loading.map(c=>({deals:'сделки',contacts:'контакты',tasks:'задачи',chat:'переписку'})[c]).join(', ')+'… CRM уже работает, данные появятся через несколько секунд.</div>';
   if(S.mode==='slow') html+='<div class="notice warn">База пока не отвечает. Данные появятся, как только восстановится связь.</div>';
   html+=({home:vHome,deals:vDeals,dialer:vDialer,tasks:vTasks,contacts:vContacts,reports:vReports,team:vTeam,setup:vSetup,settings:vSettings,mail:vMail,wazzup:()=>''}[S.view])();
-  main.innerHTML=html; applyPerms(main); wzShow();
+  main.innerHTML=html; recRestore(); applyPerms(main); wzShow();
   if(keep&&S.keepKey===keepKey){ const bw=main.querySelector('.boardwrap'); if(bw) bw.scrollLeft=keep.x; main.querySelectorAll('.col-b').forEach((c,i)=>{ if(keep.cols[i]) c.scrollTop=keep.cols[i] }) }
   S.keepKey=keepKey;
   if(S.overlay&&S.overlay.kind==='deal'&&!S.overlay.isNew){ renderDealLive(); updateWa() }
@@ -2419,7 +2418,7 @@ function vRepCalls(){ const per=repPeriod(), mode=S.callMode||'n', dir=S.callDir
   h+='<section class="panel"><header><h2>Звонки</h2><div class="seg">'+[['','Все'],['in','Входящие'],['out','Исходящие']].map(([k,l])=>'<button data-a="rep-call-dir" data-v="'+k+'" aria-pressed="'+(dir===k)+'">'+l+'</button>').join('')+'</div></header>'+
     '<div class="crow rep-range" style="padding:10px 14px 0">'+whoSel+resSel+'<span class="m">'+rec.length+(D.recent.length>=200?'+':'')+' '+plural(rec.length,'звонок','звонка','звонков')+'</span></div>'+
     '<table class="rep-tbl call-tbl"><colgroup><col class="c-dt"><col><col class="c-res"><col class="c-dur"><col class="c-rec"></colgroup><thead><tr><th>Дата звонка</th><th>Событие</th><th>Результат</th><th class="r">Длительность</th><th>Запись</th></tr></thead><tbody>'+
-    (rec.length?rec.map(x=>'<tr><td class="num" title="'+esc(fmtDate(x.at,true))+'">'+esc(fmtDate(x.at,true))+'</td><td title="'+esc(whoName(x.who)+(x.dir==='in'?' ← ':' → ')+(x.deal?x.title||'Сделка':x.phone?fmtPhone(x.phone):''))+'">'+esc(whoName(x.who))+(x.dir==='in'?' ← ':' → ')+(x.deal?'<button type="button" class="linkbtn" data-a="open-deal" data-id="'+esc(x.deal)+'">'+esc(x.title||'Сделка')+'</button>':esc(x.phone?fmtPhone(x.phone):''))+'</td><td>'+(x.missed?'<span style="color:var(--bad)">✕ Пропущен</span>':x.talk>0?'<span style="color:var(--ok)">✓</span> Разговор':'<span style="color:var(--muted)">✕ Не дозвонился</span>')+'</td><td class="r num">'+(x.talk>0?hms(x.talk):'—')+'</td><td class="rc-cell">'+recBtns(x)+'</td></tr>').join(''):'<tr><td colspan="5">Звонков нет</td></tr>')+'</tbody></table></section>';
+    (rec.length?rec.map(x=>'<tr><td class="num" title="'+esc(fmtDate(x.at,true))+'">'+esc(fmtDate(x.at,true))+'</td><td title="'+esc(whoName(x.who)+(x.dir==='in'?' ← ':' → ')+(x.deal?x.title||'Сделка':x.phone?fmtPhone(x.phone):''))+'">'+esc(whoName(x.who))+(x.dir==='in'?' ← ':' → ')+(x.deal?'<button type="button" class="linkbtn" data-a="open-deal" data-id="'+esc(x.deal)+'">'+esc(x.title||'Сделка')+'</button>':esc(x.phone?fmtPhone(x.phone):''))+'</td><td>'+(x.missed?'<span style="color:var(--bad)">✕ Пропущен</span>':x.talk>0?'<span style="color:var(--ok)">✓</span> Разговор':'<span style="color:var(--muted)">✕ Не дозвонился</span>')+'</td><td class="r num">'+(x.talk>0?hms(x.talk):'—')+'</td><td class="rc-cell">'+recBtns(x)+'</td></tr>'+(S.rec&&S.rec.key===(x.uuid||x.link)?'<tr class="rc-play"><td colspan="5" data-rk="'+esc(S.rec.key)+'"></td></tr>':'')).join(''):'<tr><td colspan="5">Звонков нет</td></tr>')+'</tbody></table></section>';
   if(D.recent.length>=200) h+='<p class="set-hint">Показаны последние 200 звонков. Чтобы увидеть остальные, выберите сотрудника или период покороче.</p>';
   return h+'<p class="set-hint">Звонки onlinePBX, которые попали в «Брокс». Звонок относится к сотруднику по его внутреннему номеру (Настройки → Пользователи). «Без сотрудника» — номер не указан в карточке пользователя.</p>' }
 
@@ -2898,9 +2897,15 @@ function drawCallBar(){ const c=S.call, b=$('#callBar'); if(!b) return; if(!c){ 
   b.innerHTML=kp+'<div class="callbar'+(c.dir==='in'?'in':'out')+(c.sip?' sip '+c.state:'')+'" role="status"><span class="cb-ic" aria-hidden="true">📞</span><div class="grow"><b>'+title+'</b><div class="mt">'+esc(name)+' · <span class="num">'+esc(fmtPhone(c.phone))+'</span>'+(c.ext?' · внутр. '+esc(c.ext):'')+'</div></div><span class="cb-t num"></span>'+
     (c.deal&&S.deals[c.deal]?'<button type="button" class="btn sm" data-a="open-deal" data-id="'+esc(c.deal)+'">Открыть сделку</button>':'')+ctl+(c.sip?'':'<button type="button" class="cb-x" data-a="call-bar-close" aria-label="Скрыть" title="Скрыть">×</button>')+'</div>';
   tickCallBar() }
-// Плеер записи звонка: панель внизу экрана вне #main — перерисовка страницы (живые обновления) его не сбрасывает
-function recPlay(url,label){ let p=$('#recPlayer'); if(!p){ p=document.createElement('div'); p.id='recPlayer'; p.setAttribute('role','region'); p.setAttribute('aria-label','Запись звонка'); document.body.appendChild(p) }
-  p.innerHTML='<div class="rp-l" title="'+esc(label)+'">▶ '+esc(label)+'</div><audio controls autoplay preload="auto" src="'+esc(url)+'"></audio><button type="button" class="rp-x" data-a="rec-close" aria-label="Закрыть плеер" title="Закрыть">✕</button>' }
+// Плеер записи звонка открывается под тем звонком, где нажали. Страница часто перерисовывается (живые обновления),
+// поэтому сам плеер живёт в S.rec и после каждой перерисовки переносится в новое место с тем же ключом (data-rk) —
+// перенос в том же шаге не прерывает воспроизведение.
+function recPlay(url,key,slot){ if(S.rec) S.rec.el.remove();
+  const el=document.createElement('div'); el.className='rp-box';
+  el.innerHTML='<audio controls autoplay preload="auto" src="'+esc(url)+'"></audio><button type="button" class="rp-x" data-a="rec-close" aria-label="Закрыть плеер" title="Закрыть">✕</button>';
+  S.rec={key:String(key||''),el}; if(slot) slot.appendChild(el) }
+function recRestore(){ const r=S.rec; if(!r) return; const slot=[...document.querySelectorAll('[data-rk]')].find(x=>x.dataset.rk===r.key);
+  if(slot){ if(r.el.parentNode!==slot) slot.appendChild(r.el) } }
 // Нажатие клавиши во время разговора: цифра уходит в АТС, в браузере — короткий тон, как на телефоне
 const DTMF_HZ={'1':[697,1209],'2':[697,1336],'3':[697,1477],'4':[770,1209],'5':[770,1336],'6':[770,1477],'7':[852,1209],'8':[852,1336],'9':[852,1477],'*':[941,1209],'0':[941,1336],'#':[941,1477]};
 function sipDtmf(d){ const c=S.call, ss=SIP.session; if(!c||!c.sip||c.state!=='talk'||!ss||!DTMF_HZ[d]) return;
@@ -2940,7 +2945,7 @@ function imgView(src){ if(!src) return; const L=document.createElement('div'); L
 function callHtml(c,tm){ const k=c.call||{}, inb=c.dir==='in';
   const title=k.missed?'Пропущенный звонок':inb?'Входящий звонок':k.talk?'Исходящий звонок':'Исходящий: не дозвонились';
   const who=c.by?memberName(c.by):k.ext?'внутр. '+k.ext:'';
-  return '<div class="callmsg'+(k.missed?' missed':'')+'"><span class="ci" aria-hidden="true">'+(k.missed?'↙':inb?'↙':'↗')+'</span><div class="grow"><div><b>'+title+'</b>'+(k.talk?' · <span class="num">'+fmtDur(k.talk)+'</span>':'')+'</div><div class="mt">'+esc([tm(c.at),who,k.phone?fmtPhone(k.phone):''].filter(Boolean).join(' · '))+'</div><div class="rec" id="rec-'+esc(k.uuid||'')+'"></div></div>'+
+  return '<div class="callmsg'+(k.missed?' missed':'')+'"><span class="ci" aria-hidden="true">'+(k.missed?'↙':inb?'↙':'↗')+'</span><div class="grow"><div><b>'+title+'</b>'+(k.talk?' · <span class="num">'+fmtDur(k.talk)+'</span>':'')+'</div><div class="mt">'+esc([tm(c.at),who,k.phone?fmtPhone(k.phone):''].filter(Boolean).join(' · '))+'</div><div class="rec" data-rk="'+esc(k.uuid||k.link||'')+'"></div></div>'+
     (k.talk&&k.link?'<button type="button" class="btn sm" data-a="call-play" data-v="'+esc(k.link)+'">▶ Запись</button>':k.talk&&k.uuid?'<button type="button" class="btn sm" data-a="call-rec" data-v="'+esc(k.uuid||'')+'">▶ Запись</button>':'')+'</div>' }
 const TIMEZONES=[['Asia/Almaty','(GMT +05:00) Алматы, Астана'],['Asia/Aqtobe','(GMT +05:00) Актобе, Атырау, Актау'],['Asia/Tashkent','(GMT +05:00) Ташкент'],['Asia/Bishkek','(GMT +06:00) Бишкек'],['Europe/Moscow','(GMT +03:00) Москва'],['Asia/Dubai','(GMT +04:00) Дубай'],['Europe/Istanbul','(GMT +03:00) Стамбул']];
 function vSettings(){
@@ -3630,7 +3635,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
   if(playing){ o.feedPending=true; return } o.feedPending=false;
   const fh=h||(o.waOnly?emptyBox('Переписки в WhatsApp пока нет','Напишите клиенту — сообщение уйдёт с выбранного номера.'):'')||emptyBox('Переписки пока нет','Напишите клиенту в WhatsApp или добавьте примечание. Всё сохранится здесь, и команда это увидит.');
   if(feed.__h===fh){ if(forceBottom) wrap.scrollTop=wrap.scrollHeight; return } feed.__h=fh;
-  feed.innerHTML=fh;
+  feed.innerHTML=fh; recRestore();
   if(forceBottom||atBottom) wrap.scrollTop=wrap.scrollHeight }
 
 function updateWa(){ const o=S.overlay; const a=$('#waSend'), to=$('#waTo'); if(!a||!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
@@ -4359,9 +4364,12 @@ const A={
     try{ const url=el.dataset.l||(await apiPbx('rec',{uuid:el.dataset.u},'GET')).url;
       if(el.dataset.dl){ try{ const r=await fetch(url); if(!r.ok) throw 0; const b=await r.blob(), a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='zvonok-'+(el.dataset.u||'amo')+((b.type||'').includes('wav')?'.wav':'.mp3'); document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove() },1000) }
         catch(e){ window.open(url,'_blank','noopener') } el.disabled=false }
-      else { recPlay(url,el.closest('tr')?el.closest('tr').cells[0].textContent+' · '+el.closest('tr').cells[1].textContent:'Запись звонка'); el.disabled=false } }
+      else { const tr=el.closest('tr'), key=el.dataset.u||el.dataset.l; let slot=null;
+        if(tr){ const nx=tr.nextElementSibling; if(nx&&nx.classList.contains('rc-play')) nx.remove(); document.querySelectorAll('.call-tbl tr.rc-play').forEach(x=>x.remove());
+          tr.insertAdjacentHTML('afterend','<tr class="rc-play"><td colspan="5" data-rk="'+esc(key)+'"></td></tr>'); slot=tr.nextElementSibling.cells[0] }
+        recPlay(url,key,slot); el.disabled=false } }
     catch(e){ toast(e.message); el.disabled=false } },
-  'rec-close':()=>{ const p=$('#recPlayer'); if(p) p.remove() },
+  'rec-close':()=>{ if(S.rec){ const tr=S.rec.el.closest('tr.rc-play'); S.rec.el.remove(); if(tr) tr.remove(); S.rec=null } },
   'rep-fold':el=>{ const id=el.dataset.id, o=repOpen(); S.repOpen=o.includes(id)?o.filter(x=>x!==id):o.concat([id]);
     try{ localStorage.setItem('broks.repOpen',JSON.stringify(S.repOpen)) }catch(e){} render(true) },
   'stage-add':()=>{ const st=stages().slice(); st.push({id:'s_'+newId(),name:'Новый этап',color:PALETTE[st.length%PALETTE.length]}); putStages(st) },
@@ -4462,10 +4470,10 @@ const A={
   'pbx-call':async el=>{ const pIn=(el.closest('.ph-menu')&&S.phInp&&S.phInp.isConnected?S.phInp:null)||$('#d-cphone'); phMenu(false); if(SIP.state==='on'){ const o=S.overlay, ph=normPhone((pIn||{}).value||'')||(o&&!o.isNew&&dealPhone(S.deals[o.id])); if(!ph){ toast('У контакта нет телефона'); return } sipCall(ph,o&&o.id); return } const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
     try{ const j=await apiPbx('call',{deal:o.id,phone:(pIn||$('#d-cphone')).value}); toast(j.via==='mobile'?'Сначала зазвонит ваш мобильный '+fmtPhone(j.mob)+'. Ответьте — АТС соединит с клиентом':'Звоним: сначала зазвонит ваш номер '+j.ext+', затем клиент');
       callBar({dir:'out',phone:j.to,uuid:j.uuid||'',ext:j.ext,deal:o.id}) }catch(e){ toast(e.message); if(/не в сети/.test(e.message)&&SIP.state!=='on'&&myExt()) openOverlay({kind:'sip',back:{kind:'deal',id:o.id}}) } finally{ setTimeout(()=>{ el.disabled=false },4000) } },
-  'call-play':el=>{ const m=el.closest('.callmsg'); recPlay(el.dataset.v,m?m.querySelector('.grow').innerText.replace(/\s+/g,' '):'Запись звонка') },
+  'call-play':el=>{ const m=el.closest('.callmsg'); recPlay(el.dataset.v,el.dataset.v,m&&m.querySelector('.rec')) },
   'img-view':el=>imgView(el.dataset.src),
   'call-rec':async el=>{ const uuid=el.dataset.v, m=el.closest('.callmsg'); el.disabled=true;
-    try{ const j=await apiPbx('rec',{uuid},'GET'); recPlay(j.url,m?m.querySelector('.grow').innerText.replace(/\s+/g,' '):'Запись звонка') }catch(e){ toast(e.message) } el.disabled=false },
+    try{ const j=await apiPbx('rec',{uuid},'GET'); recPlay(j.url,uuid,m&&m.querySelector('.rec')) }catch(e){ toast(e.message) } el.disabled=false },
   'integ-add':async el=>{ const inp=$('#integ-name'), n=inp?inp.value.trim():''; const say=(text,err)=>{ S.integMsg={text,err}; render(true) };
     if(!n){ say('Введите название в поле слева, например «Тильда», и нажмите «Создать ключ» ещё раз.',true); return } el.disabled=true; el.textContent='Создаём…';
     try{ const j=await apiLead('create',{name:n}); S.config.integrations=j.doc; S.integNew={id:j.id,key:j.key}; S.integMsg={text:'Ключ «'+n+'» создан. Скопируйте адрес в блоке выше.'}; render(true); toast('Ключ создан'); window.scrollTo&&window.scrollTo(0,0); const m=$('#main'); if(m) m.scrollTop=0 }
