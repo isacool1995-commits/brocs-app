@@ -347,6 +347,9 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .callbar.sip.ringing{border-left-color:var(--warn)}
 .callbar .cb-x{border:0;background:none;font-size:20px;line-height:1;color:var(--muted);cursor:pointer;padding:2px 4px}
 .rc-btns{display:inline-flex;gap:4px;white-space:nowrap}
+.nfiles{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start}
+.nfiles>div{max-width:100%}
+.nfiles .m-img{max-width:150px;max-height:150px;object-fit:cover}
 /* Таблица звонков без горизонтальной прокрутки: что не влезает — обрезается многоточием */
 .rep-tbl.call-tbl{table-layout:fixed;width:100%;min-width:0}
 .call-tbl th,.call-tbl td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -3457,6 +3460,11 @@ const attMore=p=>{ const o=S.overlay; return (o&&o.att&&o.att[p]&&o.att[p].more)
 async function attSendMore(p,send){ const more=attMore(p); while(more.length){ await send(more[0]); more.shift() } }
 function attDraw(p){ const b=$('#'+p+'File'); if(!b) return; const o=S.overlay||{}, a=o.att&&o.att[p];
   b.innerHTML=a?(a.prev?'<span class="pill">🎤 Голосовое</span><audio controls src="'+esc(a.prev)+'" class="wa-prev"></audio>':'<span class="pill">'+fileIcon(a.f)+' '+esc(a.f.name)+'</span>')+'<button type="button" class="btn sm ghost" data-a="x-file-del" data-p="'+p+'" aria-label="Убрать файл" title="Удалить">×</button>'+(a.more||[]).map((x,i)=>'<span class="pill">'+fileIcon(x)+' '+esc(x.name)+'</span><button type="button" class="btn sm ghost" data-a="x-more-del" data-p="'+p+'" data-i="'+i+'" aria-label="Убрать файл" title="Удалить">×</button>').join(''):'' }
+// Файлы примечания: до 10 в files; у старых и перенесённых из amoCRM — один в file (file всегда = первый, для совместимости)
+const NOTE_MAX_FILES=10;
+const noteFiles=n=>n&&Array.isArray(n.files)&&n.files.length?n.files:n&&n.file&&n.file.url?[n.file]:[];
+const noteFilesHtml=n=>{ const fs=noteFiles(n); return fs.length>1?'<div class="nfiles">'+fs.map(f=>attHtml(f.url,f.type,f.name)).join('')+'</div>':fs.length?attHtml(fs[0].url,fs[0].type,fs[0].name):'' };
+const noteFileSet=fs=>fs.length?Object.assign({file:fs[0]},fs.length>1?{files:fs}:{}):{};
 // Файл, голосовое или фото в ленте (примечание, сообщение сотруднику)
 function attHtml(url,type,name){ if(!url) return ''; const mu=esc(url); type={image:'image/',photo:'image/',voice:'audio/',audio:'audio/',video:'video/'}[type]||type;
   if(/^audio\//.test(type||'')||/\.(ogg|oga|opus|m4a|mp3|wav|aac|webm)(\?|$)/i.test(url)) return '<div class="m-aud"><audio controls preload="none" src="'+mu+'"></audio><a href="'+mu+'" target="_blank" rel="noopener" title="Открыть файл">⤓</a></div>';
@@ -3465,6 +3473,9 @@ function attHtml(url,type,name){ if(!url) return ''; const mu=esc(url); type={im
   return '<div><a href="'+mu+'" target="_blank" rel="noopener">📎 '+esc(name||'Файл')+'</a></div>' }
 document.addEventListener('change',async e=>{ const i=e.target; if(!i||!i.dataset||!i.dataset.p||!/Attach$/.test(i.id||'')||!i.files||!i.files[0]||!S.overlay) return; const o=S.overlay, p=i.dataset.p, fs=[...i.files].slice(0,10); i.value='';
   if(i.files.length>10) toast('За раз — до 10 файлов, взяли первые 10'); let ok=0;
+  // в одном примечании — до 10 файлов вместе с уже прикреплёнными
+  const room=/^note/.test(p)?NOTE_MAX_FILES-((attGet(p)?1:0)+attMore(p).length)-(p==='noteEd'?(()=>{ const n=((S.deals[o.id]||{}).notes||[]).find(x=>x.at===o.noteEdit); return noteFiles(n).filter((f,i)=>!(o.noteEdDrop||[]).includes(i)).length })():0):99;
+  if(room<=0){ toast('В одном примечании — до '+NOTE_MAX_FILES+' файлов'); return } if(fs.length>room){ toast('В примечание поместится ещё '+room+' — взяли первые '+room); fs.length=room }
   for(const f of fs){ toast('Загружаем «'+f.name+'»'+(fs.length>1?' ('+(ok+1)+' из '+fs.length+')':'')+'…'); try{ const up=await waUploadFile(f); if(S.overlay!==o) return; attAdd(p,up); ok++ }catch(err){ toast(err.message) } }
   if(ok) toast(ok>1?'Прикреплено файлов: '+ok:'Файл прикреплён') });
 document.addEventListener('change',async e=>{ const i=e.target; if(!i||i.id!=='waAttach'||!i.files||!i.files[0]||!S.overlay) return; const o=S.overlay, fs=[...i.files].slice(0,10); i.value='';
@@ -3636,13 +3647,13 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
     else if(it.kind==='msg') h+='<div class="fi note imsg">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>💬 Сотруднику</b> · '+esc(memberName(n.by))+' → '+esc((n.to||[]).map(memberName).join(', '))+' · '+esc(tm(n.at))+((n.to||[]).includes(S.me)&&n.by!==S.me?' · <button type="button" class="lnk" data-a="im-reply" data-id="'+esc(n.by)+'">Ответить</button>':'')+'</div><div class="x">'+esc(n.text)+'</div></div></div>';
     else h+='<div class="fi note">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>📝 Примечание</b> · '+esc(n.by?memberName(n.by):(n.amoBy||'amoCRM'))+' · '+esc(tm(n.at))+' <button type="button" class="pin-btn" data-a="msg-pin" data-kind="note" data-id="'+esc(n.at||'')+'" title="Закрепить примечание">📌</button>'+(can('deals','edit',d)&&n.at?'<span class="nt-acts"><button type="button" class="nt-act" data-a="note-edit" data-id="'+esc(n.at)+'" title="Изменить примечание">✏ Изменить</button><button type="button" class="nt-act del" data-a="note-del" data-id="'+esc(n.at)+'" title="Удалить примечание">🗑 Удалить</button></span>':'')+(n.editBy?' <span class="m">· изменил(а) '+esc(memberName(n.editBy))+'</span>':'')+'</div>'+
       (o.noteEdit===n.at?'<textarea class="inp pin-ed" id="noteEdText" rows="3" maxlength="4000">'+esc(n.text||'')+'</textarea>'+
-        (n.file&&!o.noteEdDrop?'<div class="crow"><span class="pill">'+fileIcon(n.file)+' '+esc(n.file.name||'Файл')+'</span><button type="button" class="btn sm ghost" data-a="note-file-drop" aria-label="Убрать файл из примечания" title="Удалить">×</button></div>':'')+
+        ((fs=>fs.length?'<div class="crow">'+fs.map(([f,i])=>'<span class="pill">'+fileIcon(f)+' '+esc(f.name||'Файл')+'</span><button type="button" class="btn sm ghost" data-a="note-file-drop" data-i="'+i+'" aria-label="Убрать файл из примечания" title="Удалить">×</button>').join('')+'</div>':'')(noteFiles(n).map((f,i)=>[f,i]).filter(([,i])=>!(o.noteEdDrop||[]).includes(i))))+
         '<div class="crow" id="noteEdFile"></div><div class="crow"><button type="button" class="btn sm primary" data-a="note-save" data-id="'+esc(n.at)+'">Сохранить</button><button type="button" class="btn sm ghost" data-a="note-cancel">Отмена</button>'+attBtns('noteEd')+'</div>'
-        :(n.text?'<div class="x">'+esc(n.text)+'</div>':'')+(n.file?attHtml(n.file.url,n.file.type,n.file.name):''))+'</div></div>' });
+        :(n.text?'<div class="x">'+esc(n.text)+'</div>':'')+noteFilesHtml(n))+'</div></div>' });
   taskDockDraw(o,d);
   const pb=$('#pinBox'), pins=d.pinned||[];
   if(pb){ const pinH=S.pinH==null?(S.pinH=+(localStorage.getItem('broks.pinH')||0)):S.pinH;
-    const ph=pins.length?'<details class="pins" open'+(pinH?' style="max-height:none;height:'+pinH+'px"':'')+'><summary>📌 Закреплено · '+pins.length+'</summary>'+pins.map((p,i)=>'<div class="pin">'+(p.file?(p.file.missing?'<div>📎 '+esc(p.file.name)+' <span class="set-hint" style="margin:0">файл не удалось скачать из amoCRM</span></div>':'<button type="button" class="btn sm" data-a="pin-file" data-path="'+esc(p.file.path)+'">📎 '+esc(p.file.name)+'</button>'):'')+((pm=>pm?attHtml(pm.url,pm.type,pm.name):'')(p.media||(p.noteAt&&((d.notes||[]).find(n=>n.at===p.noteAt)||{}).file)))+(p.text&&o.pinEdit!==i?'<div class="x">'+esc(p.text)+'</div>':'')+(o.pinEdit===i?'<textarea class="inp pin-ed" id="pinEdText" rows="3" maxlength="8000">'+esc(p.text||'')+'</textarea><div class="crow"><button type="button" class="btn sm primary" data-a="pin-save" data-i="'+i+'">Сохранить</button><button type="button" class="btn sm ghost" data-a="pin-cancel">Отмена</button></div>':'')+
+    const ph=pins.length?'<details class="pins" open'+(pinH?' style="max-height:none;height:'+pinH+'px"':'')+'><summary>📌 Закреплено · '+pins.length+'</summary>'+pins.map((p,i)=>'<div class="pin">'+(p.file?(p.file.missing?'<div>📎 '+esc(p.file.name)+' <span class="set-hint" style="margin:0">файл не удалось скачать из amoCRM</span></div>':'<button type="button" class="btn sm" data-a="pin-file" data-path="'+esc(p.file.path)+'">📎 '+esc(p.file.name)+'</button>'):'')+((nn=>nn&&noteFiles(nn).length?noteFilesHtml(nn):p.media?attHtml(p.media.url,p.media.type,p.media.name):'')(p.noteAt&&(d.notes||[]).find(n=>n.at===p.noteAt)))+(p.text&&o.pinEdit!==i?'<div class="x">'+esc(p.text)+'</div>':'')+(o.pinEdit===i?'<textarea class="inp pin-ed" id="pinEdText" rows="3" maxlength="8000">'+esc(p.text||'')+'</textarea><div class="crow"><button type="button" class="btn sm primary" data-a="pin-save" data-i="'+i+'">Сохранить</button><button type="button" class="btn sm ghost" data-a="pin-cancel">Отмена</button></div>':'')+
     '<div class="mt">'+esc([p.by,p.at?fmtDate(p.at,true):'',p.pinBy?'закрепил(а) '+memberName(p.pinBy):'',p.editBy?'изменил(а) '+memberName(p.editBy):''].filter(Boolean).join(' · '))+' <button type="button" class="pin-del" data-a="pin-edit" data-i="'+i+'" title="Изменить" aria-label="Изменить закреплённое">✏</button><button type="button" class="pin-del" data-a="pin-del" data-i="'+i+'" title="Удалить" aria-label="Удалить закреплённое">✕</button></div></div>').join('')+'</details><div class="pin-split" role="separator" aria-orientation="horizontal" title="Потяните вверх или вниз"></div>':'';
     if(pb.__h!==ph&&![...pb.querySelectorAll('audio,video')].some(m=>!m.paused&&!m.ended)&&!(o.pinEdit!=null&&$('#pinEdText')&&!o.pinForce)){ pb.innerHTML=ph; pb.__h=ph; o.pinForce=false; const t=$('#pinEdText'); if(t&&document.activeElement!==t){ t.focus(); t.selectionStart=t.value.length } } }
   if(o.noteEdit&&$('#noteEdText')&&!o.noteForce) return; o.noteForce=false;
@@ -3661,13 +3672,12 @@ function updateWa(){ const o=S.overlay; const a=$('#waSend'), to=$('#waTo'); if(
   if(tg.group){ a.href='#'; to.innerHTML='Кому: <b>'+esc(tg.name)+'</b> · в группу WhatsApp'; return }
   to.innerHTML=ph?'Кому: <b class="num">'+esc(fmtPhone(ph))+'</b> · '+esc(tg.name)+(o.waFrom&&(($('#chatChannel')||{}).value||'whatsapp')==='whatsapp'?' · с номера <b class="num">'+esc(fmtPhone(o.waFrom))+'</b>':''):'<span style="color:var(--warn)">Нет телефона. Впишите его в поле «Телефон контакта» слева и сохраните.</span>' }
 // Изменить (text) или удалить (null) примечание сделки по времени создания
-// fx (при правке): file — новый файл примечания (null — убрать), add — ещё файлы, каждый отдельным примечанием следом
-async function noteChange(at,text,fx){ const o=S.overlay; if(!o) return false; let d=S.deals[o.id]; if(!d||!can('deals','edit',d)){ toast('Нет прав менять эту сделку'); return false }
+// files (при правке) — новый список файлов примечания целиком (до 10); не передан — файлы не меняются
+async function noteChange(at,text,files){ const o=S.overlay; if(!o) return false; let d=S.deals[o.id]; if(!d||!can('deals','edit',d)){ toast('Нет прав менять эту сделку'); return false }
   if(d._lite){ await loadDealFull(o.id); d=S.deals[o.id] } const ns=(d.notes||[]).slice(), i=ns.findIndex(n=>n.at===at&&!n.sys); if(i<0){ toast('Примечание не найдено — обновите страницу'); return false }
-  const fset=fx&&fx.file!==undefined, media=f=>f&&f.url?{url:f.url,type:f.type||'',name:f.name||'Файл'}:undefined;
-  if(text==null) ns.splice(i,1); else { ns[i]=Object.assign({},ns[i],{text:text.slice(0,4000),editBy:S.me,editAt:now()}); if(fset){ if(fx.file) ns[i].file=fx.file; else delete ns[i].file } }
-  if(text!=null&&fx&&fx.add&&fx.add.length){ const t0=Date.now(); fx.add.forEach((f,k)=>ns.push({kind:'note',by:S.me,at:new Date(t0+k+1).toISOString(),text:'',file:f})) }
-  const pins=(d.pinned||[]).filter(p=>!(text==null&&p.noteAt===at)).map(p=>{ if(p.noteAt!==at||text==null) return p; const q=Object.assign({},p,{text:text.slice(0,4000),editBy:S.me,editAt:now()}); if(fset){ if(fx.file) q.media=media(fx.file); else delete q.media } return q });
+  const fset=Array.isArray(files), media=f=>f&&f.url?{url:f.url,type:f.type||'',name:f.name||'Файл'}:undefined;
+  if(text==null) ns.splice(i,1); else { const n=Object.assign({},ns[i],{text:text.slice(0,4000),editBy:S.me,editAt:now()}); if(fset){ delete n.file; delete n.files; Object.assign(n,noteFileSet(files.slice(0,NOTE_MAX_FILES))) } ns[i]=n }
+  const pins=(d.pinned||[]).filter(p=>!(text==null&&p.noteAt===at)).map(p=>{ if(p.noteAt!==at||text==null) return p; const q=Object.assign({},p,{text:text.slice(0,4000),editBy:S.me,editAt:now()}); if(fset){ if(files[0]) q.media=media(files[0]); else delete q.media } return q });
   const del=text==null?{notesDel:(d.notesDel||[]).concat([at]).slice(-500)}:{};
   const ok=await put('deals',o.id,Object.assign({},d,{notes:ns,pinned:pins,updatedAt:now()},del)); if(ok){ S.deals[o.id]=Object.assign({},d,{notes:ns,pinned:pins},del); o.noteEdit=null; o.noteForce=true; renderDealLive(true) } return ok }
 async function logNote(kind,text,extra){ const id=S.overlay.id; const d=JSON.parse(JSON.stringify(S.deals[id]));
@@ -4096,19 +4106,20 @@ const A={
     el.disabled=true; try{ const j=await apiPush('imsg',{deal:o.id,to:[to],text:v,file:f||undefined}); t.value=''; o.imTo=to;
       try{ await attSendMore('im',x=>apiPush('imsg',{deal:o.id,to:[to],text:'',file:x}).then(r=>{ if(r.chat) S.chat[r.chat.id]=r.chat.data })); attSet('im',null) }catch(e){ const m=attMore('im'); attSet('im',m.shift()||null); m.forEach(x=>attAdd('im',x)); toast(e.message) } if(j.chat) S.chat[j.chat.id]=j.chat.data; if(j.parts&&S.deals[o.id]){ S.deals[o.id]=Object.assign({},S.deals[o.id],{parts:j.parts}); toast('Участник добавлен: '+memberName(to)) } dataChanged(); renderDealLive(true); toast('Отправлено: '+memberName(to)+(j.push?' · уведомление пришло на его устройство':'')) }catch(e){ toast(e.message) } el.disabled=false },
   'im-reply':el=>{ const o=S.overlay; if(!o) return; o.imTo=el.dataset.id; const tab=document.querySelector('.ctabs [data-v="im"]'); if(tab) tab.click(); const s=$('#imTo'); if(s) s.value=el.dataset.id; const t=$('#imText'); if(t) t.focus() },
-  'note-edit':el=>{ const o=S.overlay; if(!o) return; o.noteEdit=el.dataset.id; o.noteEdDrop=false; attSet('noteEd',null); o.noteForce=true; renderDealLive(); const t=$('#noteEdText'); if(t){ t.focus(); t.selectionStart=t.value.length } },
-  'note-cancel':()=>{ const o=S.overlay; if(!o) return; o.noteEdit=null; o.noteEdDrop=false; attSet('noteEd',null); o.noteForce=true; renderDealLive() },
-  'note-file-drop':()=>{ const o=S.overlay; if(!o) return; const t=$('#noteEdText'), v=t?t.value:''; o.noteEdDrop=true; o.noteForce=true; renderDealLive(); const t2=$('#noteEdText'); if(t2) t2.value=v },
-  // Сохранить правку: текст, смайлики, новый файл или голосовое. Если у примечания файла нет — первый новый становится его файлом,
-  // остальные (или все, если файл уже есть) добавляются отдельными примечаниями сразу после него.
+  'note-edit':el=>{ const o=S.overlay; if(!o) return; o.noteEdit=el.dataset.id; o.noteEdDrop=[]; attSet('noteEd',null); o.noteForce=true; renderDealLive(); const t=$('#noteEdText'); if(t){ t.focus(); t.selectionStart=t.value.length } },
+  'note-cancel':()=>{ const o=S.overlay; if(!o) return; o.noteEdit=null; o.noteEdDrop=[]; attSet('noteEd',null); o.noteForce=true; renderDealLive() },
+  'note-file-drop':el=>{ const o=S.overlay; if(!o) return; const t=$('#noteEdText'), v=t?t.value:''; o.noteEdDrop=(o.noteEdDrop||[]).concat([+el.dataset.i]); o.noteForce=true; renderDealLive(); const t2=$('#noteEdText'); if(t2) t2.value=v },
+  // Сохранить правку: текст, смайлики и файлы — прежние (кроме убранных ×) плюс новые, всего до 10 в одном примечании
   'note-save':async el=>{ const o=S.overlay, t=$('#noteEdText'); if(!o||!t) return; const v=t.value.trim(), d=S.deals[o.id]||{}, n=(d.notes||[]).find(x=>x.at===el.dataset.id)||{};
-    const keep=n.file&&!o.noteEdDrop?n.file:null, fresh=[attGet('noteEd')].concat(attMore('noteEd')).filter(Boolean), fx={add:[]};
-    if(keep) fx.add=fresh; else { if(fresh.length||o.noteEdDrop) fx.file=fresh.shift()||null; fx.add=fresh }
-    if(!v&&!fx.file&&!keep){ toast('Пустое примечание — добавьте текст или файл. Чтобы убрать примечание, нажмите 🗑'); return } el.disabled=true;
-    if(await noteChange(el.dataset.id,v,fx)){ o.noteEdDrop=false; attSet('noteEd',null); toast('Примечание изменено') } else el.disabled=false },
+    const drop=o.noteEdDrop||[], keep=noteFiles(n).filter((f,i)=>!drop.includes(i)), fresh=[attGet('noteEd')].concat(attMore('noteEd')).filter(Boolean), files=keep.concat(fresh);
+    if(files.length>NOTE_MAX_FILES){ toast('В одном примечании — до '+NOTE_MAX_FILES+' файлов. Сейчас '+files.length+': уберите лишние'); return }
+    if(!v&&!files.length){ toast('Пустое примечание — добавьте текст или файл. Чтобы убрать примечание, нажмите 🗑'); return } el.disabled=true;
+    if(await noteChange(el.dataset.id,v,drop.length||fresh.length?files:undefined)){ o.noteEdDrop=[]; attSet('noteEd',null); toast('Примечание изменено') } else el.disabled=false },
   'note-del':el=>{ const at=el.dataset.id; confirmBox('Удалить примечание?','Удалить',async()=>{ if(await noteChange(at,null)) toast('Примечание удалено') },'') },
-  'note-add':async()=>{ const t=$('#noteText'), f=attGet('note'); const v=t.value.trim(); if(!v&&!f){ t.focus(); return } t.value=''; if(!await logNote('note',v,f?{file:f}:null)){ t.value=v; return }
-    try{ await attSendMore('note',async x=>{ if(!await logNote('note','',{file:x})) throw new Error('Не все файлы сохранились — нажмите «Добавить примечание» ещё раз') }); attSet('note',null) }catch(e){ const m=attMore('note'); attSet('note',m.shift()||null); m.forEach(x=>attAdd('note',x)); toast(e.message) } },
+  // Новое примечание: текст и до 10 файлов — одной записью
+  'note-add':async()=>{ const t=$('#noteText'), files=[attGet('note')].concat(attMore('note')).filter(Boolean); const v=t.value.trim(); if(!v&&!files.length){ t.focus(); return }
+    if(files.length>NOTE_MAX_FILES){ toast('В одном примечании — до '+NOTE_MAX_FILES+' файлов. Сейчас '+files.length+': уберите лишние'); return }
+    t.value=''; if(!await logNote('note',v,noteFileSet(files))){ t.value=v; return } attSet('note',null) },
   'x-attach':el=>{ const i=$('#'+el.dataset.p+'Attach'); if(i){ i.value=''; i.click() } },
   'x-file-del':el=>{ const p=el.dataset.p, m=attMore(p).slice(); attSet(p,m.shift()||null); m.forEach(x=>attAdd(p,x)) },
   'x-more-del':el=>{ attMore(el.dataset.p).splice(Number(el.dataset.i),1); attDraw(el.dataset.p) },
