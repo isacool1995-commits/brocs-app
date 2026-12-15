@@ -3628,6 +3628,7 @@ document.addEventListener('pause',e=>{ const o=S.overlay; if(o&&o.feedPending&&/
 document.addEventListener('ended',e=>{ const o=S.overlay; if(o&&o.feedPending) setTimeout(()=>{ if(S.overlay===o) renderDealLive() },300) },true);
 function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
   if(d.unread>0&&can('deals','edit',d)&&!o.unreadCleared){ o.unreadCleared=true; put('deals',o.id,Object.assign({},d,{unread:0})) }
+  if(!o.ntfCleared){ o.ntfCleared=true; ntfReadDeal(o.id) }
   renderDealTags();
   if(o.pipe===dealPipe(d)){ if(!document.querySelector('.stg-dd[open]')) renderStageBar(d.stage); const sel=$('#d-stage'); if(sel&&document.activeElement!==sel) sel.value=d.stage }
   const co=S.companies[d.company], ph=dealPhone(d);
@@ -3944,8 +3945,13 @@ function ntfRead(){ if(!S.ntfRead){ try{ S.ntfRead=JSON.parse(localStorage.getIt
 function ntfSetRead(keys){ const r=ntfRead(), t=now(); keys.forEach(k=>{ if(k) r[k]=t }); const lim=new Date(Date.now()-NTF_DAYS*864e5).toISOString(); Object.keys(r).forEach(k=>{ if(r[k]<lim) delete r[k] });
   try{ localStorage.setItem(ntfReadKey(),JSON.stringify(r)) }catch(e){} }
 // Не прочитано ли уведомление
-function ntfIsNew(x){ if(x.kind==='msg'||x.kind==='call') return (x.unread||0)>0; if(x.kind==='mail') return true;
+function ntfIsNew(x){ if(x.kind==='msg'||x.kind==='call') return (x.unread||0)>0&&x.at>(ntfRead()[x.key]||''); if(x.kind==='mail') return true;
   return x.at>(ntfRead()[x.key]||'')&&x.at>ntfSeen() }
+// Открыли сделку — прочитаны все её уведомления: сообщения, звонки, передача сделки, сообщения коллег, задачи по ней.
+// Что придёт после — снова новое (сравнение по времени).
+function ntfReadDeal(id){ if(!id||!S.me) return; const keys=new Set();
+  NTF_KINDS.forEach(([k])=>notifications(k).forEach(x=>{ const did=x.deal||(x.task&&(S.tasks[x.task]||{}).deal); if(did===id&&ntfIsNew(x)) keys.add(x.key) }));
+  if(keys.size){ ntfSetRead([...keys]); dataChanged(); renderBell(); if(S.ntfOpen) drawNtf() } }
 const ntfNewCount=x=>x.kind==='msg'||x.kind==='call'?(x.unread||0):x.kind==='mail'?(x.ats||[]).length:0;
 const myDeal=d=>!!d&&(d.owner===S.me||!d.owner);
 const CH_NAMES={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'};
