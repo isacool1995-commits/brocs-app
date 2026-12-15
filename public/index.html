@@ -3705,7 +3705,13 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
   feed.innerHTML=fh; recRestore(); if(o.noteEdit) attDraw('noteEd');
   if(forceBottom||atBottom) wrap.scrollTop=wrap.scrollHeight }
 
+// Наш номер WhatsApp, через который шёл последний диалог по сделке (входящее или исходящее) — из тех, что есть в «С номера»
+function lastWaFrom(dealId){ const ours=waNumbers(); if(ours.length<2) return '';
+  const cs=dealChat(dealId).filter(c=>(c.channel||'whatsapp')==='whatsapp'&&c.from&&c.type!=='call'&&c.type!=='imsg'&&ours.includes(normPhone(c.from))).sort((a,b)=>(b.at||'').localeCompare(a.at||''));
+  return cs[0]?normPhone(cs[0].from):'' }
 function updateWa(){ const o=S.overlay; const a=$('#waSend'), to=$('#waTo'); if(!a||!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
+  // «С номера» — сам ставится номер последнего диалога, пока сотрудник не выбрал другой вручную
+  if(!o.waFromManual){ const lf=lastWaFrom(o.id); if(lf&&lf!==o.waFrom){ o.waFrom=lf; const s=$('#waFromSel'); if(s) s.value=lf } }
   const ws=waStatus(), dot=$('#waDot'); if(dot){ dot.style.background='var(--'+ws.cls+')'; dot.title=ws.text+'. '+ws.hint }
   const tg=waTarget(d), ph=tg.phone, txt=($('#waText')||{}).value||'';
   a.href=ph?'https://wa.me/'+ph+(txt.trim()?'?text='+encodeURIComponent(txt.trim()):''):'#';
@@ -4538,7 +4544,7 @@ const A={
   'xc-add':()=>{ const b=$('#d-xc'); if(!b) return; if(!b.querySelector('.xc-h')) b.insertAdjacentHTML('afterbegin','<div class="xc-h">Другие контакты</div>'); b.insertAdjacentHTML('beforeend',xcRow('',{})); const r=b.lastElementChild; r.querySelector('[data-xc="name"]').focus() },
   'xc-del':el=>{ const r=el.closest('.xc-row'), c=S.contacts[r.dataset.cid]; const go=()=>{ r.remove(); toast('Нажмите «Сохранить», чтобы убрать контакт из сделки') };
     if(r.dataset.cid&&c) confirmBox('Убрать контакт «'+(c.name||'')+'» из сделки? Сам контакт останется в базе.','Убрать',go); else go() },
-  'ph-wa':el=>{ const pw=el.closest('.ph-wrap'), cid=pw&&pw.dataset.cid; phMenu(false); const o=S.overlay; if(o&&el.dataset.from) o.waFrom=el.dataset.from;
+  'ph-wa':el=>{ const pw=el.closest('.ph-wrap'), cid=pw&&pw.dataset.cid; phMenu(false); const o=S.overlay; if(o&&el.dataset.from){ o.waFrom=el.dataset.from; o.waFromManual=true }
     if(o&&pw&&!cid){ toast('Сначала сохраните сделку с этим контактом'); return } if(o&&cid){ o.waTo=cid; const ts=$('#waToSel'); if(ts) ts.value=cid } const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click();
     const ch=$('#chatChannel'); if(ch) ch.value='whatsapp'; updateWa(); const w=$('#waText'); if(w) w.focus() },
   'ph-tpl':()=>{ phMenu(false); const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const ch=$('#chatChannel'); if(ch) ch.value='whatsapp';
@@ -4661,7 +4667,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='ntf-sel') A['ntf-sel'](el);
   else if(a==='task-done-show'){ S.taskDone=el.checked; render(true) }
   else if(a==='wa-to'){ const o=S.overlay; if(o){ o.waTo=el.value; updateWa() } }
-  else if(a==='wa-from'){ S.overlay.waFrom=el.value; updateWa() }
+  else if(a==='wa-from'){ S.overlay.waFrom=el.value; S.overlay.waFromManual=true; updateWa() }
   else if(a==='pb-on'){ const v=el.checked; saveConfig('messaging',{pbOn:v}).then(ok=>{ if(ok){ toast(v?'ProfitBot включён':'ProfitBot выключен'); render(true) } }) }
   else if(a==='pb-paused'){ const v=el.checked; saveConfig('messaging',{pbPaused:v}).then(ok=>{ if(ok) toast(v?'Приём из ProfitBot на паузе':'Приём из ProfitBot включён') }) }
   else if(a==='msg-paused'){ const v=el.checked; saveConfig('messaging',{paused:v}).then(ok=>{ if(ok) toast(v?'Приём сообщений в «Брокс» на паузе':'Приём сообщений в «Брокс» включён') }) }
