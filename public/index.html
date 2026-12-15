@@ -330,14 +330,24 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .ph-menu .ph-wa{width:10px;height:10px;border-radius:50%;background:#25D366;flex:none;margin:0 3px}
 .tpls.flash button{box-shadow:0 0 0 2px var(--accent)}
 #callBar{position:fixed;right:18px;bottom:18px;z-index:60}
-.callbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;min-width:340px;max-width:calc(100vw - 36px);padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.25);border-left:5px solid var(--ok)}
+/* Плашка звонка — квадратная карточка, перетаскивается за верхнюю строку */
+.callbar{display:flex;flex-direction:column;gap:10px;width:264px;min-height:236px;max-width:calc(100vw - 16px);padding:12px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.25);border-top:5px solid var(--ok)}
+.callbar .cb-head{display:flex;align-items:center;gap:8px;cursor:grab;user-select:none;touch-action:none}
+#callBar.drag .cb-head{cursor:grabbing}
+#callBar.drag .callbar{opacity:.92}
+.callbar .cb-head b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.callbar .cb-who{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2px;min-width:0}
+.callbar .cb-who b{font-size:16px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.callbar .cb-who .num{color:var(--muted);font-size:13px}
+.callbar .cb-who small{color:var(--muted);font-size:11.5px}
 .callbar .cb-ic{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--accent-soft);animation:cbpulse 1.4s ease-in-out infinite;flex:none}
 @keyframes cbpulse{0%,100%{box-shadow:0 0 0 0 rgba(37,211,102,.45)}50%{box-shadow:0 0 0 8px rgba(37,211,102,0)}}
 @media (prefers-reduced-motion:reduce){.callbar .cb-ic{animation:none}}
 .callbar .mt{color:var(--muted);font-size:12.5px}
-.callbar .grow{min-width:150px}
-/* кнопки плашки — одной группой: не влезают в строку — переходят вниз все вместе, выровнены вправо */
-.callbar .cb-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-left:auto}
+/* кнопки — сеткой по две; нечётная последняя (обычно «Положить трубку») — на всю ширину */
+.callbar .cb-btns{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.callbar .cb-btns .btn{width:100%;justify-content:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-left:6px;padding-right:6px}
+.callbar .cb-btns>:last-child:nth-child(odd){grid-column:1/-1}
 .callbar .cb-btns:empty{display:none}
 .callbar .cb-t{font-weight:800;font-size:16px;min-width:44px;text-align:right}
 .sipbtn+.bell{margin-top:0}
@@ -348,7 +358,7 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .ph-note{color:var(--muted);font-weight:600;margin-left:4px}
 .callbar .cb-ok{background:var(--ok);border-color:var(--ok);color:#fff}
 .callbar .cb-no{background:var(--bad);border-color:var(--bad);color:#fff}
-.callbar.sip.ringing{border-left-color:var(--warn)}
+.callbar.sip.ringing{border-top-color:var(--warn)}
 .callbar .cb-x{border:0;background:none;font-size:20px;line-height:1;color:var(--muted);cursor:pointer;padding:2px 4px}
 .rc-btns{display:inline-flex;gap:4px;white-space:nowrap}
 .nfiles{display:flex;flex-wrap:wrap;gap:6px;align-items:flex-start}
@@ -1059,7 +1069,7 @@ table.perm select{font-weight:700;height:32px}
   /* плавающие элементы — над нижним меню */
   .ai-fab{bottom:calc(70px + env(safe-area-inset-bottom,0px));right:12px;height:44px}
   .toast{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
-  #callBar{right:8px;left:8px;bottom:calc(70px + env(safe-area-inset-bottom,0px))}
+  #callBar{right:8px;bottom:calc(70px + env(safe-area-inset-bottom,0px))}
   .callbar{min-width:0}
   .ntf{left:0!important;width:100vw!important}
   .ntf-pop{left:8px;right:8px;width:auto;bottom:calc(70px + env(safe-area-inset-bottom,0px))}
@@ -2914,9 +2924,24 @@ function drawCallBar(){ const c=S.call, b=$('#callBar'); if(!b) return; if(!c){ 
   const ctl=!c.sip?'':c.state==='ringing'?'<button type="button" class="btn sm cb-ok" data-a="sip-answer">Ответить</button><button type="button" class="btn sm cb-no" data-a="sip-hangup">Отклонить</button>'
     :(c.state==='talk'?'<button type="button" class="btn sm" data-a="sip-mute" aria-pressed="'+!!muted+'">'+(muted?'🔇 Микрофон выкл.':'🎙 Микрофон')+'</button><button type="button" class="btn sm" data-a="sip-kp" aria-pressed="'+!!c.kp+'" title="Клавиатура: нажать цифру во время звонка">⌨ Клавиатура</button>':'')+'<button type="button" class="btn sm cb-no" data-a="sip-hangup">Положить трубку</button>';
   const kp=c.sip&&c.state==='talk'&&c.kp?'<div class="cb-kp"><div class="cb-dt num">'+esc((c.dt||'').slice(-14))+'</div><div class="dial-keys">'+['1','2','3','4','5','6','7','8','9','*','0','#'].map(k=>'<button type="button" data-a="sip-dtmf" data-v="'+k+'">'+k+'</button>').join('')+'</div></div>':'';
-  b.innerHTML=kp+'<div class="callbar '+(c.dir==='in'?'in':'out')+(c.sip?' sip '+c.state:'')+'" role="status"><span class="cb-ic" aria-hidden="true">📞</span><div class="grow"><b>'+title+'</b><div class="mt">'+esc(name)+' · <span class="num">'+esc(fmtPhone(c.phone))+'</span>'+(c.ext?' · внутр. '+esc(c.ext):'')+'</div></div><span class="cb-t num"></span>'+
-    '<div class="cb-btns">'+(c.deal&&S.deals[c.deal]?'<button type="button" class="btn sm" data-a="open-deal" data-id="'+esc(c.deal)+'">Открыть сделку</button>':'')+ctl+'</div>'+(c.sip?'':'<button type="button" class="cb-x" data-a="call-bar-close" aria-label="Скрыть" title="Скрыть">×</button>')+'</div>';
-  tickCallBar() }
+  // Квадратная карточка: сверху — за что перетаскивать (место запоминается), посередине — кто, снизу — кнопки сеткой 2×2
+  b.innerHTML=kp+'<div class="callbar '+(c.dir==='in'?'in':'out')+(c.sip?' sip '+c.state:'')+'" role="status">'+
+    '<div class="cb-head" title="Потяните, чтобы передвинуть"><span class="cb-ic" aria-hidden="true">📞</span><b>'+title+'</b><span class="cb-t num"></span>'+(c.sip?'':'<button type="button" class="cb-x" data-a="call-bar-close" aria-label="Скрыть" title="Скрыть">×</button>')+'</div>'+
+    '<div class="cb-who"><b>'+esc(name)+'</b><span class="num">'+esc(fmtPhone(c.phone))+'</span>'+(c.ext?'<small>внутр. '+esc(c.ext)+'</small>':'')+'</div>'+
+    '<div class="cb-btns">'+(c.deal&&S.deals[c.deal]?'<button type="button" class="btn sm" data-a="open-deal" data-id="'+esc(c.deal)+'">Открыть сделку</button>':'')+ctl+'</div></div>';
+  callPlace(b); tickCallBar() }
+// Плашку звонка можно перетащить за верх; место — {r,b} от правого и нижнего края
+function callPos(){ try{ return JSON.parse(localStorage.getItem('broks.callPos')||'null') }catch(e){ return null } }
+// вместе с открытой клавиатурой (она над карточкой) — чтобы верх не уходил за экран
+function callPlace(w){ const p=callPos(); if(!p||!w.querySelector('.callbar')) return; w.style.bottom=p.b+'px'; const r=w.getBoundingClientRect();
+  w.style.left='auto'; w.style.right=Math.max(4,Math.min(innerWidth-r.width-4,p.r))+'px'; w.style.bottom=Math.max(4,Math.min(innerHeight-r.height-4,p.b))+'px' }
+let callDrag=null;
+document.addEventListener('pointerdown',e=>{ const h=e.target.closest&&e.target.closest('#callBar .cb-head'); if(!h||e.button!==0||e.target.closest('button')) return; const w=$('#callBar'), r=w.getBoundingClientRect();
+  callDrag={x:e.clientX,y:e.clientY,r:innerWidth-r.right,b:innerHeight-r.bottom,w:r.width,h:r.height,id:e.pointerId}; e.preventDefault() });
+document.addEventListener('pointermove',e=>{ if(!callDrag||e.pointerId!==callDrag.id) return; const w=$('#callBar'); if(!w) return; w.classList.add('drag'); w.style.left='auto';
+  w.style.right=Math.max(4,Math.min(innerWidth-callDrag.w-4,callDrag.r-(e.clientX-callDrag.x)))+'px'; w.style.bottom=Math.max(4,Math.min(innerHeight-callDrag.h-4,callDrag.b-(e.clientY-callDrag.y)))+'px' });
+document.addEventListener('pointerup',e=>{ if(!callDrag) return; callDrag=null; const w=$('#callBar'); if(!w) return; w.classList.remove('drag');
+  try{ localStorage.setItem('broks.callPos',JSON.stringify({r:parseInt(w.style.right),b:parseInt(w.style.bottom)})) }catch(err){} });
 // Плеер записи звонка открывается под тем звонком, где нажали. Страница часто перерисовывается (живые обновления),
 // поэтому сам плеер живёт в S.rec и после каждой перерисовки переносится в новое место с тем же ключом (data-rk) —
 // перенос в том же шаге не прерывает воспроизведение.
