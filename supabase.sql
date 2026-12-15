@@ -1282,3 +1282,27 @@ begin
   return 'ok';
 end $$;
 revoke all on function public.auto_cron_setup(text) from public, anon, authenticated;
+
+-- Закрытые сделки одной воронки (успешные, отказ, холодные) за всё время, облегчённые, страницами по id.
+-- При входе грузятся только закрытые за 180 дней; этот запрос догружает остальные, когда в фильтре выбраны закрытые этапы.
+create or replace function public.deals_closed_page(p_pipe text, p_stages text[], p_after text default '', p_limit int default 900)
+returns table(id text, data jsonb, last_id text)
+language plpgsql stable security definer set search_path = public as $$
+declare lim int := least(greatest(p_limit, 1), 900); aft text := coalesce(p_after, ''); ids text[]; datas jsonb[];
+  own text[] := public.docs_visible_owners('deals');
+begin
+  if own is not null and cardinality(own) = 0 then return query select null::text, null::jsonb, null::text; return; end if;
+  select array_agg(x.id order by x.id), array_agg(x.data order by x.id) into ids, datas from (select d.id, d.data from public.docs d
+    where d.col = 'deals' and d.id > aft
+      and d.data->>'stage' in ('won','lost','cold') and d.data->>'stage' = any(p_stages)
+      and coalesce(nullif(d.data->>'pipeline', ''), 'main') = coalesce(p_pipe, 'main')
+      and (own is null or d.data->>'owner' = any(own))
+    order by d.id limit lim) x;
+  if ids is not null then
+    return query select u.i, public.docs_lite('deals', 'lite', u.dd), null::text
+      from unnest(ids, datas) as u(i, dd) where public.docs_can_view('deals', u.dd);
+  end if;
+  return query select null::text, null::jsonb, (case when ids is null then null else ids[array_length(ids, 1)] end);
+end $$;
+revoke all on function public.deals_closed_page(text, text[], text, int) from public, anon;
+grant execute on function public.deals_closed_page(text, text[], text, int) to authenticated;

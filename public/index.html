@@ -1564,7 +1564,9 @@ const cacheKey=()=>'cache:'+S.me;
 let cacheT=null;
 function saveCacheSoon(){ clearTimeout(cacheT); cacheT=setTimeout(saveCache,30000) }
 // В кэш пишем все коллекции; done — крупные, загруженные целиком и актуальные на момент at.
-async function saveCache(){ if(!S.me||!S.cacheAt) return; const cols={}; COLS.forEach(c=>{ cols[c]=S[c] }); await idbSet(cacheKey(),{at:S.cacheAt,saved:Date.now(),done:(S.cacheDone||[]).slice(),cols,sig:accessSig()}) }
+async function saveCache(){ if(!S.me||!S.cacheAt) return; const cols={}; COLS.forEach(c=>{ cols[c]=S[c] });
+  // старые закрытые сделки (догружены фильтром) в кэш не кладём: при следующем входе их снова подгрузит фильтр
+  if(S.oldIds&&S.oldIds.size){ const ds={}; Object.entries(S.deals).forEach(([k,d])=>{ if(!S.oldIds.has(k)) ds[k]=d }); cols.deals=ds } await idbSet(cacheKey(),{at:S.cacheAt,saved:Date.now(),done:(S.cacheDone||[]).slice(),cols,sig:accessSig()}) }
 // Права сотрудника (роль, отдел, воронки): поменялись — копию в браузере не используем, грузим заново (иначе не появятся ранее скрытые сделки)
 function accessSig(){ const m=S.members[S.me]||{}; return JSON.stringify([m.access||'',m.role||'',m.dept||'',myRole()]) }
 async function serverNow(){ const r=await sb.rpc('docs_changed',{p_col:'__none',p_since:new Date().toISOString()}); const row=(r.data||[]).find(x=>x.id==null); return row?row.last_id:new Date().toISOString() }
@@ -2166,11 +2168,23 @@ function drawImport(){ const o=S.overlay, p=o.parsed;
       (p.rows.length>2000?'<p class="notice warn" style="margin:0">За раз — не больше 2000 строк. Разбейте файл.</p>':'') }
   if(o.progress) b+='<p class="num" style="margin:8px 0 0">'+esc(o.progress)+'</p>';
   modal('Импорт сделок',b,'<button class="btn" data-a="close">Закрыть</button>'+(p&&p.rows.length&&p.rows.length<=2000&&(p.map.title!=null||p.map.contact!=null||p.map.phone!=null)&&!o.busy?'<button class="btn primary" data-a="imp-run">Импортировать '+p.rows.length+'</button>':'')) }
+// Закрытые сделки старше 180 дней при входе не грузятся. Когда в фильтре выбраны закрытые этапы, догружаем
+// все закрытые сделки этой воронки (rpc deals_closed_page), один раз за сеанс на каждую пару «воронка|этап».
+function closedWant(pid,f){ if(!sb||!S.me) return; const want=(f.stages||[]).filter(x=>x===WON||x===LOST||x===COLD); if(!want.length) return;
+  S.closedDone=S.closedDone||{}; const need=want.filter(x=>!S.closedDone[pid+'|'+x]); if(!need.length) return;
+  need.forEach(x=>{ S.closedDone[pid+'|'+x]=1 }); loadClosed(pid,need) }
+async function loadClosed(pid,stages){ const job={pid,n:0}; S.closedLoading=job; let last='', tries=0;
+  try{ for(;;){ const r=await sb.rpc('deals_closed_page',{p_pipe:pid,p_stages:stages,p_after:last,p_limit:900});
+      if(r.error){ if(++tries<3){ await new Promise(ok=>setTimeout(ok,1500)); continue } throw r.error } tries=0;
+      let next=null; r.data.forEach(x=>{ if(x.id==null) next=x.last_id; else if(!S.deals[x.id]){ S.deals[x.id]=x.data; (S.oldIds=S.oldIds||new Set()).add(x.id); job.n++ } });
+      dataChanged(); if(S.view==='deals') render(); if(!next) break; last=next } }
+  catch(e){ stages.forEach(x=>{ delete S.closedDone[pid+'|'+x] }); toast('Не удалось загрузить старые закрытые сделки: '+errText(e)) }
+  if(S.closedLoading===job) S.closedLoading=null; if(S.view==='deals') render() }
 function vDeals(){
   const vp=pipelines().filter(p=>pipeOk(p.id));
   if(!vp.length) return '<div class="vh"><h1>Сделки</h1></div><div class="panel">'+emptyBox('Нет доступных воронок','Попросите руководителя открыть вам доступ к воронке.')+'</div>';
   const pid=(vp.find(p=>p.id===S.pipe)||vp[0]).id; S.pipe=pid;
-  const srch=S.q.trim().length>=2, df0=dfGet();
+  const srch=S.q.trim().length>=2, df0=dfGet(); if(!srch) closedWant(pid,df0);
   const deals=srch?dfApply(vis('deals').filter(dealMatches),Object.assign({},df0,{preset:'all',stages:[]})):dfApply(vis('deals').filter(d=>dealPipe(d)===pid).filter(dealMatches)), conds=dfConds(df0);
   const shown=S.dealsMode==='board'&&!srch?deals.filter(isOpen):deals;
   let h='<div class="dh">'+pipeSwitch(pid)+'<span class="dh-sum num">'+shown.length+' '+plural(shown.length,'сделка','сделки','сделок')+': '+rub(shown.reduce((s,d)=>s+(+d.budget||0),0))+'</span>'+
@@ -2178,7 +2192,7 @@ function vDeals(){
   const df=dfGet();
   if(!srch) h+=dealStats(pid,df);
   if(df.preset!=='open'||S.q.trim()) h+='<div class="df-sum"><button type="button" class="pill ok" data-a="df-toggle" style="border:0;cursor:pointer">'+esc(dfLabel())+'</button>'+conds.map(c=>'<span class="pill">'+esc(c)+'</span>').join('')+
-    (S.q.trim()?'<span class="pill">Поиск: '+esc(S.q.trim())+'</span>':'')+'<span class="num" style="color:var(--muted);font-weight:600">'+deals.length+' '+plural(deals.length,'сделка','сделки','сделок')+' · '+rub(deals.reduce((s,d)=>s+(+d.budget||0),0))+'</span><button type="button" class="btn sm ghost" data-a="df-clear">Сбросить</button></div>';
+    (S.q.trim()?'<span class="pill">Поиск: '+esc(S.q.trim())+'</span>':'')+'<span class="num" style="color:var(--muted);font-weight:600">'+deals.length+' '+plural(deals.length,'сделка','сделки','сделок')+' · '+rub(deals.reduce((s,d)=>s+(+d.budget||0),0))+'</span>'+(S.closedLoading&&S.closedLoading.pid===pid?'<span class="pill">⏳ Загружаем старые закрытые сделки…</span>':'')+'<button type="button" class="btn sm ghost" data-a="df-clear">Сбросить</button></div>';
   if(srch) h+='<p class="set-hint" style="margin:0 0 8px">Поиск по всем воронкам, включая закрытые сделки'+(S.searching?' · ищем в архиве…':'')+'</p>';
   if(S.dealsMode==='board'&&!srch){
     const open=deals.filter(isOpen);
