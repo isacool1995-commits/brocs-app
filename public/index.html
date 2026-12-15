@@ -333,6 +333,9 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .callbar .cb-no{background:var(--bad);border-color:var(--bad);color:#fff}
 .callbar.sip.ringing{border-left-color:var(--warn)}
 .callbar .cb-x{border:0;background:none;font-size:20px;line-height:1;color:var(--muted);cursor:pointer;padding:2px 4px}
+.cb-kp{margin:0 0 8px auto;width:240px;max-width:100%;padding:10px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.25)}
+.cb-kp .cb-dt{font-weight:800;font-size:18px;text-align:center;min-height:24px;margin-bottom:8px;letter-spacing:2px;overflow:hidden;white-space:nowrap}
+.cb-kp .cb-dt:empty::before{content:'Набор во время звонка';font-size:12.5px;font-weight:400;letter-spacing:0;color:var(--muted)}
 .pipe-dd>summary{list-style:none;display:flex;align-items:center;gap:6px;cursor:pointer;padding:4px 8px;margin-left:-8px;border-radius:8px;user-select:none}
 .pipe-dd>summary::-webkit-details-marker{display:none}
 .pipe-dd>summary:hover{background:var(--surface-2)}
@@ -2804,6 +2807,8 @@ VCall.prototype.answer=async function(){ try{ await this.media(); const pc=this.
     await pc.setLocalDescription(await pc.createAnswer()); await this.gathered(); if(this.ended) return;
     await vSend('verto.answer',{sdp:sipSdp(pc.localDescription.sdp),dialogParams:this.dialog(),sessid:SIP.sessid}); this.emit('confirmed') }
   catch(e){ this.fail(e.message) } };
+// Тоновый набор во время разговора (меню колл-центров «нажмите 1»): цифру передаёт АТС
+VCall.prototype.dtmf=function(d){ return vSend('verto.info',{dtmf:String(d),dialogParams:this.dialog(),sessid:SIP.sessid}) };
 VCall.prototype.terminate=function(){ if(this.ended) return; vSend('verto.bye',{cause:'NORMAL_CLEARING',causeCode:16,dialogParams:{callID:this.id},sessid:SIP.sessid}).catch(()=>{}); this.end() };
 VCall.prototype.fail=function(msg){ if(this.ended) return; this.failMsg=msg; if(SIP.ws) vSend('verto.bye',{cause:'NORMAL_CLEARING',causeCode:16,dialogParams:{callID:this.id},sessid:SIP.sessid}).catch(()=>{}); this.end() };
 VCall.prototype.end=function(){ if(this.ended) return; this.ended=true; if(this.stream) this.stream.getTracks().forEach(t=>t.stop()); if(this.pc) try{ this.pc.close() }catch(e){} this.emit('ended') };
@@ -2869,10 +2874,22 @@ function drawCallBar(){ const c=S.call, b=$('#callBar'); if(!b) return; if(!c){ 
   const title=c.sip?({ringing:'Входящий звонок',calling:'Вызываем…',talk:'Разговор'})[c.state]:(c.dir==='in'?'Входящий звонок':'Идёт звонок');
   const muted=c.sip&&SIP.session&&SIP.session.isMuted&&SIP.session.isMuted().audio;
   const ctl=!c.sip?'':c.state==='ringing'?'<button type="button" class="btn sm cb-ok" data-a="sip-answer">Ответить</button><button type="button" class="btn sm cb-no" data-a="sip-hangup">Отклонить</button>'
-    :(c.state==='talk'?'<button type="button" class="btn sm" data-a="sip-mute" aria-pressed="'+!!muted+'">'+(muted?'🔇 Микрофон выкл.':'🎙 Микрофон')+'</button>':'')+'<button type="button" class="btn sm cb-no" data-a="sip-hangup">Положить трубку</button>';
-  b.innerHTML='<div class="callbar '+(c.dir==='in'?'in':'out')+(c.sip?' sip '+c.state:'')+'" role="status"><span class="cb-ic" aria-hidden="true">📞</span><div class="grow"><b>'+title+'</b><div class="mt">'+esc(name)+' · <span class="num">'+esc(fmtPhone(c.phone))+'</span>'+(c.ext?' · внутр. '+esc(c.ext):'')+'</div></div><span class="cb-t num"></span>'+
+    :(c.state==='talk'?'<button type="button" class="btn sm" data-a="sip-mute" aria-pressed="'+!!muted+'">'+(muted?'🔇 Микрофон выкл.':'🎙 Микрофон')+'</button><button type="button" class="btn sm" data-a="sip-kp" aria-pressed="'+!!c.kp+'" title="Клавиатура: нажать цифру во время звонка">⌨ Клавиатура</button>':'')+'<button type="button" class="btn sm cb-no" data-a="sip-hangup">Положить трубку</button>';
+  const kp=c.sip&&c.state==='talk'&&c.kp?'<div class="cb-kp"><div class="cb-dt num">'+esc((c.dt||'').slice(-14))+'</div><div class="dial-keys">'+['1','2','3','4','5','6','7','8','9','*','0','#'].map(k=>'<button type="button" data-a="sip-dtmf" data-v="'+k+'">'+k+'</button>').join('')+'</div></div>':'';
+  b.innerHTML=kp+'<div class="callbar'+(c.dir==='in'?'in':'out')+(c.sip?' sip '+c.state:'')+'" role="status"><span class="cb-ic" aria-hidden="true">📞</span><div class="grow"><b>'+title+'</b><div class="mt">'+esc(name)+' · <span class="num">'+esc(fmtPhone(c.phone))+'</span>'+(c.ext?' · внутр. '+esc(c.ext):'')+'</div></div><span class="cb-t num"></span>'+
     (c.deal&&S.deals[c.deal]?'<button type="button" class="btn sm" data-a="open-deal" data-id="'+esc(c.deal)+'">Открыть сделку</button>':'')+ctl+(c.sip?'':'<button type="button" class="cb-x" data-a="call-bar-close" aria-label="Скрыть" title="Скрыть">×</button>')+'</div>';
   tickCallBar() }
+// Нажатие клавиши во время разговора: цифра уходит в АТС, в браузере — короткий тон, как на телефоне
+const DTMF_HZ={'1':[697,1209],'2':[697,1336],'3':[697,1477],'4':[770,1209],'5':[770,1336],'6':[770,1477],'7':[852,1209],'8':[852,1336],'9':[852,1477],'*':[941,1209],'0':[941,1336],'#':[941,1477]};
+function sipDtmf(d){ const c=S.call, ss=SIP.session; if(!c||!c.sip||c.state!=='talk'||!ss||!DTMF_HZ[d]) return;
+  ss.dtmf(d).catch(e=>toast('Клавиша не передана: '+e.message));
+  c.dt=(c.dt||'')+d; const t=document.querySelector('#callBar .cb-dt'); if(t) t.textContent=c.dt.slice(-14);
+  try{ const ctx=SIP.ac||(SIP.ac=new (window.AudioContext||window.webkitAudioContext)()); if(ctx.resume) ctx.resume(); const g=ctx.createGain(), t0=ctx.currentTime; g.gain.value=.08; g.connect(ctx.destination);
+    DTMF_HZ[d].forEach(f=>{ const o=ctx.createOscillator(); o.frequency.value=f; o.connect(g); o.start(t0); o.stop(t0+.12) }) }catch(e){} }
+// С открытой клавиатурой цифры можно набирать и на клавиатуре компьютера
+document.addEventListener('keydown',e=>{ const c=S.call; if(!c||!c.sip||!c.kp||c.state!=='talk'||e.ctrlKey||e.metaKey||e.altKey) return;
+  const tg=e.target; if(tg&&(/^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName)||tg.isContentEditable)) return;
+  if(DTMF_HZ[e.key]){ e.preventDefault(); sipDtmf(e.key) } });
 function tickCallBar(){ const c=S.call; if(!c) return; const sec=(Date.now()-new Date(c.at))/1000;
   if(c.sip&&c.state!=='talk'){ const t=document.querySelector('#callBar .cb-t'); if(t) t.textContent=''; return } if(sec>3600){ endCall(); return } const t=document.querySelector('#callBar .cb-t'); if(t) t.textContent=fmtDur(sec) }
 function phMenu(show){ const inp=(S.phInp&&S.phInp.isConnected?S.phInp:null)||$('#d-cphone'), w=inp&&inp.closest('.ph-wrap'), m=w&&w.querySelector('.ph-menu'); if(!m||!inp) return;
@@ -4409,6 +4426,8 @@ const A={
   'sip-echo':()=>{ if(SIP.meter){ SIP.meter.stop(); SIP.meter=null } closeOverlay(); sipCall('9196') },
   'sip-answer':el=>{ const ss=SIP.session; if(!ss||ss.dir!=='in') return; el.disabled=true; sipRing(false); ss.answer() },
   'sip-hangup':()=>{ const ss=SIP.session; if(ss) ss.terminate() },
+  'sip-kp':()=>{ const c=S.call; if(!c||!c.sip) return; c.kp=!c.kp; drawCallBar() },
+  'sip-dtmf':el=>sipDtmf(el.dataset.v),
   'sip-mute':()=>{ const ss=SIP.session; if(!ss) return; if(ss.isMuted().audio) ss.unmute(); else ss.mute(); drawCallBar() },
   'pbx-call':async el=>{ const pIn=(el.closest('.ph-menu')&&S.phInp&&S.phInp.isConnected?S.phInp:null)||$('#d-cphone'); phMenu(false); if(SIP.state==='on'){ const o=S.overlay, ph=normPhone((pIn||{}).value||'')||(o&&!o.isNew&&dealPhone(S.deals[o.id])); if(!ph){ toast('У контакта нет телефона'); return } sipCall(ph,o&&o.id); return } const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
     try{ const j=await apiPbx('call',{deal:o.id,phone:(pIn||$('#d-cphone')).value}); toast(j.via==='mobile'?'Сначала зазвонит ваш мобильный '+fmtPhone(j.mob)+'. Ответьте — АТС соединит с клиентом':'Звоним: сначала зазвонит ваш номер '+j.ext+', затем клиент');
