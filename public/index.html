@@ -2148,7 +2148,13 @@ const mondayOf=d=>{ d=new Date(d); d.setHours(0,0,0,0); d.setDate(d.getDate()-((
 const TT_COLOR={'Связаться':'#2E7DD7','Звонок':'#2E7DD7','Встреча':'#8E44AD','Презентация':'#16A085','Письмо':'#7F8C8D','Срочно':'#E03131','Важно':'#E8590C','IDPOS':'#1098AD','BROCS':'#2F9E44','Отзыв':'#F08C00','Каспи':'#D6336C'};
 function taskCol(t){ if(!t.due) return 'nodue'; const d=new Date(t.due); if(d<new Date()) return 'overdue'; if(d<dayStart(1)) return 'today'; if(d<dayStart(2)) return 'tomorrow';
   const nm=mondayOf(new Date()); nm.setDate(nm.getDate()+7); return d<nm?'week':'later' }
-function taskObj(t){ const d=S.deals[t.deal], c=S.contacts[t.contact], co=S.companies[t.company];
+// Сделки задач, которых нет в браузере (закрытые, архивные, старые — при входе не грузятся): подгружаем пачкой и перерисовываем
+const dealWant=new Set(), dealTried=new Set(); let dealWantT=null;
+function wantDeal(id){ if(!id||S.deals[id]||dealTried.has(id)||!sb) return; dealWant.add(id); if(dealWantT) return;
+  dealWantT=setTimeout(async()=>{ dealWantT=null; const ids=[...dealWant].slice(0,500); ids.forEach(x=>{ dealWant.delete(x); dealTried.add(x) });
+    try{ const m=await loadByIds('deals',ids); const n=Object.keys(m).length; Object.assign(S.deals,m); if(n){ dataChanged(); renderSoon() } }catch(e){ ids.forEach(x=>dealTried.delete(x)) }
+    if(dealWant.size) wantDeal([...dealWant][0]) },300) }
+function taskObj(t){ if(t.deal&&!S.deals[t.deal]) wantDeal(t.deal); const d=S.deals[t.deal], c=S.contacts[t.contact], co=S.companies[t.company];
   return d?{id:t.deal,a:'open-deal',name:d.title||'Сделка'}:c?{id:t.contact,a:'open-contact',name:c.name||'Контакт'}:co?{id:t.company,a:'open-company',name:co.name||'Компания'}:null }
 // Сколько карточек показывать в каждом столбце доски; при прокрутке вниз добавляем ещё
 const COL_STEP=40;
