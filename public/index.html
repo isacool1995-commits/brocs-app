@@ -918,6 +918,16 @@ body.rail-min .drawer.page{left:0}
 .ctabs{display:flex;gap:4px}
 .ctabs button{border:0;background:transparent;font-weight:800;padding:6px 11px;border-radius:6px;color:var(--muted)}
 .ctabs button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent)}
+.ctabs{align-items:center}
+.cmode-dd{position:relative}
+.cmode-dd>summary{list-style:none}.cmode-dd>summary::-webkit-details-marker{display:none}
+.cmode-cur{display:inline-flex;align-items:center;gap:6px;font-weight:800;padding:6px 11px;border-radius:6px;color:var(--muted);cursor:pointer;border:1px solid var(--line);white-space:nowrap}
+.cmode-cur.on{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.cmode-arr{font-size:11px;opacity:.8}
+.cmode-pop{position:absolute;z-index:30;bottom:calc(100% + 6px);left:0;min-width:190px;display:flex;flex-direction:column;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.2)}
+.ctabs .cmode-pop button{display:flex;align-items:center;gap:8px;text-align:left;padding:9px 10px;border-radius:7px;color:var(--fg);font-weight:700}
+.ctabs .cmode-pop button:hover{background:var(--surface-2)}
+.cmode-pop .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
 .tpls{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
 .tpls button{flex:none;border:1px solid var(--line);background:var(--bg);border-radius:99px;padding:3px 11px;font-size:12.5px;font-weight:700}
 .tpls button:hover{border-color:var(--accent);color:var(--accent)}
@@ -1118,7 +1128,7 @@ table.perm select{font-weight:700;height:32px}
   .feedwrap{padding:10px}
   .composer{padding:8px 10px calc(10px + env(safe-area-inset-bottom,0px))}
   .composer{gap:6px}
-  .ctabs{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+  .ctabs{flex-wrap:nowrap}
   .ctabs button{white-space:nowrap;padding-inline:9px;font-size:14px}
   .composer .cmp-ta{min-height:60px}
   .composer .waTo{flex-basis:100%;font-size:12px}
@@ -3300,6 +3310,8 @@ function drawTplEdit(){ const o=S.overlay, l=((S.config&&S.config.templates)||{}
     '<div class="f">Файл<div class="crow">'+(o.file?'<span class="pill">'+fileIcon(o.file)+' '+esc(o.file.name)+'</span><button type="button" class="btn sm ghost danger" data-a="tp-file-del">Убрать</button>':'<input type="file" id="tp-file" class="inp" style="height:auto;padding:6px">')+'</div><span class="set-hint" style="margin:0">Необязательно. Клиент получит файл отдельным сообщением после текста.</span></div>',
     (o.isNew?'':'<button class="btn danger" data-a="tpl-del">Удалить</button>')+'<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="tpl-save">'+(o.isNew?'Создать':'Сохранить')+'</button>') }
 // Шаблон в сделке: текст в поле WhatsApp, файл — во вложение к сообщению
+// Что писать: одна кнопка с выбором (как «Чат для Контакт» в amoCRM); точка у WhatsApp — состояние подключения
+const CMODE={wa:'<i class="dot" id="waDot"></i>WhatsApp',note:'📝 Примечание',im:'💬 Сотруднику',task:'📋 Задача'};
 function applyTpl(t){ const o=S.overlay; if(!o||o.isNew) return; const tab=document.querySelector('.ctabs [data-v="wa"]'); if(tab) tab.click();
   const w=$('#waText'); w.value=fillTpl(t.text||'',S.deals[o.id]); o.waFile=t.file||null; o.waMore=[]; drawWaFile(); updateWa(); w.focus() }
 // Файлы к сообщению: первый — o.waFile, следующие — o.waMore (уходят отдельными сообщениями после первого)
@@ -3357,7 +3369,8 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   const coOpts='<option value="">Клиент не выбран</option>'+vis('companies').sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')).map(c=>'<option value="'+esc(c.id)+'"'+(d.company===c.id?' selected':'')+'>'+esc(c.name)+(c.city?' · '+esc(c.city):'')+'</option>').join('')+'<option value="__new">+ Новый клиент…</option>';
   const composer=o.isNew?'<div class="composer"><p style="margin:0;color:var(--muted)">Переписка, примечания и задачи появятся после создания сделки.</p></div>':
    '<div class="composer" style="--cmpH:'+(+localStorage.getItem('broks.cmpH2')||180)+'px"><div class="cmp-split" role="separator" aria-orientation="horizontal" title="Потяните вверх или вниз, чтобы увеличить или уменьшить поле"></div>'+
-    '<div class="ctabs" role="tablist"><button role="tab" data-a="ctab" data-v="wa" aria-selected="true"><i class="dot" id="waDot"></i>WhatsApp</button><button role="tab" data-a="ctab" data-v="note" aria-selected="false">Примечание</button><button role="tab" data-a="ctab" data-v="im" aria-selected="false" title="Сообщение коллеге по этой сделке">Сотруднику</button><button role="tab" data-a="ctab" data-v="task" aria-selected="false">Задача</button><button role="tab" data-a="ctab" data-v="tpl" aria-selected="false">Шаблоны</button>'+(allowedViews().includes('mail')?'<button type="button" data-a="deal-mail" title="Написать письмо клиенту">✉ Письмо</button>':'')+'</div>'+
+    '<div class="ctabs" role="tablist"><details class="cmode-dd"><summary class="cmode-cur on" id="cmodeCur" title="Выбрать: WhatsApp, примечание, сотруднику или задача">'+CMODE.wa+'<span class="cmode-arr">▾</span></summary><div class="cmode-pop">'+Object.keys(CMODE).map(k=>'<button type="button" data-a="cmode" data-v="'+k+'">'+(k==='wa'?'<i class="dot"></i>WhatsApp':CMODE[k])+'</button>').join('')+'</div></details>'+
+    '<button role="tab" class="ctab-h" hidden data-a="ctab" data-v="wa" aria-selected="true">WhatsApp</button><button role="tab" class="ctab-h" hidden data-a="ctab" data-v="note" aria-selected="false">Примечание</button><button role="tab" class="ctab-h" hidden data-a="ctab" data-v="im" aria-selected="false">Сотруднику</button><button role="tab" class="ctab-h" hidden data-a="ctab" data-v="task" aria-selected="false">Задача</button><button role="tab" data-a="ctab" data-v="tpl" aria-selected="false">Шаблоны</button>'+(allowedViews().includes('mail')?'<button type="button" data-a="deal-mail" title="Написать письмо клиенту">✉ Письмо</button>':'')+'</div>'+
     '<div id="cp-wa" class="cpane"><div class="crow" id="waFile"></div>'+
      '<textarea class="inp cmp-ta" id="waText" rows="4" placeholder="Сообщение клиенту…"></textarea>'+
      '<div class="crow"><button type="button" class="btn sm wa" data-a="chat-send">Отправить</button><span class="waTo" id="waTo"></span>'+(dealContacts(d).length+dealGroups(d).length>1?'<select class="inp" id="waToSel" data-a="wa-to" style="width:auto;height:30px;max-width:260px" aria-label="Кому писать">'+dealContacts(d).map(id=>{ const c=S.contacts[id]||{}; return '<option value="'+esc(id)+'"'+(id===(dealContacts(d).concat(dealGroups(d)).includes(o.waTo)?o.waTo:d.contact)?' selected':'')+'>Кому: '+esc(c.name||'Контакт')+(c.phone?' · '+esc(c.phone):'')+'</option>' }).join('')+dealGroups(d).map(g=>'<option value="'+esc(g)+'"'+(g===o.waTo?' selected':'')+'>Кому: 👥 '+esc(groupName(d,g))+'</option>').join('')+'</select>':'')+'<button type="button" class="btn sm ghost" data-a="grp-open" title="Привязать группу WhatsApp к сделке">👥 Группа</button>'+(waNumbers().length>1?'<select class="inp" id="waFromSel" data-a="wa-from" style="width:auto;height:30px" aria-label="С какого номера WhatsApp">'+waNumbers().map(n=>'<option value="'+esc(n)+'"'+(n===o.waFrom?' selected':'')+'>С номера '+esc(fmtPhone(n))+' · '+waViaName(n)+'</option>').join('')+'</select>':'')+'<select class="inp" id="chatChannel" style="width:auto;height:30px" aria-label="Мессенджер">'+[['whatsapp','WhatsApp'],['telegram','Telegram'],['max','MAX']].map(([k,l])=>'<option value="'+k+'"'+(k===lastChannel(o.id)?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
@@ -4219,7 +4232,9 @@ const A={
   'x-file-del':el=>{ const p=el.dataset.p, m=attMore(p).slice(); attSet(p,m.shift()||null); m.forEach(x=>attAdd(p,x)) },
   'x-more-del':el=>{ attMore(el.dataset.p).splice(Number(el.dataset.i),1); attDraw(el.dataset.p) },
   ctab:el=>{ document.querySelectorAll('.ctabs button').forEach(b=>b.setAttribute('aria-selected',String(b===el))); ['wa','note','im','task','tpl'].forEach(k=>{ const p=$('#cp-'+k); if(p) p.hidden=k!==el.dataset.v });
+    const cur=$('#cmodeCur'), v=el.dataset.v; if(cur){ if(CMODE[v]) cur.innerHTML=CMODE[v]+'<span class="cmode-arr">▾</span>'; cur.classList.toggle('on',!!CMODE[v]) }
     const f=$('#cp-'+el.dataset.v+' textarea, #cp-'+el.dataset.v+' input'); if(f) f.focus() },
+  cmode:el=>{ const dd=el.closest('details'); if(dd) dd.open=false; const t=document.querySelector('.ctabs [data-a="ctab"][data-v="'+el.dataset.v+'"]'); if(t) t.click() },
   tpl:el=>{ const t=msgTemplates().find(x=>x.id===el.dataset.id); if(t) applyTpl(t) },
   'wa-rec':el=>waRec(el),
   'part-del':el=>dealParts(null,el.dataset.id),
@@ -4778,7 +4793,7 @@ document.addEventListener('change',e=>{ const ms=e.target.closest&&e.target.clos
 document.addEventListener('click',e=>{ const pi=e.target.closest&&e.target.closest('.ph-wrap input[data-ph]');
   if(pi&&S.phEdit&&S.phInp!==pi) S.phEdit=false;
   if(pi&&!S.phEdit&&normPhone(pi.value)){ S.phInp=pi; pi.blur(); phMenu(true); return } if(e.target.isConnected&&!e.target.closest('.ph-wrap')) document.querySelectorAll('.ph-menu').forEach(m=>{ m.hidden=true }); if(!e.target.closest('.ph-wrap')) S.phEdit=false });
-document.addEventListener('click',e=>{ document.querySelectorAll('details.ms[open],details.stg-dd[open],details.pipe-dd[open],details.more-dd[open],details.clr-dd[open]').forEach(d=>{ if(e.target.isConnected&&(!d.contains(e.target)||(d.classList.contains('more-dd')&&e.target.closest('.pipe-pop button')))) d.open=false }) });
+document.addEventListener('click',e=>{ document.querySelectorAll('details.ms[open],details.stg-dd[open],details.pipe-dd[open],details.more-dd[open],details.clr-dd[open],details.cmode-dd[open]').forEach(d=>{ if(e.target.isConnected&&(!d.contains(e.target)||(d.classList.contains('more-dd')&&e.target.closest('.pipe-pop button')))) d.open=false }) });
 document.addEventListener('toggle',e=>{ const d=e.target; if(d.classList&&d.classList.contains('ms')&&d.open){ const s=d.querySelector('.ms-search'); if(s) setTimeout(()=>s.focus(),0) } },true);
 let qT; $('#q').addEventListener('input',e=>{ clearTimeout(qT); qT=setTimeout(()=>{ S.q=e.target.value; render(true); searchServer(S.q) },150) });
 
