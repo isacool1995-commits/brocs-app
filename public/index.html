@@ -87,15 +87,20 @@ h1,h2,h3{text-wrap:balance;margin:0}
 .rail-tgl:hover{background:var(--rail-2);color:var(--rail-hi);opacity:1}
 .rail-tgl svg{width:18px;height:18px;flex:none;transition:transform .15s}
 /* Свёрнутое меню: только иконки, как в amoCRM */
-body.rail-min .app{grid-template-columns:64px minmax(0,1fr)}
+body.rail-min .app{grid-template-columns:76px minmax(0,1fr)}
 body.rail-min:not(.rail-open) .rail,body.deal-open:not(.rail-open) .rail{padding:14px 8px;padding-left:max(8px,env(safe-area-inset-left,0px));align-items:center}
 body.rail-min:not(.rail-open) .brand,body.deal-open:not(.rail-open) .brand{padding:0}
-body.rail-min:not(.rail-open) .brand>span,body.deal-open:not(.rail-open) .brand>span,body.rail-min:not(.rail-open) .rail-foot,body.deal-open:not(.rail-open) .rail-foot,body.rail-min:not(.rail-open) .nav a span.lbl,body.deal-open:not(.rail-open) .nav a span.lbl,body.rail-min:not(.rail-open) .bell .lbl,body.deal-open:not(.rail-open) .bell .lbl,body.rail-min:not(.rail-open) .rail-tgl .lbl,body.deal-open:not(.rail-open) .rail-tgl .lbl{display:none}
+body.rail-min:not(.rail-open) .brand>span,body.deal-open:not(.rail-open) .brand>span,body.rail-min:not(.rail-open) .rail-foot,body.deal-open:not(.rail-open) .rail-foot,body.rail-min:not(.rail-open) .rail-tgl .lbl,body.deal-open:not(.rail-open) .rail-tgl .lbl{display:none}
 body.rail-min:not(.rail-open) .nav a,body.deal-open:not(.rail-open) .nav a,body.rail-min:not(.rail-open) .bell,body.deal-open:not(.rail-open) .bell,body.rail-min:not(.rail-open) .rail-tgl,body.deal-open:not(.rail-open) .rail-tgl{justify-content:center;padding:10px;position:relative;width:auto}
+/* Свёрнутое меню: под значком — короткая подпись, чтобы было понятно, что где */
+body.rail-min:not(.rail-open) .nav a,body.deal-open:not(.rail-open) .nav a,body.rail-min:not(.rail-open) .bell,body.deal-open:not(.rail-open) .bell{flex-direction:column;gap:3px;padding:7px 2px;width:100%}
+body.rail-min:not(.rail-open) .nav a span.lbl,body.deal-open:not(.rail-open) .nav a span.lbl,body.rail-min:not(.rail-open) .bell .lbl,body.deal-open:not(.rail-open) .bell .lbl{display:block;font-size:10px;line-height:1.15;font-weight:600;text-align:center;white-space:normal;max-width:70px;opacity:.85}
+body.rail-min:not(.rail-open) .nav,body.deal-open:not(.rail-open) .nav{width:100%;overflow-y:auto;scrollbar-width:none}
+body.rail-min:not(.rail-open) .nav .cnt,body.deal-open:not(.rail-open) .nav .cnt,body.rail-min:not(.rail-open) .bell .cnt,body.deal-open:not(.rail-open) .bell .cnt{right:8px}
 body.rail-min:not(.rail-open) .nav .cnt,body.deal-open:not(.rail-open) .nav .cnt,body.rail-min:not(.rail-open) .bell .cnt,body.deal-open:not(.rail-open) .bell .cnt{position:absolute;top:1px;right:1px;margin:0;padding:0 5px;line-height:16px;font-size:10px}
 body.rail-min:not(.rail-open) .rail-tgl svg,body.deal-open:not(.rail-open) .rail-tgl svg{transform:scaleX(-1)}
-body.rail-min:not(.rail-open) .ntf,body.deal-open:not(.rail-open) .ntf{left:64px;width:min(400px,calc(100vw - 64px))}
-body.rail-min:not(.rail-open) .ntf-pop,body.deal-open:not(.rail-open) .ntf-pop{left:80px}
+body.rail-min:not(.rail-open) .ntf,body.deal-open:not(.rail-open) .ntf{left:76px;width:min(400px,calc(100vw - 76px))}
+body.rail-min:not(.rail-open) .ntf-pop,body.deal-open:not(.rail-open) .ntf-pop{left:92px}
 .ntf-scrim{position:fixed;inset:0;z-index:44}
 .ntf{position:fixed;left:220px;top:0;bottom:0;width:min(400px,calc(100vw - 220px));z-index:45;background:var(--surface);border-right:1px solid var(--line);box-shadow:10px 0 30px rgba(0,0,0,.18);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
 .ntf>header{display:flex;align-items:center;gap:8px;padding:14px 16px;border-bottom:1px solid var(--line)}
@@ -167,7 +172,7 @@ a.ntf-it.js-link:hover{text-decoration:none}
 .df-btn[aria-expanded="true"]{background:var(--accent);color:#fff}
 .df-scrim{position:fixed;inset:0;z-index:42}
 .df{position:fixed;top:62px;left:236px;width:min(880px,calc(100vw - 252px));max-height:calc(100vh - 78px);z-index:43;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.25);display:grid;grid-template-columns:220px minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;overflow:hidden}
-body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
+body.rail-min .df{left:92px;width:min(880px,calc(100vw - 96px))}
 .df-pre{display:flex;flex-direction:column;gap:2px;padding:10px;border-right:1px solid var(--line);background:var(--surface-2);overflow-y:auto}
 .df-pre button{border:0;background:none;font:inherit;font-weight:600;text-align:left;padding:8px 10px;border-radius:7px;color:var(--fg);cursor:pointer}
 .df-pre button:hover{background:var(--surface)}
@@ -651,7 +656,7 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 /* Зоны закрытия появляются внизу экрана, только пока тащат карточку */
 .dropbar{position:fixed;left:236px;right:16px;bottom:14px;z-index:15;display:none;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
 body.dragging .dropbar{display:grid}
-body.rail-min .dropbar{left:80px}
+body.rail-min .dropbar{left:92px}
 .drop{border:2px dashed var(--line);border-radius:var(--r);padding:20px 14px;text-align:center;font-weight:800;color:var(--muted);background:var(--surface);box-shadow:0 10px 30px rgba(0,0,0,.18)}
 .drop.ok{color:var(--ok)} .drop.bad{color:var(--bad)} .drop.cold{color:#4F86C6}
 .drop.over{background:var(--surface);border-color:currentColor}
@@ -692,7 +697,7 @@ td.r,th.r{text-align:right}
 /* Сделка страницей: занимает всё место справа от меню, без затемнения */
 .drawer.page{left:0;width:auto;box-shadow:none;animation:none;z-index:25}
 body.rail-min .drawer.page{left:0}
-@media (min-width:761px){body.deal-open .drawer.page{left:64px;border-left:1px solid var(--line)}body.deal-open .rail{position:fixed;left:0;top:0;bottom:0;width:64px;z-index:26}body.deal-open.rail-open .rail{width:220px;box-shadow:10px 0 30px rgba(0,0,0,.25)}}
+@media (min-width:761px){body.deal-open .drawer.page{left:76px;border-left:1px solid var(--line)}body.deal-open .rail{position:fixed;left:0;top:0;bottom:0;width:76px;z-index:26}body.deal-open.rail-open .rail{width:220px;box-shadow:10px 0 30px rgba(0,0,0,.25)}}
 .drawer.page .dbody{grid-template-columns:minmax(0,390px) minmax(0,1fr) 250px}
 .dwid{overflow-y:auto;background:var(--surface-2);border-left:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:10px}
 .dwid h3{margin:0 2px 2px;font-size:15px}
