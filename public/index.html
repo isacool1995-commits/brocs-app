@@ -333,6 +333,7 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .callbar .cb-no{background:var(--bad);border-color:var(--bad);color:#fff}
 .callbar.sip.ringing{border-left-color:var(--warn)}
 .callbar .cb-x{border:0;background:none;font-size:20px;line-height:1;color:var(--muted);cursor:pointer;padding:2px 4px}
+.rc-btns{display:inline-flex;gap:4px;white-space:nowrap}
 .cb-kp{margin:0 0 8px auto;width:240px;max-width:100%;padding:10px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.25)}
 .cb-kp .cb-dt{font-weight:800;font-size:18px;text-align:center;min-height:24px;margin-bottom:8px;letter-spacing:2px;overflow:hidden;white-space:nowrap}
 .cb-kp .cb-dt:empty::before{content:'Набор во время звонка';font-size:12.5px;font-weight:400;letter-spacing:0;color:var(--muted)}
@@ -2392,16 +2393,24 @@ function vRepEvents(){ const t=dayStart(), today=ymd(t);
   return h+(D.items.length>=500?'<p class="set-hint">Показаны последние 500 событий. Сузьте период, сотрудника или тип события.</p>':'') }
 
 // Звонки: входящие и исходящие по сотрудникам, длительность, недавние звонки
-function vRepCalls(){ const per=repPeriod(), mode=S.callMode||'n', dir=S.callDir||'';
+function vRepCalls(){ const per=repPeriod(), mode=S.callMode||'n', dir=S.callDir||'', who=S.callWho||'', res=S.callRes||'';
   let h=repHead('Звонки','<div class="seg">'+[['n','По количеству'],['t','По длительности']].map(([k,l])=>'<button data-a="rep-call-mode" data-v="'+k+'" aria-pressed="'+(mode===k)+'">'+l+'</button>').join('')+'</div>'); if(repTooLong(per)) return h+repLong;
-  const c=repGet('calls',per.from,per.to,'',dir), D=c.data; if(!D) return h+repWait(c);
+  const c=repGet('calls',per.from,per.to,who,dir), D=c.data; if(!D) return h+repWait(c);
   const rows=D.by.map(x=>Object.assign({},x,{tot:x.in+x.out})).sort((a,b)=>(mode==='t'?b.talk-a.talk:b.tot-a.tot)), mx=Math.max(1,...rows.map(x=>mode==='t'?x.talk:x.tot));
   const T=rows.reduce((a,x)=>({in:a.in+x.in,out:a.out+x.out,talk:a.talk+x.talk,missed:a.missed+x.missed}),{in:0,out:0,talk:0,missed:0}), act=rows.filter(x=>x.who).length||1;
   const bar=x=>{ const v=mode==='t'?x.talk:x.tot; return '<div class="call-row"><div class="cn"><b>'+esc(whoName(x.who))+'</b><small>Продолжительность: <span class="num">'+hms(x.talk)+'</span>'+(x.missed?' · пропущено: '+x.missed:'')+'</small></div><div class="call-bar"><span class="cb" style="width:'+(v/mx*100)+'%">'+(mode==='t'?'':'<i class="ci" style="flex:'+(x.in||0)+'">'+(x.in||'')+'</i><i class="co" style="flex:'+(x.out||0)+'">'+(x.out||'')+'</i>')+'</span><b class="num">'+(mode==='t'?hms(x.talk):x.tot)+'</b></div></div>' };
   h+='<section class="panel"><header><h2>По сотрудникам</h2><span class="rep-legend"><i style="background:#7DB9E8"></i>входящие <i style="background:#F2C14E"></i>исходящие</span></header><div class="calls">'+(rows.length?rows.map(bar).join(''):emptyBox('Звонков нет','За выбранный период звонков не было.'))+
     (rows.length?'<div class="call-row tot"><div class="cn"><b>Среднее на сотрудника</b></div><div class="num">'+Math.round(T.in/act)+' вх. · '+Math.round(T.out/act)+' исх. · '+hms(T.talk/act)+'</div></div><div class="call-row tot"><div class="cn"><b>Итого</b></div><div class="num">'+T.in+' вх. · '+T.out+' исх. · '+hms(T.talk)+(T.missed?' · пропущено '+T.missed:'')+'</div></div>':'')+'</div></section>';
-  h+='<section class="panel"><header><h2>Недавние звонки</h2><div class="seg">'+[['','Все'],['in','Входящие'],['out','Исходящие']].map(([k,l])=>'<button data-a="rep-call-dir" data-v="'+k+'" aria-pressed="'+(dir===k)+'">'+l+'</button>').join('')+'</div></header><div style="overflow-x:auto"><table class="rep-tbl"><thead><tr><th>Дата звонка</th><th>Событие</th><th>Результат</th></tr></thead><tbody>'+
-    (D.recent.length?D.recent.map(x=>'<tr><td class="num" style="white-space:nowrap">'+esc(fmtDate(x.at,true))+'</td><td>'+esc(whoName(x.who))+(x.dir==='in'?' ← ':' → ')+(x.deal?'<button type="button" class="linkbtn" data-a="open-deal" data-id="'+esc(x.deal)+'">'+esc(x.title||'Сделка')+'</button>':esc(x.phone?fmtPhone(x.phone):''))+'</td><td class="num">'+(x.missed?'<span style="color:var(--bad)">Пропущен</span>':x.talk>0?'Разговор '+hms(x.talk):'Не дозвонился')+'</td></tr>').join(''):'<tr><td colspan="3">Звонков нет</td></tr>')+'</tbody></table></div></section>';
+  // Список звонков: фильтры по сотруднику, направлению и результату; запись — прослушать и скачать
+  const rk=x=>x.missed?'missed':x.talk>0?'talk':'no', rec=D.recent.filter(x=>!res||rk(x)===res);
+  const whoSel='<select class="inp" data-a="ev-set" data-k="callWho" aria-label="Сотрудник"><option value="">Все сотрудники</option>'+list('members').filter(m=>!m.pending).sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru')).map(m=>'<option value="'+esc(m.id)+'"'+(who===m.id?' selected':'')+'>'+esc(memberName(m.id))+'</option>').join('')+'</select>';
+  const resSel='<select class="inp" data-a="ev-set" data-k="callRes" aria-label="Результат">'+[['','Любой результат'],['talk','Разговор'],['no','Не дозвонился'],['missed','Пропущен']].map(([k,l])=>'<option value="'+k+'"'+(res===k?' selected':'')+'>'+l+'</option>').join('')+'</select>';
+  const recBtns=x=>x.talk>0&&(x.uuid||x.link)?'<span class="rc-btns"><button type="button" class="btn sm ghost" data-a="rep-rec" data-u="'+esc(x.uuid||'')+'" data-l="'+esc(x.link||'')+'" title="Прослушать" aria-label="Прослушать запись">▶</button><button type="button" class="btn sm ghost" data-a="rep-rec" data-dl="1" data-u="'+esc(x.uuid||'')+'" data-l="'+esc(x.link||'')+'" title="Скачать" aria-label="Скачать запись">⬇</button></span>':'';
+  h+='<section class="panel"><header><h2>Звонки</h2><div class="seg">'+[['','Все'],['in','Входящие'],['out','Исходящие']].map(([k,l])=>'<button data-a="rep-call-dir" data-v="'+k+'" aria-pressed="'+(dir===k)+'">'+l+'</button>').join('')+'</div></header>'+
+    '<div class="crow rep-range" style="padding:10px 14px 0">'+whoSel+resSel+'<span class="m">'+rec.length+(D.recent.length>=200?'+':'')+' '+plural(rec.length,'звонок','звонка','звонков')+'</span></div>'+
+    '<div style="overflow-x:auto"><table class="rep-tbl"><thead><tr><th>Дата звонка</th><th>Событие</th><th>Результат</th><th class="r">Длительность</th><th>Запись</th></tr></thead><tbody>'+
+    (rec.length?rec.map(x=>'<tr><td class="num" style="white-space:nowrap">'+esc(fmtDate(x.at,true))+'</td><td>'+esc(whoName(x.who))+(x.dir==='in'?' ← ':' → ')+(x.deal?'<button type="button" class="linkbtn" data-a="open-deal" data-id="'+esc(x.deal)+'">'+esc(x.title||'Сделка')+'</button>':esc(x.phone?fmtPhone(x.phone):''))+'</td><td>'+(x.missed?'<span style="color:var(--bad)">✕ Пропущен</span>':x.talk>0?'<span style="color:var(--ok)">✓</span> Разговор':'<span style="color:var(--muted)">✕ Не дозвонился</span>')+'</td><td class="r num">'+(x.talk>0?hms(x.talk):'—')+'</td><td class="rc-cell">'+recBtns(x)+'</td></tr>').join(''):'<tr><td colspan="5">Звонков нет</td></tr>')+'</tbody></table></div></section>';
+  if(D.recent.length>=200) h+='<p class="set-hint">Показаны последние 200 звонков. Чтобы увидеть остальные, выберите сотрудника или период покороче.</p>';
   return h+'<p class="set-hint">Звонки onlinePBX, которые попали в «Брокс». Звонок относится к сотруднику по его внутреннему номеру (Настройки → Пользователи). «Без сотрудника» — номер не указан в карточке пользователя.</p>' }
 
 function vRepSales(){
@@ -4332,6 +4341,13 @@ const A={
   'rep-sum-all':el=>{ S.repSumAll=S.repSumAll||{}; S.repSumAll[el.dataset.v]=!S.repSumAll[el.dataset.v]; render(true) },
   'rep-call-mode':el=>{ S.callMode=el.dataset.v; render(true) },
   'rep-call-dir':el=>{ S.callDir=el.dataset.v; render(true) },
+  // Запись звонка из отчёта: ▶ — плеер в строке, ⬇ — скачать файл (onlinePBX даёт ссылку по uuid, у звонков из amoCRM ссылка уже есть)
+  'rep-rec':async el=>{ const cell=el.closest('.rc-cell'); el.disabled=true;
+    try{ const url=el.dataset.l||(await apiPbx('rec',{uuid:el.dataset.u},'GET')).url;
+      if(el.dataset.dl){ try{ const r=await fetch(url); if(!r.ok) throw 0; const b=await r.blob(), a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='zvonok-'+(el.dataset.u||'amo')+((b.type||'').includes('wav')?'.wav':'.mp3'); document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove() },1000) }
+        catch(e){ window.open(url,'_blank','noopener') } el.disabled=false }
+      else if(cell) cell.innerHTML='<audio controls autoplay preload="none" src="'+esc(url)+'" style="height:32px;max-width:260px"></audio>' }
+    catch(e){ toast(e.message); el.disabled=false } },
   'rep-fold':el=>{ const id=el.dataset.id, o=repOpen(); S.repOpen=o.includes(id)?o.filter(x=>x!==id):o.concat([id]);
     try{ localStorage.setItem('broks.repOpen',JSON.stringify(S.repOpen)) }catch(e){} render(true) },
   'stage-add':()=>{ const st=stages().slice(); st.push({id:'s_'+newId(),name:'Новый этап',color:PALETTE[st.length%PALETTE.length]}); putStages(st) },

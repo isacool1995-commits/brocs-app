@@ -49,7 +49,7 @@ begin
         from c group by who) q), '[]'::jsonb),
       'recent', coalesce((select jsonb_agg(q) from (
         select c.id, x->>'at' as at, x->>'dir' dir, who, nullif(x->'call'->>'talk', '')::numeric talk, coalesce(x->'call'->>'missed', '') = 'true' missed,
-          x->'call'->>'phone' phone, x->>'deal' deal, (select dd.data->>'title' from docs dd where dd.col = 'deals' and dd.id = x->>'deal') title
+          x->'call'->>'phone' phone, x->'call'->>'uuid' uuid, x->'call'->>'link' link, x->>'deal' deal, (select dd.data->>'title' from docs dd where dd.col = 'deals' and dd.id = x->>'deal') title
         from c where (coalesce(p_arg, '') = '' or who = p_arg) and (coalesce(p_opt, '') = '' or x->>'dir' = p_opt)
         order by x->>'at' desc limit 200) q), '[]'::jsonb)) into r;
 
