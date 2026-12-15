@@ -3973,7 +3973,8 @@ function ntfReadDeal(id){ if(!id||!S.me) return; const keys=new Set();
   NTF_KINDS.forEach(([k])=>notifications(k).forEach(x=>{ const did=x.deal||(x.task&&(S.tasks[x.task]||{}).deal); if(did===id&&ntfIsNew(x)) keys.add(x.key) }));
   if(keys.size){ ntfSetRead([...keys]); dataChanged(); renderBell(); if(S.ntfOpen) drawNtf() } }
 const ntfNewCount=x=>x.kind==='msg'||x.kind==='call'?(x.unread||0):x.kind==='mail'?(x.ats||[]).length:0;
-const myDeal=d=>!!d&&(d.owner===S.me||!d.owner);
+// Чьи сообщения клиентов показываем в уведомлениях: мои сделки, сделки, где я участник, и сделки без ответственного
+const myDeal=d=>!!d&&(d.owner===S.me||!d.owner||(Array.isArray(d.parts)&&d.parts.includes(S.me)));
 const CH_NAMES={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'};
 function chatNtf(c){ const d=S.deals[c.deal], who=c.name||clientName(d), head=d&&d.title?d.title:who;
   if(c.type==='call') return {at:c.at,icon:'📞',title:head,text:'Пропущенный звонок'+((c.call||{}).phone?' · '+fmtPhone(c.call.phone):''),deal:c.deal,kind:'call'};

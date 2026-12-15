@@ -42,11 +42,12 @@ async function sendPush(uids, payload) {
   return res.filter(x => x.status === 'fulfilled').length;
 }
 
-// О событии по сделке сообщаем только ответственному; сделка без ответственного — без уведомления.
+// О событии по сделке сообщаем ответственному и участникам сделки; ни того, ни других — без уведомления.
 async function notifyDeal(dealId, deal, payload) {
   try {
-    if (!deal || !deal.owner) return 0;
-    return await sendPush([deal.owner],Object.assign({ url: '/#deals?o=deal:' + dealId, tag: 'deal-' + dealId }, payload));
+    const to = [...new Set([deal && deal.owner].concat(deal && Array.isArray(deal.parts) ? deal.parts : []).filter(Boolean))];
+    if (!to.length) return 0;
+    return await sendPush(to,Object.assign({ url: '/#deals?o=deal:' + dealId, tag: 'deal-' + dealId }, payload));
   } catch (e) { return 0; }
 }
 
