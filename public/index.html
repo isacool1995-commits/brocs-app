@@ -980,7 +980,7 @@ body.rail-min .drawer.page{left:0}
 .parts-bar .part{display:inline-flex;align-items:center;gap:4px;font-size:12px}
 .parts-bar .part button{border:0;background:none;cursor:pointer;color:var(--muted);padding:0 2px;font-size:11px}
 .parts-bar .part-add{width:auto;height:26px;font-size:12px;max-width:200px}
-.task-dock .fi.task{margin:6px 0 0}
+.task-dock .fi.task{margin:6px 0 0;max-width:none}
 .task-dock .fi.task:last-child{margin-bottom:6px}
 .tk-ed{flex-wrap:wrap}
 .tk-ed .inp{height:32px;width:auto;flex:1 1 140px;min-width:0}
@@ -4296,9 +4296,16 @@ const A={
     el.disabled=false; el.textContent='Отправить' },
   'wa-in':async()=>{ const t=$('#waText'), v=t.value.trim(); if(!v){ toast('Вставьте в поле текст ответа клиента'); t.focus(); return }
     t.value=''; if(!await logNote('wa_in',v,{from:clientName(S.deals[S.overlay.id])})) t.value=v; updateWa() },
-  'qt-add':async()=>{ const text=$('#qt-text').value.trim(), v=$('#qt-due').value;
-    const ok=await put('tasks',newId(),{text,type:$('#qt-type').value,due:v?new Date(v).toISOString():'',owner:$('#qt-owner').value,deal:S.overlay.id,done:false,createdAt:now(),by:S.me});
-    if(ok){ $('#qt-text').value=''; toast('Задача поставлена'); await autoPart(S.overlay.id,$('#qt-owner').value); renderDealLive(true) } },
+  // Поставить задачу из сделки: пока сохраняется — кнопка заблокирована (двойной клик не ставит две задачи),
+  // после — форма сбрасывается, как в amoCRM: пустой текст, первый тип, срок завтра 10:00, ответственный сделки
+  'qt-add':async el=>{ const o=S.overlay; if(!o||o.qtBusy) return; const text=$('#qt-text').value.trim(), v=$('#qt-due').value, owner=$('#qt-owner').value;
+    o.qtBusy=true; if(el){ el.disabled=true; el.textContent='Ставим…' }
+    try{ const ok=await put('tasks',newId(),{text,type:$('#qt-type').value,due:v?new Date(v).toISOString():'',owner,deal:o.id,done:false,createdAt:now(),by:S.me});
+      if(ok){ const d=S.deals[o.id]||{}, tm=new Date(); tm.setDate(tm.getDate()+1); tm.setHours(10,0,0,0);
+        const ti=$('#qt-text'), ty=$('#qt-type'), du=$('#qt-due'), ow=$('#qt-owner');
+        if(ti) ti.value=''; if(ty) ty.selectedIndex=0; if(du) du.value=toLocalInput(tm.toISOString()); if(ow) ow.value=d.owner||S.me;
+        toast('Задача поставлена'); await autoPart(o.id,owner); renderDealLive(true) } }
+    finally{ o.qtBusy=false; const b=$('[data-a="qt-add"]'); if(b){ b.disabled=false; b.textContent='Поставить задачу' } } },
   'stg-view':el=>{ const d=el.closest('details'); S.stgView=el.dataset.p; const pop=$('#stgPop'); if(pop){ const cur=($('#d-stage')||{}).value; pop.innerHTML=stagePop(cur) } if(d) d.open=false },
   'stage-go':el=>{ const o=S.overlay, p=el.dataset.p, v=el.dataset.v; const dd=el.closest('details'); if(dd) dd.open=false;
     if(o.isNew){ o.pipe=p; const ps=$('#d-pipe'); if(ps) ps.value=p; const s=$('#d-stage'); s.innerHTML=stageOptions(p,v); s.value=v; renderStageBar(v) } else moveDeal(o.id,v,p) },
@@ -4414,7 +4421,8 @@ const A={
   'tk-pick':el=>{ const v=el.dataset.v, sel=S.tkSel=new Set(); if(v!=='none') (S.tkRows||[]).forEach(id=>{ const t=S.tasks[id]; if(t&&!t.done&&(v==='all'||taskCol(t)===v)) sel.add(id) }); render(true) },
   'toggle-task':async(el,e)=>{ e.stopPropagation(); const id=el.dataset.id; if(!can('tasks','edit',S.tasks[id])){ toast('Нет прав на изменение этой задачи'); return } const t=Object.assign({},S.tasks[id]); t.done=!t.done; if(t.done) t.doneAt=now(); else delete t.doneAt; if(await put('tasks',id,t)){ toast(t.done?'Задача выполнена':'Задача снова в работе'); renderDealLive() } },
   'task-type':el=>{ $('#t-type').value=el.dataset.v; document.querySelectorAll('[data-a="task-type"]').forEach(b=>b.classList.toggle('primary',b===el)) },
-  'task-save':()=>saveTask(),
+  // окно задачи: пока сохраняется — повторное нажатие не создаёт вторую задачу
+  'task-save':async el=>{ if(S.taskSaving) return; S.taskSaving=true; if(el) el.disabled=true; try{ await saveTask() }finally{ S.taskSaving=false; if(el&&el.isConnected) el.disabled=false } },
   'task-back':()=>backOrClose(),
   'task-del':()=>{ const id=S.overlay.id; confirmBox('Удалить задачу?','Удалить',async()=>{ if(await del('tasks',id)){ toast('Задача удалена'); backOrClose() } }) },
   'new-contact':()=>openOverlay({kind:'contact',isNew:true}),
