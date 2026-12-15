@@ -3311,6 +3311,8 @@ function drawTplEdit(){ const o=S.overlay, l=((S.config&&S.config.templates)||{}
     (o.isNew?'':'<button class="btn danger" data-a="tpl-del">Удалить</button>')+'<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="tpl-save">'+(o.isNew?'Создать':'Сохранить')+'</button>') }
 // Шаблон в сделке: текст в поле WhatsApp, файл — во вложение к сообщению
 // Что писать: одна кнопка с выбором (как «Чат для Контакт» в amoCRM); точка у WhatsApp — состояние подключения
+// После постановки задачи поле возвращается на WhatsApp
+function cmodeWa(){ const t=document.querySelector('.ctabs [data-a="ctab"][data-v="wa"]'); if(t) t.click() }
 const CMODE={wa:'<i class="dot" id="waDot"></i>WhatsApp',note:'📝 Примечание',im:'💬 Сотруднику',task:'📋 Задача'};
 function applyTpl(t){ const o=S.overlay; if(!o||o.isNew) return; const tab=document.querySelector('.ctabs [data-v="wa"]'); if(tab) tab.click();
   const w=$('#waText'); w.value=fillTpl(t.text||'',S.deals[o.id]); o.waFile=t.file||null; o.waMore=[]; drawWaFile(); updateWa(); w.focus() }
@@ -4319,7 +4321,7 @@ const A={
       if(ok){ const d=S.deals[o.id]||{}, tm=new Date(); tm.setDate(tm.getDate()+1); tm.setHours(10,0,0,0);
         const ti=$('#qt-text'), ty=$('#qt-type'), du=$('#qt-due'), ow=$('#qt-owner');
         if(ti) ti.value=''; if(ty) ty.selectedIndex=0; if(du) du.value=toLocalInput(tm.toISOString()); if(ow) ow.value=d.owner||S.me;
-        toast('Задача поставлена'); await autoPart(o.id,owner); renderDealLive(true) } }
+        toast('Задача поставлена'); await autoPart(o.id,owner); renderDealLive(true); cmodeWa() } }
     finally{ o.qtBusy=false; const b=$('[data-a="qt-add"]'); if(b){ b.disabled=false; b.textContent='Поставить задачу' } } },
   'stg-view':el=>{ const d=el.closest('details'); S.stgView=el.dataset.p; const pop=$('#stgPop'); if(pop){ const cur=($('#d-stage')||{}).value; pop.innerHTML=stagePop(cur) } if(d) d.open=false },
   'stage-go':el=>{ const o=S.overlay, p=el.dataset.p, v=el.dataset.v; const dd=el.closest('details'); if(dd) dd.open=false;
