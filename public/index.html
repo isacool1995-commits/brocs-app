@@ -943,7 +943,19 @@ body.rail-min .drawer.page{left:0}
 .swatches{display:flex;gap:6px;flex-wrap:wrap}
 .sw{width:22px;height:22px;border-radius:50%;border:2px solid transparent;padding:0}
 .sw[aria-pressed="true"]{border-color:var(--fg)}
-.stage-row{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.stage-row{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap;background:var(--surface)}
+.stage-row .inp{flex:1;min-width:180px}
+.stg-grip{cursor:grab;color:var(--muted);font-size:18px;line-height:1;padding:4px 2px;user-select:none;touch-action:none}
+.stage-row.dragging{opacity:.4}
+.stage-list.drag-on .stage-row{transition:transform .12s}
+.stage-row.drop-before{box-shadow:inset 0 3px 0 var(--accent)}
+.stage-row.drop-after{box-shadow:inset 0 -3px 0 var(--accent)}
+.clr-dd{position:relative}
+.clr-dd>summary{list-style:none}.clr-dd>summary::-webkit-details-marker{display:none}
+.clr-cur{display:block;width:26px;height:26px;border-radius:50%;cursor:pointer;border:2px solid var(--surface);box-shadow:0 0 0 1px var(--line)}
+.clr-pop{position:absolute;z-index:30;top:calc(100% + 6px);left:50%;transform:translateX(-50%);display:grid;grid-template-columns:repeat(5,24px);gap:8px;padding:10px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.2)}
+.clr{width:24px;height:24px;border-radius:50%;border:2px solid transparent;padding:0;cursor:pointer}
+.clr[aria-pressed="true"]{box-shadow:0 0 0 2px var(--surface),0 0 0 4px var(--fg)}
 .stage-row:last-child{border-bottom:0}
 .stage-row .inp{flex:1;min-width:160px}
 .tk-all{align-self:flex-start;border:0;background:none;color:var(--accent);font:inherit;font-size:12px;font-weight:700;cursor:pointer;padding:0 2px;white-space:nowrap}
@@ -3162,7 +3174,11 @@ function vSetup0(){
   h+='<div class="vh"><h2 style="font-size:16px;font-weight:800;margin-right:auto">Этапы</h2><button class="btn" data-a="stagereq-open">Обязательные поля по этапам</button><button class="btn primary" data-a="stage-add">+ Этап</button></div>';
   h+='<p class="notice" style="margin:0">Этапы «Успешно» и «Отказ» есть в каждой воронке, они внизу доски.</p>';
   const autoH=autoBlock(p,st);
-  h+='<section class="panel">'+st.map((s,i)=>'<div class="stage-row"><span class="num" style="color:var(--muted);width:20px">'+(i+1)+'</span><input class="inp" id="stage-'+esc(s.id)+'" value="'+esc(s.name)+'" data-a="stage-name" data-id="'+esc(s.id)+'" aria-label="Название этапа"><div class="swatches">'+PALETTE.map(c=>'<button class="sw" style="background:'+c+'" aria-label="Цвет" aria-pressed="'+(s.color===c)+'" data-a="stage-color" data-id="'+esc(s.id)+'" data-v="'+c+'"></button>').join('')+'</div><span class="pill num">'+cnt(s.id)+'</span><button class="btn sm ghost" data-a="stage-up" data-id="'+esc(s.id)+'" aria-label="Выше"'+(i?'':' disabled')+'>↑</button><button class="btn sm ghost" data-a="stage-down" data-id="'+esc(s.id)+'" aria-label="Ниже"'+(i<st.length-1?'':' disabled')+'>↓</button><button class="btn sm ghost danger" data-a="stage-del" data-id="'+esc(s.id)+'">Удалить</button></div>').join('')+'</section>';
+  // Этап: ⠿ — потянуть, чтобы переставить; кружок — цвет этапа на доске (по клику — палитра); число — сделок на этапе
+  h+='<p class="set-hint" style="margin:0">Чтобы поменять порядок, потяните этап за ⠿. Кружок — цвет этапа на доске сделок: нажмите, чтобы выбрать другой.</p>';
+  h+='<section class="panel stage-list">'+st.map((s,i)=>'<div class="stage-row" data-sid="'+esc(s.id)+'"><span class="stg-grip" title="Потяните, чтобы переставить" aria-label="Переставить этап">⠿</span><span class="num" style="color:var(--muted);width:20px">'+(i+1)+'</span><input class="inp" id="stage-'+esc(s.id)+'" value="'+esc(s.name)+'" data-a="stage-name" data-id="'+esc(s.id)+'" aria-label="Название этапа">'+
+    '<details class="clr-dd"><summary class="clr-cur" style="background:'+esc(s.color||'#c1c1c1')+'" title="Цвет этапа на доске — нажмите, чтобы выбрать" aria-label="Цвет этапа"></summary><div class="clr-pop">'+PALETTE.map(c=>'<button type="button" class="clr" style="background:'+c+'" aria-label="Выбрать цвет" aria-pressed="'+(s.color===c)+'" data-a="stage-color" data-id="'+esc(s.id)+'" data-v="'+c+'"></button>').join('')+'</div></details>'+
+    '<span class="pill num" title="Сделок на этапе">'+cnt(s.id)+' '+plural(cnt(s.id),'сделка','сделки','сделок')+'</span><button class="btn sm ghost danger" data-a="stage-del" data-id="'+esc(s.id)+'">Удалить</button></div>').join('')+'</section>';
   return h+autoH }
 
 // ---------- окна ----------
@@ -4629,6 +4645,17 @@ const A={
   'confirm-yes':()=>{ const cb=confirmBox.cb; $('#confirmLayer').innerHTML=''; cb&&cb() }
 };
 function moveStage(id,dir){ const st=stages().slice(); const i=st.findIndex(s=>s.id===id), j=i+dir; if(i<0||j<0||j>=st.length) return; [st[i],st[j]]=[st[j],st[i]]; putStages(st) }
+// Порядок этапов — перетаскиванием за ⠿: строка едет за мышью, синяя линия показывает, куда встанет
+let stgDrag=null;
+document.addEventListener('pointerdown',e=>{ const g=e.target.closest&&e.target.closest('.stg-grip'); if(!g||e.button!==0) return; const row=g.closest('.stage-row'), list=row&&row.closest('.stage-list'); if(!list) return;
+  e.preventDefault(); stgDrag={row,list,id:row.dataset.sid,y:e.clientY,pid:e.pointerId,target:null,after:false}; row.classList.add('dragging'); list.classList.add('drag-on'); document.body.style.cursor='grabbing' });
+document.addEventListener('pointermove',e=>{ const D=stgDrag; if(!D||e.pointerId!==D.pid) return; D.row.style.transform='translateY('+(e.clientY-D.y)+'px)';
+  D.list.querySelectorAll('.stage-row').forEach(r=>r.classList.remove('drop-before','drop-after')); D.target=null;
+  for(const r of D.list.querySelectorAll('.stage-row')){ if(r===D.row) continue; const b=r.getBoundingClientRect(); if(e.clientY>=b.top&&e.clientY<b.bottom){ D.target=r; D.after=e.clientY>b.top+b.height/2; r.classList.add(D.after?'drop-after':'drop-before'); break } } });
+document.addEventListener('pointerup',e=>{ const D=stgDrag; if(!D) return; stgDrag=null; document.body.style.cursor=''; D.row.style.transform=''; D.row.classList.remove('dragging'); D.list.classList.remove('drag-on');
+  D.list.querySelectorAll('.stage-row').forEach(r=>r.classList.remove('drop-before','drop-after')); if(!D.target) return;
+  const st=stages().slice(), from=st.findIndex(s=>s.id===D.id); if(from<0) return; const [m]=st.splice(from,1); let to=st.findIndex(s=>s.id===D.target.dataset.sid); if(to<0) return; if(D.after) to++;
+  st.splice(to,0,m); putStages(st) });
 
 // Ссылки на записи (a.js-link): обычный клик — открыть здесь (через data-a родителя), Ctrl/⌘/Shift+клик — браузер сам открывает новую вкладку
 document.addEventListener('click',e=>{ const a=e.target.closest&&e.target.closest('a.js-link'); if(!a) return;
@@ -4723,7 +4750,7 @@ document.addEventListener('change',e=>{ const ms=e.target.closest&&e.target.clos
 document.addEventListener('click',e=>{ const pi=e.target.closest&&e.target.closest('.ph-wrap input[data-ph]');
   if(pi&&S.phEdit&&S.phInp!==pi) S.phEdit=false;
   if(pi&&!S.phEdit&&normPhone(pi.value)){ S.phInp=pi; pi.blur(); phMenu(true); return } if(e.target.isConnected&&!e.target.closest('.ph-wrap')) document.querySelectorAll('.ph-menu').forEach(m=>{ m.hidden=true }); if(!e.target.closest('.ph-wrap')) S.phEdit=false });
-document.addEventListener('click',e=>{ document.querySelectorAll('details.ms[open],details.stg-dd[open],details.pipe-dd[open],details.more-dd[open]').forEach(d=>{ if(e.target.isConnected&&(!d.contains(e.target)||(d.classList.contains('more-dd')&&e.target.closest('.pipe-pop button')))) d.open=false }) });
+document.addEventListener('click',e=>{ document.querySelectorAll('details.ms[open],details.stg-dd[open],details.pipe-dd[open],details.more-dd[open],details.clr-dd[open]').forEach(d=>{ if(e.target.isConnected&&(!d.contains(e.target)||(d.classList.contains('more-dd')&&e.target.closest('.pipe-pop button')))) d.open=false }) });
 document.addEventListener('toggle',e=>{ const d=e.target; if(d.classList&&d.classList.contains('ms')&&d.open){ const s=d.querySelector('.ms-search'); if(s) setTimeout(()=>s.focus(),0) } },true);
 let qT; $('#q').addEventListener('input',e=>{ clearTimeout(qT); qT=setTimeout(()=>{ S.q=e.target.value; render(true); searchServer(S.q) },150) });
 
