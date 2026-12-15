@@ -1997,7 +1997,7 @@ function drawBulk(){ const o=S.overlay, n=bulkDeals().length, pid=S.pipe;
   const body={
     pipe:'<label class="f">Воронка и этап<select class="inp" id="bk-v">'+pipelines().filter(p=>pipeOk(p.id)&&p.id!==pid).map(p=>'<optgroup label="'+esc(p.name)+'">'+stagesOf(p.id).map(st=>opt(p.id+'|'+st.id,p.name+' → '+st.name)).join('')+'</optgroup>').join('')+'</select></label>',
     stage:'<label class="f">Новый этап<select class="inp" id="bk-v">'+stagesOf(pid).map(st=>opt(st.id,st.name)).join('')+opt(WON,'Успешно реализовано')+opt(LOST,'Закрыто: отказ')+opt(COLD,'Холодная')+'</select></label>',
-    owner:'<label class="f">Ответственный<select class="inp" id="bk-v">'+team().sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru')).map(m=>opt(m.id,memberName(m.id))).join('')+'</select></label><label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="bk-tasks" checked> Передать и открытые задачи этих сделок</label>',
+    owner:'<label class="f">Ответственный<select class="inp" id="bk-v">'+team().sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru')).map(m=>opt(m.id,memberName(m.id))).join('')+'</select></label><label class="f" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="bk-tasks"> Передать и открытые задачи этих сделок</label>',
     tagadd:'<label class="f">Тег<input class="inp" id="bk-v" list="bk-tags" placeholder="Например: VIP"></label><datalist id="bk-tags">'+allTags().map(t=>'<option value="'+esc(t)+'">').join('')+'</datalist>',
     tagdel:'<label class="f">Убрать тег<select class="inp" id="bk-v">'+[...new Set(bulkDeals().flatMap(d=>d.tags||[]))].map(t=>opt(t,t)).join('')+'</select></label>'
   }[o.op];
@@ -3654,10 +3654,8 @@ async function ownerSave(id,to){ const prev=S.deals[id]; if(!prev||!to||prev.own
   const d=Object.assign({},prev,{owner:to,updatedAt:now()}), txt='Ответственный: '+memberName(prev.owner)+' → '+memberName(to);
   d.notes=(prev.notes||[]).concat([Object.assign({sys:true,by:S.me,at:now(),text:txt},to!==S.me?{kind:'owner',to}:{})]).slice(-300);
   keepMeAsPart(prev,d);
-  // открытые задачи прежнего ответственного по этой сделке переходят вместе со сделкой (сначала задачи — пока права на сделку ещё есть)
-  const tids=Object.keys(S.tasks).filter(k=>{ const t=S.tasks[k]; return t&&t.deal===id&&!t.done&&t.owner===prev.owner }); let tn=0;
-  if(tids.length){ const set={owner:to,movedBy:S.me,movedAt:now()}, r=await bulkPut('tasks',tids.map(k=>({id:k,set}))); tn=r.ok; if(r.ok===tids.length) tids.forEach(k=>{ S.tasks[k]=Object.assign({},S.tasks[k],set) }) }
-  if(await put('deals',id,d)){ S.deals[id]=d; dataChanged(); toast(txt+(tn?' · задач передано: '+tn:'')); renderDealLive(true) } else { const s=$('#d-owner'); if(s) s.value=prev.owner||'' } }
+  // задачи остаются на прежних исполнителях: передать задачу можно только вручную, в самой задаче
+  if(await put('deals',id,d)){ S.deals[id]=d; dataChanged(); toast(txt); renderDealLive(true) } else { const s=$('#d-owner'); if(s) s.value=prev.owner||'' } }
 async function moveDeal(id,stage,pid){ const prev=S.deals[id]; if(!prev) return; pid=pid||dealPipe(prev); if(prev.stage===stage&&dealPipe(prev)===pid) return; if(!can('deals','edit',prev)){ toast('Нет прав на изменение этой сделки'); render(true); return }
   const miss=missingFor(prev,pid,stage);
   if(miss.length){ toast('Нельзя перевести на «'+stageOf(stage).name+'»: заполните '+miss.map(reqLabel).join(', ')); render(true);
