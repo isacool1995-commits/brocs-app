@@ -3543,6 +3543,16 @@ document.addEventListener('paste',async e=>{ const t=e.target; if(!t||t.id!=='wa
   const it=[...((e.clipboardData||{}).items||[])].find(x=>x.kind==='file'&&/^image\//.test(x.type)); if(!it) return; e.preventDefault();
   const f=it.getAsFile(); if(!f) return; if(f.size>4*1024*1024){ toast('Картинка больше 4 МБ'); return }
   toast('Загружаем скриншот…'); try{ waAdd(await waUpload(f,f.type==='image/jpg'?'image/jpeg':f.type)); drawWaFile(); toast('Скриншот прикреплён — нажмите «Отправить»') }catch(err){ toast(err.message) } });
+// Скриншот или файл из буфера (Ctrl+V) в сообщении сотруднику и в примечании (новом и при правке) — прикрепляется как файл
+const PASTE_TO={imText:'im',noteText:'note',noteEdText:'noteEd'};
+document.addEventListener('paste',async e=>{ const t=e.target, p=t&&PASTE_TO[t.id]; if(!p||!S.overlay) return;
+  const fs=[...((e.clipboardData||{}).items||[])].filter(x=>x.kind==='file').map(x=>x.getAsFile()).filter(Boolean); if(!fs.length) return; e.preventDefault();
+  const o=S.overlay; let ok=0;
+  for(const f0 of fs.slice(0,10)){ if(/^note/.test(p)&&(attGet(p)?1:0)+attMore(p).length>=NOTE_MAX_FILES){ toast('В одном примечании — до '+NOTE_MAX_FILES+' файлов'); break }
+    const img=/^image\//.test(f0.type), ext=img?(f0.type.split('/')[1]||'png').replace('jpeg','jpg'):'', stamp=new Date().toLocaleTimeString('ru-RU').replace(/:/g,'-');
+    const f=img&&(!f0.name||/^image\.\w+$/i.test(f0.name))?new File([f0],'Скриншот '+stamp+'.'+ext,{type:f0.type}):f0;
+    toast(img?'Загружаем скриншот…':'Загружаем «'+f.name+'»…'); try{ const up=await waUploadFile(f); if(S.overlay!==o) return; attAdd(p,up); ok++ }catch(err){ toast(err.message) } }
+  if(ok) toast((ok>1?'Прикреплено: '+ok:'Скриншот прикреплён')+' — нажмите «'+(p==='im'?'Отправить':p==='note'?'Добавить примечание':'Сохранить')+'»') });
 // Голосовое: запись с микрофона, WebM/Opus пересобирается в OGG/Opus (так WhatsApp показывает голосовое), затем сразу отправка
 let waRecS=null;
 async function waRec(el){
