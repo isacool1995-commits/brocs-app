@@ -48,10 +48,12 @@ async function lastDealFor(contactId, except) {
   return rows[0] ? { id: rows[0].id, data: rows[0].data } : null;
 }
 
-// Клиент написал, а открытой сделки нет: если последняя закрыта как нереализованная — возвращаем её в первый этап её воронки
-// с прежним ответственным (вместо новой сделки). Успешно реализованные не трогаем — для них создаётся новая.
-async function reopenLost(contactId, chName, at) {
+// Клиент написал, а открытой сделки нет — новую не создаём, берём его последнюю сделку:
+// успешно реализованная остаётся где была (сообщение и уведомление — её ответственному),
+// нереализованная возвращается в первый этап своей воронки с прежним ответственным.
+async function closedDealFor(contactId, chName, at) {
   const deal = await lastDealFor(contactId);
+  if (deal && deal.data.stage === 'won') return deal;
   if (!deal || deal.data.stage !== 'lost') return null;
   const p = await getDoc('pipelines', deal.data.pipeline || 'main') || await getDoc('pipelines', 'main');
   const first = p && Array.isArray(p.stages) && p.stages[0];
@@ -83,4 +85,4 @@ async function ourNumbers() {
 }
 const isOur = (list, phone) => !list.length || list.includes(normPhone(phone));
 
-module.exports = { CHANNELS, ourNumbers, isOur, digits, normPhone, findContact, openDealFor, lastDealFor, reopenLost, firstStage, newDealOwner, newId, sb, getDoc, putDoc };
+module.exports = { CHANNELS, ourNumbers, isOur, digits, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc };

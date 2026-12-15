@@ -2,7 +2,7 @@
 // hook — вебхук Wazzup (сообщения и статусы), send — отправка из сделки, setup — каналы и адрес вебхука (администратор).
 const crypto = require('crypto');
 const { URL_, ANON, SRV, caller, getDoc, putDoc, body, configured, isAdmin, sb } = require('./_sb');
-const { normPhone, findContact, openDealFor, lastDealFor, reopenLost, firstStage, newDealOwner, newId } = require('./_chat');
+const { normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId } = require('./_chat');
 const { notifyDeal } = require('./_push');
 
 const API = 'https://api.wazzup24.com/v3/';
@@ -72,7 +72,7 @@ async function onMessage(m, st) {
   await putDoc('contacts', contact.id, cdata);
   let deal = await openDealFor(contact.id);
   if (!deal && dir === 'out') deal = await lastDealFor(contact.id); // написали клиенту без открытой сделки — в его последнюю, как в amoCRM
-  if (!deal && dir === 'in') deal = await reopenLost(contact.id, NAMES[channel] || channel, now);
+  if (!deal && dir === 'in') deal = await closedDealFor(contact.id, NAMES[channel] || channel, now);
   if (!deal) {
     const owner = await newDealOwner();
     deal = { id: newId(), data: {

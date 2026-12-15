@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const { configured } = require('./_sb');
 const { notifyDeal } = require('./_push');
-const { CHANNELS, ourNumbers, isOur, normPhone, findContact, openDealFor, lastDealFor, reopenLost, firstStage, newDealOwner, newId, sb, getDoc, putDoc } = require('./_chat');
+const { CHANNELS, ourNumbers, isOur, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc } = require('./_chat');
 
 const SECRET = process.env.PROFITBOT_WEBHOOK_SECRET || '';
 
@@ -55,7 +55,7 @@ async function onMessage(ev) {
 
   let deal = await openDealFor(contact.id);
   if (!deal && dir === 'out') deal = await lastDealFor(contact.id); // написали клиенту без открытой сделки — в его последнюю, как в amoCRM
-  if (!deal && dir === 'in') deal = await reopenLost(contact.id, CHANNELS[channel], now);
+  if (!deal && dir === 'in') deal = await closedDealFor(contact.id, CHANNELS[channel], now);
   if (!deal) {
     const owner = await newDealOwner();
     deal = { id: newId(), data: {
