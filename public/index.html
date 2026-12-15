@@ -16,7 +16,7 @@
 <title>Брокс CRM</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Unbounded:wght@600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=PT+Sans:wght@400;700&family=Unbounded:wght@600;700&display=swap">
 <style>
 /* Layout: тёмная навигационная колонка слева, рабочая область справа; воронка прокручивается вбок внутри себя */
 :root{
@@ -724,24 +724,29 @@ body.rail-min .drawer.page{left:0}
 .dleft{overflow-y:auto;background:var(--surface);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:14px;padding:14px 18px 24px}
 .dtop{display:flex;justify-content:flex-end;gap:8px;margin:0 -8px}
 /* Шапка сделки тёмным блоком, как в amoCRM */
-.dhead{background:#2c3e50;color:#fff;margin:-14px -18px 0;padding:12px 18px 14px;display:flex;flex-direction:column;gap:10px}
+.dhead{background:#2e3a46;color:#fff;margin:-14px -18px 0;padding:12px 18px 14px;display:flex;flex-direction:column;gap:10px;font-family:'PT Sans',Arial,sans-serif}
+.dhead .tags-row:empty{display:none}
+.dhead .tag{background:rgba(255,255,255,.12);color:#dce4ec;border-color:transparent;font-family:'PT Sans',Arial,sans-serif}
 .dhead .dtop .btn{color:#cfd8e3}.dhead .dtop .btn.danger{color:#ff8a8f}
-.dhead .dtitle{color:#fff}
+.dhead .dtitle{color:#fff;font-family:'PT Sans',Arial,sans-serif;font-size:24px;font-weight:700;letter-spacing:0}
 .dhead .dtitle:hover,.dhead .dtitle:focus{border-color:rgba(255,255,255,.25);background:rgba(255,255,255,.06)}
 .dhead .dback{color:#cfd8e3}
-.dhead .dmeta{color:#9fb0c2;margin-top:-4px}
+.dhead .dmeta{color:#8a9bab;margin-top:-4px;font-size:13px}
 .dhead .tags-row{margin:0}
 .dhead .stg-head{display:block;cursor:pointer;color:#fff;padding:2px 0}
-.dhead .stg-head small{display:block;color:#9fb0c2;font-size:12.5px}
+.dhead .stg-head small{display:block;color:#8a9bab;font-size:13px}
 .dhead .stg-head b{font-size:15px;font-weight:700}
-.dhead .stg-days{color:#9fb0c2;font-size:13.5px}
-.dhead .stg-arr{color:#9fb0c2;font-size:12px}
+.dhead .stg-days{color:#8a9bab;font-size:14px}
+.dhead .stg-arr{color:#8a9bab;font-size:12px}
 #stageBar .stg-dd>summary.stg-head{display:block;padding:2px 0;min-height:0;font-size:inherit;border-radius:0;background:none;box-shadow:none}
-.stg-prog{display:flex;gap:2px;height:4px;margin-top:6px}
+.stg-prog{display:flex;gap:1px;height:3px;margin-top:6px}
 .stg-prog i{flex:1;border-radius:2px}
 .dhead .stagelbl{margin-top:2px}
 .dhead .stagelbl .btn{color:#ff8a8f}
-.stg-pname{font-size:12px;color:var(--muted);padding:6px 8px 4px;font-weight:600}
+.stg-pname{font-size:13px;color:var(--muted);padding:6px 8px 4px}
+.stg-pop{font-family:'PT Sans',Arial,sans-serif;max-height:min(640px,78vh);width:300px}
+.stg-pop button.stg-it{border-radius:0;margin-bottom:0;font-weight:400;font-size:14px;padding:6px 12px}
+.stg-pop button.stg-it[aria-current="true"]{font-weight:700;box-shadow:none}
 .stg-others{display:flex;flex-direction:column;gap:4px;margin-top:8px;padding-top:6px;border-top:1px solid var(--line)}
 .stg-pop button.stg-other{border:1px solid var(--line);color:var(--muted);font-weight:600}
 .cf-block{display:flex;flex-direction:column;gap:12px;padding-top:12px;border-top:1px solid var(--line)}
@@ -3518,8 +3523,7 @@ function renderDealTags(force){ const box=$('#dTags'), o=S.overlay; if(!box||!o)
   // Теги ставит и убирает только администратор; сотрудники их только видят.
   const ed=isBoss()&&(o.isNew||can('deals','edit',S.deals[o.id])), tags=dealTags();
   box.innerHTML=tags.map(t=>tagHtml(t,ed?'<button type="button" data-a="tag-del" data-v="'+esc(t)+'" aria-label="Убрать тег '+esc(t)+'">×</button>':'')).join('')+
-    (ed?'<input class="tag-inp" id="tagInp" list="tagList" maxlength="30" placeholder="#Добавить тег" aria-label="Добавить тег" autocomplete="off"><datalist id="tagList">'+allTags().filter(t=>!tags.some(x=>x.toLowerCase()===t.toLowerCase())).map(t=>'<option value="'+esc(t)+'">').join('')+'</datalist>'
-      :(tags.length?'':'<span style="color:var(--muted);font-size:12.5px">Без тегов</span>')) }
+    '' } // поле «#Добавить тег» в сделке убрано: теги ставит руководитель через «☑ Выбрать» в списке сделок
 async function setDealTags(tags){ const o=S.overlay; if(!isBoss()){ toast('Теги меняет только администратор'); return false } tags=tags.slice(0,20);
   if(o.isNew){ o.tags=tags; renderDealTags(true); return true }
   const d=Object.assign({},S.deals[o.id],{tags,updatedAt:now()}); const ok=await put('deals',o.id,d); renderDealTags(true); return ok }
