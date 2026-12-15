@@ -3562,8 +3562,7 @@ function renderStageBar(cur){ const box=$('#stageBar'); if(!box) return;
   const o=S.overlay||{}, pid=o.pipe||S.pipe, lbl=stageOf(cur), pname=pipeOf(pid).name, d=!o.isNew&&S.deals[o.id], days=d?stageDays(d):null;
   const st=stagesOf(pid), ci=st.findIndex(x=>x.id===cur), closed=cur===WON||cur===LOST||cur===COLD;
   const bar='<div class="stg-prog" aria-hidden="true">'+st.map((x,i)=>'<i style="background:'+esc(x.color||'#888')+';opacity:'+(closed?(cur===WON?1:.25):i<=ci?1:.22)+'"></i>').join('')+'</div>';
-  box.innerHTML=stageMenu(cur,pname,lbl,days)+bar+
-    '<div class="stagelbl">'+(cur!==LOST?'<button type="button" class="btn sm ghost danger" data-a="stage-pick" data-v="'+LOST+'">Закрыть с отказом</button>':'')+(cur!==COLD?'<button type="button" class="btn sm ghost" style="color:#7fb3ff" data-a="stage-pick" data-v="'+COLD+'">❄ В холодные</button>':'')+'</div>' }
+  box.innerHTML=stageMenu(cur,pname,lbl,days)+bar }
 
 function normPhone(p){ let s=String(p||'').replace(/\D/g,''); if(s.length===11&&s[0]==='8') s='7'+s.slice(1); if(s.length===10) s='7'+s; return s.length>=10?s:'' }
 function lastChannel(dealId){ const cs=dealChat(dealId).filter(c=>c.channel&&c.channel!=='phone').sort((a,b)=>(b.at||'').localeCompare(a.at||'')); return (cs[0]&&cs[0].channel)||'whatsapp' }
