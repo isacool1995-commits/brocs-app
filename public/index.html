@@ -1595,7 +1595,11 @@ async function boot(){
   sb.auth.onAuthStateChange(ev=>{ if(ev==='SIGNED_OUT') location.reload(); if(ev==='PASSWORD_RECOVERY') showLogin('recover') });
   const {data:{session}}=await sb.auth.getSession();
   if(recovering&&session){ try{ history.replaceState(null,'',location.pathname) }catch(e){} showLogin('recover'); return }
-  if(session){ start(session.user); return }
+  if(session){ start(session.user);
+    // Вход могли закрыть с другого устройства или руководитель — тогда сохранённый в браузере вход «мёртвый»: сбрасываем на экран входа.
+    // Нет сети — не выкидываем, только если сервер прямо ответил, что входа больше нет.
+    sb.auth.getUser().then(({error})=>{ if(error&&(error.status===401||error.status===403||/session|jwt|token/i.test(error.message||''))) dropSession() }).catch(()=>{});
+    return }
   let mode='login'; try{ const j=await apiPublic('setup-status'); if(j.needsAdmin) mode='setup' }catch(e){}
   showLogin(mode) }
 async function start(user){
@@ -1640,7 +1644,10 @@ document.addEventListener('submit',async e=>{ const id=e.target.id; if(!['loginF
     const {data,error}=await sb.auth.updateUser({password:p});
     if(error) return lgMsg('Ссылка устарела. Запросите письмо ещё раз.');
     lgMsg('Пароль сохранён.',true); start(data.user) }) });
-async function logout(){ clearTimeout(cacheT); if(S.me) await idbSet('cache:'+S.me,null); try{ await sb.auth.signOut() }catch(e){} location.reload() }
+// «Выйти» — только на этом устройстве: на других компьютерах и телефоне сотрудник остаётся в CRM
+async function logout(){ clearTimeout(cacheT); if(S.me) try{ await idbSet('cache:'+S.me,null) }catch(e){} try{ await sb.auth.signOut({scope:'local'}) }catch(e){} try{ localStorage.removeItem('broks-auth') }catch(e){} location.reload() }
+// Вход в браузере недействителен (закрыт на сервере): стереть его и показать экран входа
+function dropSession(){ try{ localStorage.removeItem('broks-auth') }catch(e){} if(sb) sb.auth.signOut({scope:'local'}).catch(()=>{}).finally(()=>location.reload()); else location.reload() }
 function offline(){ S.mode='local'; S.me='local'; S.members={local:{name:'Вы',role:'Руководитель',access:'r_admin',createdAt:now()}}; render(); restoreOpen() }
 
 // ---------- навигация ----------
