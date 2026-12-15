@@ -3635,7 +3635,10 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
     else if(it.kind==='task'){ const t=it.t, b=bucket(t); const tOpen=o.taskOpen===t.id&&!t.done; h+='<div class="fi task'+(t.done?' done':'')+(tOpen?' open':'')+'" data-a="'+(tOpen?'':'task-inline')+'" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button><div class="grow"><div class="fh">Задача · '+esc(ttl(t.type||'Дело'))+' · '+esc(memberName(t.owner))+'</div><div class="t">'+esc(t.text)+'</div></div><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span>'+(tOpen?taskEditHtml(t):'')+'</div>' }
     else if(it.kind==='msg') h+='<div class="fi note imsg">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>💬 Сотруднику</b> · '+esc(memberName(n.by))+' → '+esc((n.to||[]).map(memberName).join(', '))+' · '+esc(tm(n.at))+((n.to||[]).includes(S.me)&&n.by!==S.me?' · <button type="button" class="lnk" data-a="im-reply" data-id="'+esc(n.by)+'">Ответить</button>':'')+'</div><div class="x">'+esc(n.text)+'</div></div></div>';
     else h+='<div class="fi note">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>📝 Примечание</b> · '+esc(n.by?memberName(n.by):(n.amoBy||'amoCRM'))+' · '+esc(tm(n.at))+' <button type="button" class="pin-btn" data-a="msg-pin" data-kind="note" data-id="'+esc(n.at||'')+'" title="Закрепить примечание">📌</button>'+(can('deals','edit',d)&&n.at?'<span class="nt-acts"><button type="button" class="nt-act" data-a="note-edit" data-id="'+esc(n.at)+'" title="Изменить примечание">✏ Изменить</button><button type="button" class="nt-act del" data-a="note-del" data-id="'+esc(n.at)+'" title="Удалить примечание">🗑 Удалить</button></span>':'')+(n.editBy?' <span class="m">· изменил(а) '+esc(memberName(n.editBy))+'</span>':'')+'</div>'+
-      (o.noteEdit===n.at?'<textarea class="inp pin-ed" id="noteEdText" rows="3" maxlength="4000">'+esc(n.text||'')+'</textarea><div class="crow"><button type="button" class="btn sm primary" data-a="note-save" data-id="'+esc(n.at)+'">Сохранить</button><button type="button" class="btn sm ghost" data-a="note-cancel">Отмена</button></div>':(n.text?'<div class="x">'+esc(n.text)+'</div>':''))+(n.file?attHtml(n.file.url,n.file.type,n.file.name):'')+'</div></div>' });
+      (o.noteEdit===n.at?'<textarea class="inp pin-ed" id="noteEdText" rows="3" maxlength="4000">'+esc(n.text||'')+'</textarea>'+
+        (n.file&&!o.noteEdDrop?'<div class="crow"><span class="pill">'+fileIcon(n.file)+' '+esc(n.file.name||'Файл')+'</span><button type="button" class="btn sm ghost" data-a="note-file-drop" aria-label="Убрать файл из примечания" title="Удалить">×</button></div>':'')+
+        '<div class="crow" id="noteEdFile"></div><div class="crow"><button type="button" class="btn sm primary" data-a="note-save" data-id="'+esc(n.at)+'">Сохранить</button><button type="button" class="btn sm ghost" data-a="note-cancel">Отмена</button>'+attBtns('noteEd')+'</div>'
+        :(n.text?'<div class="x">'+esc(n.text)+'</div>':'')+(n.file?attHtml(n.file.url,n.file.type,n.file.name):''))+'</div></div>' });
   taskDockDraw(o,d);
   const pb=$('#pinBox'), pins=d.pinned||[];
   if(pb){ const pinH=S.pinH==null?(S.pinH=+(localStorage.getItem('broks.pinH')||0)):S.pinH;
@@ -3648,7 +3651,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
   if(playing){ o.feedPending=true; return } o.feedPending=false;
   const fh=h||(o.waOnly?emptyBox('Переписки в WhatsApp пока нет','Напишите клиенту — сообщение уйдёт с выбранного номера.'):'')||emptyBox('Переписки пока нет','Напишите клиенту в WhatsApp или добавьте примечание. Всё сохранится здесь, и команда это увидит.');
   if(feed.__h===fh){ if(forceBottom) wrap.scrollTop=wrap.scrollHeight; return } feed.__h=fh;
-  feed.innerHTML=fh; recRestore();
+  feed.innerHTML=fh; recRestore(); if(o.noteEdit) attDraw('noteEd');
   if(forceBottom||atBottom) wrap.scrollTop=wrap.scrollHeight }
 
 function updateWa(){ const o=S.overlay; const a=$('#waSend'), to=$('#waTo'); if(!a||!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
@@ -3658,10 +3661,13 @@ function updateWa(){ const o=S.overlay; const a=$('#waSend'), to=$('#waTo'); if(
   if(tg.group){ a.href='#'; to.innerHTML='Кому: <b>'+esc(tg.name)+'</b> · в группу WhatsApp'; return }
   to.innerHTML=ph?'Кому: <b class="num">'+esc(fmtPhone(ph))+'</b> · '+esc(tg.name)+(o.waFrom&&(($('#chatChannel')||{}).value||'whatsapp')==='whatsapp'?' · с номера <b class="num">'+esc(fmtPhone(o.waFrom))+'</b>':''):'<span style="color:var(--warn)">Нет телефона. Впишите его в поле «Телефон контакта» слева и сохраните.</span>' }
 // Изменить (text) или удалить (null) примечание сделки по времени создания
-async function noteChange(at,text){ const o=S.overlay; if(!o) return false; let d=S.deals[o.id]; if(!d||!can('deals','edit',d)){ toast('Нет прав менять эту сделку'); return false }
+// fx (при правке): file — новый файл примечания (null — убрать), add — ещё файлы, каждый отдельным примечанием следом
+async function noteChange(at,text,fx){ const o=S.overlay; if(!o) return false; let d=S.deals[o.id]; if(!d||!can('deals','edit',d)){ toast('Нет прав менять эту сделку'); return false }
   if(d._lite){ await loadDealFull(o.id); d=S.deals[o.id] } const ns=(d.notes||[]).slice(), i=ns.findIndex(n=>n.at===at&&!n.sys); if(i<0){ toast('Примечание не найдено — обновите страницу'); return false }
-  if(text==null) ns.splice(i,1); else ns[i]=Object.assign({},ns[i],{text:text.slice(0,4000),editBy:S.me,editAt:now()});
-  const pins=(d.pinned||[]).filter(p=>!(text==null&&p.noteAt===at)).map(p=>p.noteAt===at&&text!=null?Object.assign({},p,{text:text.slice(0,4000),editBy:S.me,editAt:now()}):p);
+  const fset=fx&&fx.file!==undefined, media=f=>f&&f.url?{url:f.url,type:f.type||'',name:f.name||'Файл'}:undefined;
+  if(text==null) ns.splice(i,1); else { ns[i]=Object.assign({},ns[i],{text:text.slice(0,4000),editBy:S.me,editAt:now()}); if(fset){ if(fx.file) ns[i].file=fx.file; else delete ns[i].file } }
+  if(text!=null&&fx&&fx.add&&fx.add.length){ const t0=Date.now(); fx.add.forEach((f,k)=>ns.push({kind:'note',by:S.me,at:new Date(t0+k+1).toISOString(),text:'',file:f})) }
+  const pins=(d.pinned||[]).filter(p=>!(text==null&&p.noteAt===at)).map(p=>{ if(p.noteAt!==at||text==null) return p; const q=Object.assign({},p,{text:text.slice(0,4000),editBy:S.me,editAt:now()}); if(fset){ if(fx.file) q.media=media(fx.file); else delete q.media } return q });
   const del=text==null?{notesDel:(d.notesDel||[]).concat([at]).slice(-500)}:{};
   const ok=await put('deals',o.id,Object.assign({},d,{notes:ns,pinned:pins,updatedAt:now()},del)); if(ok){ S.deals[o.id]=Object.assign({},d,{notes:ns,pinned:pins},del); o.noteEdit=null; o.noteForce=true; renderDealLive(true) } return ok }
 async function logNote(kind,text,extra){ const id=S.overlay.id; const d=JSON.parse(JSON.stringify(S.deals[id]));
@@ -4090,10 +4096,16 @@ const A={
     el.disabled=true; try{ const j=await apiPush('imsg',{deal:o.id,to:[to],text:v,file:f||undefined}); t.value=''; o.imTo=to;
       try{ await attSendMore('im',x=>apiPush('imsg',{deal:o.id,to:[to],text:'',file:x}).then(r=>{ if(r.chat) S.chat[r.chat.id]=r.chat.data })); attSet('im',null) }catch(e){ const m=attMore('im'); attSet('im',m.shift()||null); m.forEach(x=>attAdd('im',x)); toast(e.message) } if(j.chat) S.chat[j.chat.id]=j.chat.data; if(j.parts&&S.deals[o.id]){ S.deals[o.id]=Object.assign({},S.deals[o.id],{parts:j.parts}); toast('Участник добавлен: '+memberName(to)) } dataChanged(); renderDealLive(true); toast('Отправлено: '+memberName(to)+(j.push?' · уведомление пришло на его устройство':'')) }catch(e){ toast(e.message) } el.disabled=false },
   'im-reply':el=>{ const o=S.overlay; if(!o) return; o.imTo=el.dataset.id; const tab=document.querySelector('.ctabs [data-v="im"]'); if(tab) tab.click(); const s=$('#imTo'); if(s) s.value=el.dataset.id; const t=$('#imText'); if(t) t.focus() },
-  'note-edit':el=>{ const o=S.overlay; if(!o) return; o.noteEdit=el.dataset.id; o.noteForce=true; renderDealLive(); const t=$('#noteEdText'); if(t){ t.focus(); t.selectionStart=t.value.length } },
-  'note-cancel':()=>{ const o=S.overlay; if(!o) return; o.noteEdit=null; o.noteForce=true; renderDealLive() },
-  'note-save':async el=>{ const t=$('#noteEdText'); if(!t) return; const v=t.value.trim(); if(!v){ toast('Текст пустой — чтобы убрать примечание, нажмите 🗑'); return } el.disabled=true;
-    if(await noteChange(el.dataset.id,v)) toast('Примечание изменено'); else el.disabled=false },
+  'note-edit':el=>{ const o=S.overlay; if(!o) return; o.noteEdit=el.dataset.id; o.noteEdDrop=false; attSet('noteEd',null); o.noteForce=true; renderDealLive(); const t=$('#noteEdText'); if(t){ t.focus(); t.selectionStart=t.value.length } },
+  'note-cancel':()=>{ const o=S.overlay; if(!o) return; o.noteEdit=null; o.noteEdDrop=false; attSet('noteEd',null); o.noteForce=true; renderDealLive() },
+  'note-file-drop':()=>{ const o=S.overlay; if(!o) return; const t=$('#noteEdText'), v=t?t.value:''; o.noteEdDrop=true; o.noteForce=true; renderDealLive(); const t2=$('#noteEdText'); if(t2) t2.value=v },
+  // Сохранить правку: текст, смайлики, новый файл или голосовое. Если у примечания файла нет — первый новый становится его файлом,
+  // остальные (или все, если файл уже есть) добавляются отдельными примечаниями сразу после него.
+  'note-save':async el=>{ const o=S.overlay, t=$('#noteEdText'); if(!o||!t) return; const v=t.value.trim(), d=S.deals[o.id]||{}, n=(d.notes||[]).find(x=>x.at===el.dataset.id)||{};
+    const keep=n.file&&!o.noteEdDrop?n.file:null, fresh=[attGet('noteEd')].concat(attMore('noteEd')).filter(Boolean), fx={add:[]};
+    if(keep) fx.add=fresh; else { if(fresh.length||o.noteEdDrop) fx.file=fresh.shift()||null; fx.add=fresh }
+    if(!v&&!fx.file&&!keep){ toast('Пустое примечание — добавьте текст или файл. Чтобы убрать примечание, нажмите 🗑'); return } el.disabled=true;
+    if(await noteChange(el.dataset.id,v,fx)){ o.noteEdDrop=false; attSet('noteEd',null); toast('Примечание изменено') } else el.disabled=false },
   'note-del':el=>{ const at=el.dataset.id; confirmBox('Удалить примечание?','Удалить',async()=>{ if(await noteChange(at,null)) toast('Примечание удалено') },'') },
   'note-add':async()=>{ const t=$('#noteText'), f=attGet('note'); const v=t.value.trim(); if(!v&&!f){ t.focus(); return } t.value=''; if(!await logNote('note',v,f?{file:f}:null)){ t.value=v; return }
     try{ await attSendMore('note',async x=>{ if(!await logNote('note','',{file:x})) throw new Error('Не все файлы сохранились — нажмите «Добавить примечание» ещё раз') }); attSet('note',null) }catch(e){ const m=attMore('note'); attSet('note',m.shift()||null); m.forEach(x=>attAdd('note',x)); toast(e.message) } },
