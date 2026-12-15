@@ -1306,3 +1306,16 @@ begin
 end $$;
 revoke all on function public.deals_closed_page(text, text[], text, int) from public, anon;
 grant execute on function public.deals_closed_page(text, text[], text, int) to authenticated;
+
+-- Удалили сделку — удаляем и её задачи (как в amoCRM). Объединение сделок (amo.js mergeInto) переносит задачи
+-- в другую сделку до удаления копии, поэтому их это не касается. Удалённые задачи попадают в 'gone' (docs_gone_log).
+create or replace function public.docs_deal_tasks_del() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if old.col = 'deals' then
+    delete from public.docs where col = 'tasks' and data->>'deal' = old.id;
+  end if;
+  return old;
+end $$;
+drop trigger if exists docs_deal_tasks_del on public.docs;
+create trigger docs_deal_tasks_del after delete on public.docs for each row when (old.col = 'deals') execute function public.docs_deal_tasks_del();
