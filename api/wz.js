@@ -140,12 +140,20 @@ const pgq = v => '"' + String(v).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '
 async function backupPart(after) {
   const zlib = require('zlib'), t0 = Date.now(), out = []; let size = 0, cur = null, done = false;
   if (after) { const i = String(after).indexOf('|'); cur = [String(after).slice(0, i), String(after).slice(i + 1)]; }
+  // Двумя простыми запросами вместо одного с «или»: так база сразу идёт по ключу (col, id) с нужного места.
+  // С «или» она каждый раз перебирала строки от начала таблицы, и к середине копии запрос не успевал (ошибка 500).
+  const sel = '/rest/v1/docs?select=col,id,updated_at,data&limit=1000';
+  const page = async () => {
+    if (!cur) return sb(sel + '&order=col.asc,id.asc');
+    const a = await sb(sel + '&col=eq.' + encodeURIComponent(cur[0]) + '&id=gt.' + encodeURIComponent(cur[1]) + '&order=id.asc');
+    if (!Array.isArray(a.body) || a.body.length) return a;
+    return sb(sel + '&col=gt.' + encodeURIComponent(cur[0]) + '&order=col.asc,id.asc');
+  };
   while (size < 12e6 && Date.now() - t0 < 30000) {
-    const flt = cur ? '&or=' + encodeURIComponent('(col.gt.' + pgq(cur[0]) + ',and(col.eq.' + pgq(cur[0]) + ',id.gt.' + pgq(cur[1]) + '))') : '';
-    const r = await sb('/rest/v1/docs?select=col,id,updated_at,data&order=col.asc,id.asc&limit=1000' + flt);
+    const r = await page();
     if (!Array.isArray(r.body)) throw new Error('База не ответила: ' + r.status);
+    if (!r.body.length) { done = true; break; }
     for (const x of r.body) { const line = JSON.stringify(x); out.push(line); size += line.length; }
-    if (r.body.length < 1000) { done = true; break; }
     const last = r.body[r.body.length - 1]; cur = [last.col, last.id];
   }
   return { gz: zlib.gzipSync(Buffer.from(out.join('\n'), 'utf8')), rows: out.length, next: done ? '' : cur[0] + '|' + cur[1] };
