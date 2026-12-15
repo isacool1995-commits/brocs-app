@@ -3295,7 +3295,7 @@ function fillTpl(t,d){ const c=S.contacts[d.contact]; const nm=c&&c.name?c.name.
   let s=t.split('{сумма}').join(rub(d.budget)).split('{менеджер}').join(memberName(S.me)).split('{ответственный}').join(memberName(d.owner)); s=nm?s.split('{имя}').join(nm):s.replace(/\{имя\},?\s*/g,''); return s.charAt(0).toUpperCase()+s.slice(1) }
 
 // Виджеты сделки, как в amoCRM: каждый — сворачиваемый блок со своим цветом.
-function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), calls=dealChat(o.id).filter(c=>c.type==='call').length, msgs=dealChat(o.id).filter(c=>c.channel==='whatsapp'&&c.type!=='call').length;
+function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), msgs=dealChat(o.id).filter(c=>c.channel==='whatsapp'&&c.type!=='call').length;
   let h='<aside class="dwid" aria-label="Виджеты"><h3>Виджеты</h3>';
   const wzN=wa.filter(n=>waVia(n)==='wazzup'), pbN=wa.filter(n=>waVia(n)==='profitbot');
   const waBlock=(name,bg,nums,extra)=>'<details class="wid" open><summary style="background:'+bg+'"><span style="font-size:19px;letter-spacing:.2px">'+name+'</span></summary><div class="wb">'+
@@ -3303,8 +3303,7 @@ function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), cal
     '<div style="color:var(--muted)">Написать с номера:</div>'+nums.map(n=>'<button type="button" class="btn sm" data-a="ph-wa" data-from="'+esc(n)+'"><i class="wa-ic" aria-hidden="true"></i> '+esc(fmtPhone(n))+'</button>').join('')+'</div></details>';
   if(wzN.length) h+=waBlock('Wazzup','#5CB85C',wzN,'<div style="color:var(--muted)">Сообщений в сделке: '+msgs+'</div><button type="button" class="btn sm wa-btn" data-a="wz-history">Открыть переписку</button>');
   if(pbN.length) h+=waBlock('ProfitBot','#3B5BDB',pbN,wzN.length?'':'<button type="button" class="btn sm wa-btn" data-a="wa-open">Открыть переписку</button>');
-  if(pbxOn()) h+='<details class="wid" open><summary style="background:#2F6FDB">📞 Телефония</summary><div class="wb">'+
-    '<div style="color:var(--muted)">Звонков в сделке: '+calls+'</div>'+(ph?'<button type="button" class="btn sm primary" data-a="pbx-call">Позвонить '+esc(fmtPhone(ph))+'</button>':'<div style="color:var(--warn)">У контакта нет телефона</div>')+'</div></details>';
+  // Виджеты «Телефония» и «Закреплено» убраны по просьбе: звонить — по номеру контакта или кнопке 📞, закреплённое видно вверху ленты
   if(d.lead&&typeof d.lead==='object'){ const L=d.lead, kv=o=>Object.entries(o||{}).map(([k,v])=>'<div><span style="color:var(--muted)">'+esc(k)+':</span> <span style="overflow-wrap:anywhere">'+esc(v)+'</span></div>').join('');
     h+='<details class="wid" open><summary style="background:#7048E8">🌐 Заявка с сайта</summary><div class="wb">'+
       (L.id?'<div><span style="color:var(--muted)">Номер заявки:</span> <span class="num">'+esc(L.id)+'</span></div>':'')+
@@ -3314,7 +3313,6 @@ function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), cal
       kv(L.utm)+kv(L.click_ids)+
       ((L.quiz||[]).length?'<div style="font-weight:700;margin-top:4px">Ответы квиза</div>'+L.quiz.map(x=>'<div><div style="color:var(--muted)">'+esc(x.q)+'</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(x.a||'—')+'</div></div>').join(''):'')+
       '</div></details>' }
-  if((d.pinned||[]).length) h+='<details class="wid"><summary style="background:#C9A227">📌 Закреплено · '+d.pinned.length+'</summary><div class="wb"><button type="button" class="btn sm" data-a="pins-goto">Показать в ленте</button></div></details>';
   if(isBoss()) h+='<button type="button" class="wid-add" data-a="wid-add">+ Добавить виджеты</button>';
   return h+'</aside>' }
 function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.full[o.id])) loadDealFull(o.id); if(o.isNew&&!o.pipe) o.pipe=pipeOf(S.pipe).id; const d=o.isNew?{title:'',budget:'',pipeline:o.pipe,stage:o.stage||stagesOf(o.pipe)[0].id,owner:S.me,contact:o.contact||'',company:'',tags:[]}:S.deals[o.id];
