@@ -247,6 +247,19 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .dial-act{display:flex;gap:8px}
 .dial-act .dial-go{flex:1;background:#2F9E44;color:#fff;border-color:#2F9E44}
 .dial-pad small{color:var(--muted);font-size:11.5px;text-align:center;line-height:1.3}
+.dial-pad.wide{width:340px;max-width:calc(100vw - 24px)}
+.dial-tabs{display:flex}.dial-tabs button{flex:1}
+.dc-list{display:flex;flex-direction:column;max-height:min(360px,45vh);overflow-y:auto;margin:0 -4px}
+.dc-row{display:flex;align-items:center;gap:6px;padding:6px 4px;border-bottom:1px solid var(--line)}
+.dc-row:last-child{border-bottom:0}
+.dc-ic{font-style:normal;font-weight:800;width:18px;text-align:center;color:var(--muted);flex:none}
+.dc-ic.miss{color:var(--bad)}
+.dc-main{flex:1;min-width:0;border:0;background:none;padding:2px 0;text-align:left;cursor:pointer;font:inherit;color:var(--fg)}
+.dc-main b,.dc-main small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dc-main small{color:var(--muted);font-size:11.5px;text-align:left}
+.dc-main:hover b{color:var(--accent)}
+.dc-call{border:0;background:none;cursor:pointer;font-size:16px;padding:4px;flex:none}
+.dc-empty{margin:8px 0;color:var(--muted);text-align:center;font-size:13px}
 @media (max-width:760px){#dialW{bottom:140px}}
 .parts{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .parts .part{display:inline-flex;align-items:center;gap:4px}
@@ -3805,13 +3818,45 @@ function confirmBox(text,yesLabel,onYes,note){ if(note==null) note='Это де�
 function dialDraw(){ let w=document.getElementById('dialW'); const on=!!S.me&&!!sb;
   if(!on){ if(w) w.remove(); S.dialOpen=false; return }
   if(!w){ w=document.createElement('div'); w.id='dialW'; document.body.appendChild(w); dialPlace(w) }
-  const key=(S.dialOpen?'1':'0')+'|'+SIP.state; if(w.dataset.k===key) return; w.dataset.k=key; // перерисовка только при смене состояния — иначе сбивается набор
+  const tab=S.dialTab||'pad', key=(S.dialOpen?'1':'0')+'|'+SIP.state+'|'+tab+'|'+(S.myCallsV||0); if(w.dataset.k===key) return; w.dataset.k=key; // перерисовка только при смене состояния — иначе сбивается набор
   const keys=['1','2','3','4','5','6','7','8','9','*','0','#'];
+  const tabs='<div class="seg dial-tabs"><button type="button" data-a="dial-tab" data-v="pad" aria-pressed="'+(tab==='pad')+'">Набор</button><button type="button" data-a="dial-tab" data-v="calls" aria-pressed="'+(tab==='calls')+'">Мои звонки</button></div>';
   w.innerHTML='<button type="button" class="dial-fab'+(S.dialOpen?' on':'')+'" data-a="dial-toggle" title="Набрать номер · можно перетащить" aria-label="Набрать номер">'+(S.dialOpen?'✕':'📞')+'</button>'+
-    (S.dialOpen?'<div class="dial-pad" role="dialog" aria-label="Набрать номер"><input class="inp num" id="dialNum" inputmode="tel" placeholder="+7 7__ ___ __ __" value="'+esc(S.dialNum||'')+'">'+
+    (S.dialOpen&&tab==='calls'?'<div class="dial-pad wide" role="dialog" aria-label="Мои звонки">'+tabs+myCallsHtml()+'</div>':'')+
+    (S.dialOpen&&tab==='pad'?'<div class="dial-pad" role="dialog" aria-label="Набрать номер">'+tabs+'<input class="inp num" id="dialNum" inputmode="tel" placeholder="+7 7__ ___ __ __" value="'+esc(S.dialNum||'')+'">'+
       '<div class="dial-keys">'+keys.map(k=>'<button type="button" data-a="dial-key" data-v="'+k+'">'+k+'</button>').join('')+'</div>'+
       '<div class="dial-act"><button type="button" class="btn sm ghost" data-a="dial-back" title="Стереть">⌫</button><button type="button" class="btn sm dial-go" data-a="dial-call">📞 Позвонить</button></div>'+
       '<small>'+(SIP.state==='on'?'Звонок пойдёт через телефон в браузере':'Сначала зазвонит ваш внутренний номер, затем — набранный')+'</small></div>':'') }
+// «Мои звонки» в кнопке звонка: последние звонки сотрудника (его внутренний номер или он сам звонил из браузера)
+// и пропущенные по его сделкам. Клик — сделка клиента; сделки нет — создать новую с этим номером.
+async function loadMyCalls(){ if(!sb||S.myCallsLoading) return; S.myCallsLoading=true;
+  try{ const ext=myExt(), ors=['data->>by.eq.'+S.me,'and(data->>owner.eq.'+S.me+',data->call->>missed.eq.true)'].concat(ext?['data->call->>ext.eq.'+ext]:[]);
+    // только за 30 дней: без границы база перебирала бы всю историю звонков у тех, у кого звонков мало
+    const since=new Date(Date.now()-30*864e5).toISOString();
+    const {data,error}=await sb.from('docs').select('id,data').eq('col','chat').eq('data->>type','call').gte('data->>at',since).or(ors.join(',')).order('data->>at',{ascending:false}).limit(30);
+    if(error) throw error; const rows=(data||[]).map(r=>Object.assign({id:r.id},r.data));
+    const miss=rows.map(r=>r.deal).filter(id=>id&&!S.deals[id]); if(miss.length){ try{ Object.assign(S.deals,await loadByIds('deals',miss)) }catch(e){} }
+    S.myCalls=rows; S.myCallsErr='' }
+  catch(e){ S.myCallsErr=e.message||'Не удалось загрузить звонки' }
+  S.myCallsLoading=false; S.myCallsV=(S.myCallsV||0)+1; dialDraw() }
+// Сделка по номеру: сначала та, что указана в звонке, затем открытая (или последняя) сделка контакта с этим номером
+// Контакты по номеру — один проход по базе контактов на одну отрисовку списка
+function phoneIdx(){ if(S.phIdx&&S.phIdx.v===VIS) return S.phIdx.m; const m={}; list('contacts').forEach(x=>{ const p=normPhone(x.phoneNorm||x.phone); if(p) (m[p]=m[p]||[]).push(x) }); S.phIdx={v:VIS,m}; return m }
+function dealForCall(c){ if(c.deal&&S.deals[c.deal]) return c.deal; const ph=normPhone((c.call||{}).phone||'');
+  if(!ph) return ''; const cs=new Set((phoneIdx()[ph]||[]).map(x=>x.id)); if(!cs.size) return '';
+  const ds=list('deals').filter(d=>dealContacts(d).some(id=>cs.has(id))).sort((a,b)=>(isOpen(b)-isOpen(a))||String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
+  return ds[0]?ds[0].id:'' }
+function myCallsHtml(){ if(!S.myCalls&&!S.myCallsErr){ loadMyCalls(); return '<p class="dc-empty">Загружаем звонки…</p>' }
+  if(S.myCallsErr&&!S.myCalls) return '<p class="dc-empty">'+esc(S.myCallsErr)+'</p>';
+  const rows=S.myCalls||[]; if(!rows.length) return '<p class="dc-empty">За 30 дней звонков нет</p>';
+  return '<div class="dc-list">'+rows.map(c=>{ const k=c.call||{}, ph=normPhone(k.phone||''), did=dealForCall(c), d=did&&S.deals[did];
+    const ct=ph&&(phoneIdx()[ph]||[])[0], name=(d&&d.title)||(ct&&ct.name)||(ph?fmtPhone(ph):'Номер скрыт');
+    const ic=k.missed?'<i class="dc-ic miss" title="Пропущенный">↙</i>':c.dir==='in'?'<i class="dc-ic" title="Входящий">↙</i>':'<i class="dc-ic" title="Исходящий">↗</i>';
+    const sub=[ph?fmtPhone(ph):'',fmtDate(c.at,true),k.missed?'пропущен':k.talk?fmtDur(k.talk):'не дозвонились'].filter(Boolean).join(' · ');
+    return '<div class="dc-row">'+ic+'<button type="button" class="dc-main" data-a="mycall-open" data-id="'+esc(c.id)+'" title="'+esc(d?'Открыть сделку':'Сделки нет — создать')+'"><b>'+esc(name)+'</b><small>'+esc(sub)+'</small></button>'+
+      (d?'':'<button type="button" class="btn sm" data-a="mycall-open" data-id="'+esc(c.id)+'">+ Сделка</button>')+
+      (ph?'<button type="button" class="dc-call" data-a="mycall-dial" data-v="'+esc(ph)+'" title="Позвонить" aria-label="Позвонить '+esc(fmtPhone(ph))+'">📞</button>':'')+'</div>' }).join('')+'</div>'+
+    '<button type="button" class="btn sm ghost" data-a="mycall-reload">↻ Обновить</button>' }
 // Место кнопки: {r,b} — отступ от правого и нижнего края; перетаскивание с порогом 5 px, чтобы клик оставался кликом
 function dialPos(){ try{ return JSON.parse(localStorage.getItem('broks.dialPos')||'null') }catch(e){ return null } }
 function dialPlace(w){ const p=dialPos(); if(!p) return; w.style.right=Math.max(4,Math.min(innerWidth-60,p.r))+'px'; w.style.bottom=Math.max(4,Math.min(innerHeight-60,p.b))+'px' }
@@ -4061,6 +4106,16 @@ const A={
   'wa-rec':el=>waRec(el),
   'part-del':el=>dealParts(null,el.dataset.id),
   'dial-toggle':()=>{ S.dialOpen=!S.dialOpen; if(S.dialOpen){ const o=S.overlay, d=o&&o.kind==='deal'&&S.deals[o.id], p=d&&dealPhone(d); if(p&&!S.dialNum) S.dialNum='+'+p } dialDraw(); if(S.dialOpen){ const i=$('#dialNum'); if(i){ i.focus(); i.setSelectionRange(i.value.length,i.value.length) } } },
+  'dial-tab':el=>{ S.dialTab=el.dataset.v; if(S.dialTab==='calls') S.myCalls=null; dialDraw() },
+  'mycall-reload':()=>{ S.myCalls=null; S.myCallsErr=''; dialDraw() },
+  'mycall-dial':el=>{ S.dialNum='+'+el.dataset.v; S.dialTab='pad'; dialDraw(); padCall() },
+  'mycall-open':el=>{ const c=(S.myCalls||[]).find(x=>x.id===el.dataset.id); if(!c) return; const did=dealForCall(c);
+    S.dialOpen=false; dialDraw();
+    if(did){ openOverlay({kind:'deal',id:did}); return }
+    // Сделки нет: новая сделка, номер уже вписан (контакт с этим номером подставится, если он есть)
+    const ph=normPhone((c.call||{}).phone||''), ct=ph&&(phoneIdx()[ph]||[])[0];
+    openOverlay({kind:'deal',isNew:true,contact:ct?ct.id:''});
+    if(ph&&!ct) setTimeout(()=>{ const i=$('#d-cphone'); if(i){ i.value='+'+ph; i.dispatchEvent(new Event('input',{bubbles:true})) } },0) },
   'dial-key':el=>{ const i=$('#dialNum'); S.dialNum=((i&&i.value)||'')+el.dataset.v; if(i){ i.value=S.dialNum; i.focus() } },
   'dial-back':()=>{ const i=$('#dialNum'); S.dialNum=((i&&i.value)||'').slice(0,-1); if(i){ i.value=S.dialNum; i.focus() } },
   'dial-call':()=>padCall(),
