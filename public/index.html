@@ -1341,6 +1341,9 @@ function pipeOf(id){ const ps=pipelines(); return ps.find(p=>p.id===id)||ps[0] }
 function stagesOf(pid){ const p=pipeOf(pid); return p.stages&&p.stages.length?p.stages:DEFAULT_STAGES }
 const stages=()=>stagesOf(S.pipe);
 const dealPipe=d=>(d.pipeline&&pipelines().some(p=>p.id===d.pipeline))?d.pipeline:MAIN;
+// «Все сделки»: выбор помним в этом браузере
+function allPipes(v){ if(v!==undefined){ S.allPipesOn=!!v; try{ localStorage.setItem('broks.allPipes',v?'1':'') }catch(e){} }
+  else if(S.allPipesOn===undefined){ try{ S.allPipesOn=localStorage.getItem('broks.allPipes')==='1' }catch(e){ S.allPipesOn=false } } return !!S.allPipesOn }
 function setPipe(id){ S.pipe=id; try{ localStorage.setItem('broks.pipe',id) }catch(e){} setTimeout(syncHash,0) }
 function stageOf(id){ if(id===WON) return {id:WON,name:'Успешно',color:'var(--ok)'}; if(id===LOST) return {id:LOST,name:'Отказ',color:'var(--bad)'}; if(id===COLD) return {id:COLD,name:'Холодная',color:'#4F86C6'};
   for(const p of pipelines()){ const s=(p.stages&&p.stages.length?p.stages:DEFAULT_STAGES).find(s=>s.id===id); if(s) return s } return {id,name:'Без этапа',color:'#7A869A'} }
@@ -2189,13 +2192,15 @@ function vDeals(){
   const vp=pipelines().filter(p=>pipeOk(p.id));
   if(!vp.length) return '<div class="vh"><h1>Сделки</h1></div><div class="panel">'+emptyBox('Нет доступных воронок','Попросите руководителя открыть вам доступ к воронке.')+'</div>';
   const pid=(vp.find(p=>p.id===S.pipe)||vp[0]).id; S.pipe=pid;
-  const srch=S.q.trim().length>=2, df0=dfGet(); if(!srch) closedWant(pid,df0);
-  const deals=srch?dfApply(vis('deals').filter(dealMatches),Object.assign({},df0,{preset:'all',stages:[]})):dfApply(vis('deals').filter(d=>dealPipe(d)===pid).filter(dealMatches)), conds=dfConds(df0);
+  // «Все сделки» — все доступные воронки сразу, только списком (у каждой воронки свои этапы)
+  const all=allPipes(); if(all) S.dealsMode='list';
+  const srch=S.q.trim().length>=2, df0=dfGet(); if(!srch) (all?vp.map(p=>p.id):[pid]).forEach(x=>closedWant(x,df0));
+  const deals=srch?dfApply(vis('deals').filter(dealMatches),Object.assign({},df0,{preset:'all',stages:[]})):dfApply(vis('deals').filter(d=>all?pipeOk(dealPipe(d)):dealPipe(d)===pid).filter(dealMatches)), conds=dfConds(df0);
   const shown=S.dealsMode==='board'&&!srch?deals.filter(isOpen):deals;
-  let h='<div class="dh">'+pipeSwitch(pid)+'<span class="dh-sum num">'+shown.length+' '+plural(shown.length,'сделка','сделки','сделок')+': '+rub(shown.reduce((s,d)=>s+(+d.budget||0),0))+'</span>'+
+  let h='<div class="dh">'+pipeSwitch(pid,all)+'<span class="dh-sum num">'+shown.length+' '+plural(shown.length,'сделка','сделки','сделок')+': '+rub(shown.reduce((s,d)=>s+(+d.budget||0),0))+'</span>'+
     '<div class="dh-r">'+(S.bulk?'':'<button type="button" class="btn" data-a="bulk-on" title="Отметить несколько сделок и изменить их разом">☑ Выбрать</button>')+'<div class="seg" aria-label="Вид"><button data-a="deals-mode" data-v="board" aria-pressed="'+(S.dealsMode==='board')+'">▥ Воронка</button><button data-a="deals-mode" data-v="list" aria-pressed="'+(S.dealsMode==='list')+'">☰ Список</button></div>'+moreMenu()+'<button class="btn primary" data-a="new-deal">+ Новая сделка</button></div></div>';
   const df=dfGet();
-  if(!srch) h+=dealStats(pid,df);
+  if(!srch) h+=dealStats(all?'*':pid,df);
   if(df.preset!=='open'||S.q.trim()) h+='<div class="df-sum"><button type="button" class="pill ok" data-a="df-toggle" style="border:0;cursor:pointer">'+esc(dfLabel())+'</button>'+conds.map(c=>'<span class="pill">'+esc(c)+'</span>').join('')+
     (S.q.trim()?'<span class="pill">Поиск: '+esc(S.q.trim())+'</span>':'')+'<span class="num" style="color:var(--muted);font-weight:600">'+deals.length+' '+plural(deals.length,'сделка','сделки','сделок')+' · '+rub(deals.reduce((s,d)=>s+(+d.budget||0),0))+'</span>'+(S.closedLoading&&S.closedLoading.pid===pid?'<span class="pill">⏳ Загружаем старые закрытые сделки…</span>':'')+'<button type="button" class="btn sm ghost" data-a="df-clear">Сбросить</button></div>';
   if(srch) h+='<p class="set-hint" style="margin:0 0 8px">Поиск по всем воронкам, включая закрытые сделки'+(S.searching?' · ищем в архиве…':'')+'</p>';
@@ -2213,7 +2218,7 @@ function vDeals(){
 // Сводка воронки (открытые сделки): задачи на сегодня, без задач, просроченные, новые сегодня / вчера, прогноз продаж.
 // Нажатие показывает эти сделки (тот же фильтр, что «Фильтр» → Задачи / Создана), повторное — снимает.
 const DSTAT={today:{tasks:'today'},none:{tasks:'none'},over:{tasks:'overdue'},newT:{created:'today'},newY:{created:'yesterday'},fc:{bmin:'1'}};
-function dealStats(pid,df){ const ds=vis('deals').filter(d=>dealPipe(d)===pid&&isOpen(d)), by={}, now=new Date(), t1=dayStart(1), t0=dayStart(), y0=dayStart(-1);
+function dealStats(pid,df){ const ds=vis('deals').filter(d=>(pid==='*'?pipeOk(dealPipe(d)):dealPipe(d)===pid)&&isOpen(d)), by={}, now=new Date(), t1=dayStart(1), t0=dayStart(), y0=dayStart(-1);
   vis('tasks').forEach(t=>{ if(!t.done&&t.deal) (by[t.deal]=by[t.deal]||[]).push(t) });
   let today=0, none=0, over=0, nT=0, nY=0, fcN=0, fcS=0;
   ds.forEach(d=>{ const ts=by[d.id]||[]; if(!ts.length) none++; if(ts.some(t=>bucket(t)==='today')) today++; if(ts.some(t=>bucket(t)==='overdue')) over++;
@@ -2225,9 +2230,10 @@ function dealStats(pid,df){ const ds=vis('deals').filter(d=>dealPipe(d)===pid&&i
     '<span class="s-new"><small>Новых сегодня / вчера:</small><b class="num"><button type="button" data-a="dstat" data-v="newT" aria-pressed="'+on('newT')+'" style="font-size:20px;font-weight:700;color:var(--muted)">'+nT+'</button> / <button type="button" data-a="dstat" data-v="newY" aria-pressed="'+on('newY')+'" style="font-size:20px;font-weight:700;color:var(--muted)">'+nY+'</button></b></span>'+
     b('fc','s-fc','Прогноз продаж:',fcN+' '+plural(fcN,'сделка','сделки','сделок')+': '+rub(fcS))+'</div>' }
 // Название воронки в заголовке открывает список воронок, как в amoCRM.
-function pipeSwitch(pid){ const cur=pipeOf(pid);
-  return '<details class="pipe-dd"><summary title="Сменить воронку"><h1>'+esc(cur.name)+'</h1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="pipe-pop" role="menu">'+
-    pipelines().filter(p=>pipeOk(p.id)).map(p=>'<button type="button" data-a="pipe-pick" data-v="'+esc(p.id)+'" aria-current="'+(p.id===pid)+'"><span>'+esc(p.name)+'</span><span class="num">'+vis('deals').filter(d=>dealPipe(d)===p.id&&isOpen(d)).length+'</span></button>').join('')+
+function pipeSwitch(pid,all){ const cur=pipeOf(pid);
+  return '<details class="pipe-dd"'+(S.pipeDD?' open':'')+'><summary title="Сменить воронку"><h1>'+esc(all?'Все сделки':cur.name)+'</h1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="pipe-pop" role="menu">'+
+    pipelines().filter(p=>pipeOk(p.id)).map(p=>'<button type="button" data-a="pipe-pick" data-v="'+esc(p.id)+'" aria-current="'+(!all&&p.id===pid)+'"><span>'+esc(p.name)+'</span><span class="num">'+vis('deals').filter(d=>dealPipe(d)===p.id&&isOpen(d)).length+'</span></button>').join('')+
+    '<button type="button" data-a="pipe-all" aria-current="'+!!all+'"><span>Все сделки</span><span class="num">'+vis('deals').filter(d=>pipeOk(dealPipe(d))&&isOpen(d)).length+'</span></button>'+
     (isBoss()?'<hr><button type="button" data-a="pipe-add">+ Новая воронка</button><button type="button" data-a="nav" data-v="setup">⚙ Настроить воронки</button>':'')+'</div></details>' }
 function pipeTabs(pid,counts){ return '<div class="pipes" role="tablist" aria-label="Воронки">'+pipelines().filter(p=>pipeOk(p.id)).map(p=>'<button role="tab" class="btn sm'+(p.id===pid?' primary':'')+'" aria-selected="'+(p.id===pid)+'" data-a="pipe-pick" data-v="'+esc(p.id)+'">'+esc(p.name)+(counts?' <span class="num" style="opacity:.7">'+vis('deals').filter(d=>dealPipe(d)===p.id&&isOpen(d)).length+'</span>':'')+'</button>').join('')+(isBoss()?'<button class="btn sm ghost" data-a="pipe-add">+ Воронка</button>':'')+'</div>' }
 // Что показывать на карточке в воронке — настраивает руководитель для всей команды.
@@ -4448,7 +4454,8 @@ const A={
   'stage-go':el=>{ const o=S.overlay, p=el.dataset.p, v=el.dataset.v; const dd=el.closest('details'); if(dd) dd.open=false;
     if(o.isNew){ o.pipe=p; const ps=$('#d-pipe'); if(ps) ps.value=p; const s=$('#d-stage'); s.innerHTML=stageOptions(p,v); s.value=v; renderStageBar(v) } else moveDeal(o.id,v,p) },
   'stage-pick':el=>{ const o=S.overlay; const v=el.dataset.v; $('#d-stage').value=v; if(o.isNew||o.pipe!==dealPipe(S.deals[o.id])) renderStageBar(v); else moveDeal(o.id,v) },
-  'pipe-pick':el=>{ setPipe(el.dataset.v); render(true) },
+  'pipe-pick':el=>{ S.pipeDD=false; allPipes(false); setPipe(el.dataset.v); render(true) },
+  'pipe-all':()=>{ S.pipeDD=false; allPipes(true); render(true) },
   'pipe-add':async()=>{ if(!isBoss()) return; const id='p_'+newId(); const ord=Math.max(0,...pipelines().map(p=>p.order||0))+1;
     const ok=await put('pipelines',id,{name:'Новая воронка',order:ord,createdAt:now(),stages:[{id:'s_'+newId()+'a',name:'Новая заявка',color:'#5B7CE6'},{id:'s_'+newId()+'b',name:'В работе',color:'#D59A1F'},{id:'s_'+newId()+'c',name:'Готово к закрытию',color:'#1C9E7E'}]});
     if(ok){ setPipe(id); go('setup'); toast('Воронка создана. Задайте ей название и этапы'); setTimeout(()=>{ const i=$('#pipe-name'); if(i){ i.focus(); i.select() } },60) } },
@@ -4656,7 +4663,7 @@ const A={
   'gen-pass':el=>{ const i=$('#'+(el.dataset.t||'m-pass')); if(i){ i.value=genPass(); i.focus(); i.select() } },
   logout:()=>logout(),
   'lg-mode':el=>showLogin(el.dataset.v),
-  'deals-mode':el=>{ S.dealsMode=el.dataset.v; render(true); syncHash() },
+  'deals-mode':el=>{ S.dealsMode=el.dataset.v; if(S.dealsMode==='board') allPipes(false); render(true); syncHash() },
   'deals-status':el=>{ S.dealsStatus=el.dataset.v; render(true) },
   'dial-st-all':()=>{ const D=dialState(), pid=D.f.pipe||dealPipe({pipeline:S.pipe})||MAIN; D.f.stages=stagesOf(pid).filter(x=>x.id!==WON&&x.id!==LOST).map(x=>x.id); D.found=null; dialSave(); render(true) },
   'dial-st-none':()=>{ const D=dialState(); D.f.stages=[]; D.found=null; dialSave(); render(true) },
@@ -4924,7 +4931,7 @@ document.addEventListener('click',e=>{ const pi=e.target.closest&&e.target.close
   if(pi&&S.phEdit&&S.phInp!==pi) S.phEdit=false;
   if(pi&&!S.phEdit&&normPhone(pi.value)){ S.phInp=pi; pi.blur(); phMenu(true); return } if(e.target.isConnected&&!e.target.closest('.ph-wrap')) document.querySelectorAll('.ph-menu').forEach(m=>{ m.hidden=true }); if(!e.target.closest('.ph-wrap')) S.phEdit=false });
 document.addEventListener('click',e=>{ document.querySelectorAll('details.ms[open],details.stg-dd[open],details.pipe-dd[open],details.more-dd[open],details.clr-dd[open],details.cmode-dd[open]').forEach(d=>{ if(e.target.isConnected&&(!d.contains(e.target)||(d.classList.contains('more-dd')&&e.target.closest('.pipe-pop button')))) d.open=false }) });
-document.addEventListener('toggle',e=>{ const d=e.target; if(d.classList&&d.classList.contains('ms')&&d.open){ const s=d.querySelector('.ms-search'); if(s) setTimeout(()=>s.focus(),0) } },true);
+document.addEventListener('toggle',e=>{ const d=e.target; if(d.classList&&d.classList.contains('pipe-dd')) S.pipeDD=d.open; if(d.classList&&d.classList.contains('ms')&&d.open){ const s=d.querySelector('.ms-search'); if(s) setTimeout(()=>s.focus(),0) } },true);
 let qT; $('#q').addEventListener('input',e=>{ clearTimeout(qT); qT=setTimeout(()=>{ S.q=e.target.value; render(true); searchServer(S.q) },150) });
 
 // Задачу перенесли в «На сегодня» или «На завтра»: дата меняется, время остаётся прежним
