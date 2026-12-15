@@ -2115,7 +2115,7 @@ function moreMenu(){ const k=dsGet();
 // Массовые действия: отмеченные сделки и панель внизу экрана
 function bulkBar(){ const b=$('#bulkBar'); if(!b) return; if(!S.bulk||S.view!=='deals'){ b.innerHTML=''; return } const n=S.bulk.size;
   b.innerHTML='<div class="bulkbar" role="toolbar" aria-label="Массовые действия"><b class="num">Выбрано: '+n+'</b><button type="button" class="btn sm" data-a="bulk-all">Выбрать все</button><span class="bk-n">первые <input class="inp num" id="bkN" type="number" min="1" placeholder="N" aria-label="Сколько сделок выбрать"><button type="button" class="btn sm" data-a="bulk-first">Выбрать</button></span>'+
-    (n?'<button type="button" class="btn sm" data-a="bulk-op" data-v="stage">Сменить этап</button><button type="button" class="btn sm" data-a="bulk-op" data-v="pipe">В другую воронку</button><button type="button" class="btn sm" data-a="bulk-op" data-v="owner">Ответственный</button><button type="button" class="btn sm" data-a="bulk-op" data-v="tagadd">+ Тег</button><button type="button" class="btn sm" data-a="bulk-op" data-v="tagdel">− Тег</button><button type="button" class="btn sm" data-a="deals-export" data-sel="1">Экспорт</button>'+(isBoss()&&n>1?'<button type="button" class="btn sm" data-a="bulk-merge">⧉ Объединить</button>':'')+(can('deals','del',{owner:S.me})?'<button type="button" class="btn sm danger" data-a="bulk-del">Удалить</button>':'')+'':'')+
+    (n?'<button type="button" class="btn sm" data-a="bulk-op" data-v="stage">Сменить этап</button><button type="button" class="btn sm" data-a="bulk-op" data-v="pipe">В другую воронку</button><button type="button" class="btn sm" data-a="bulk-op" data-v="owner">Ответственный</button><button type="button" class="btn sm" data-a="bulk-op" data-v="tagadd">+ Тег</button>'+(isBoss()?'<button type="button" class="btn sm" data-a="bulk-op" data-v="tagdel">− Тег</button>':'')+'<button type="button" class="btn sm" data-a="deals-export" data-sel="1">Экспорт</button>'+(isBoss()&&n>1?'<button type="button" class="btn sm" data-a="bulk-merge">⧉ Объединить</button>':'')+(can('deals','del',{owner:S.me})?'<button type="button" class="btn sm danger" data-a="bulk-del">Удалить</button>':'')+'':'')+
     '<button type="button" class="btn sm ghost" data-a="bulk-off">Готово</button></div>' }
 function bulkDeals(){ return [...(S.bulk||[])].filter(id=>S.deals[id]).map(id=>Object.assign({id},S.deals[id])) }
 // Объединение выбранных сделок: какую оставить
@@ -4248,8 +4248,9 @@ const A={
       try{ const m=await loadByIds('deals',[keep]); Object.assign(S.deals,m); const d=S.deals[keep]; const cs=d?[d.contact].concat(d.contacts||[]).filter(x=>x&&!S.contacts[x]):[]; if(cs.length) Object.assign(S.contacts,await loadByIds('contacts',cs)) }catch(e){}
       dataChanged(); S.bulk=null; bulkBar(); toast('Объединено сделок: '+(j.merged+1)); openOverlay({kind:'deal',id:keep}) }
     catch(e){ toast(e.message); el.disabled=false; el.textContent='Объединить' } },
-  'bulk-op':el=>{ if(!S.bulk||!S.bulk.size) return; openOverlay({kind:'bulk',op:el.dataset.v}) },
+  'bulk-op':el=>{ if(!S.bulk||!S.bulk.size) return; if(el.dataset.v==='tagdel'&&!isBoss()){ toast('Удалять теги может только администратор'); return } openOverlay({kind:'bulk',op:el.dataset.v}) },
   'bulk-apply':async el=>{ const o=S.overlay, v=(($('#bk-v')||{}).value||'').trim(); if(!v){ toast('Выберите значение'); return }
+    if(o.op==='tagdel'&&!isBoss()){ toast('Удалять теги может только администратор'); return }
     el.disabled=true; const ds=bulkDeals(), rows=[], upd={}; let ok=0, skip=0, i=0;
     for(const d0 of ds){ i++; el.textContent='Сохраняем '+i+' из '+ds.length+'…';
       if(!can('deals','edit',d0)){ skip++; continue } const d=JSON.parse(JSON.stringify(S.deals[d0.id]));
