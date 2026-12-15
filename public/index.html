@@ -648,6 +648,18 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 .card .bt .tag{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;max-width:110px}
 .card .dot{margin-left:auto;flex:0 0 auto;width:7px;height:7px;border-radius:50%;background:var(--muted)}
 .card .dot.warn{background:#F0A020}.card .dot.bad{background:#E5484D}.card .dot.ok{background:#2EAD67}
+.card .tmark{margin-left:auto;flex:0 0 auto;display:inline-flex;align-items:center;gap:4px;font-size:12px}
+.card .tmark .dot{margin:0}
+.card .tmark.bad b{color:#E5484D;font-weight:700}
+.card .tmark.none{color:#D9A400;font-weight:600}
+/* Сводка над доской, как в amoCRM: нажать — показать эти сделки */
+.dstat{display:flex;flex-wrap:wrap;gap:6px 28px;align-items:flex-end;padding:4px 2px 12px;border-bottom:1px solid var(--line);margin-bottom:10px}
+.dstat button{border:0;background:none;padding:2px 0;text-align:left;cursor:pointer;font:inherit;color:inherit;border-bottom:2px solid transparent}
+.dstat button[aria-pressed="true"]{border-bottom-color:var(--accent)}
+.dstat small{display:block;color:var(--muted);font-size:12px}
+.dstat b{font-size:20px;font-weight:700}
+.dstat .s-today b{color:#2EAD67}.dstat .s-none b{color:#D9A400}.dstat .s-over b{color:#E5484D}.dstat .s-new b{color:var(--muted)}
+.dstat .s-fc{margin-left:auto;text-align:right}
 .card .ct time{margin-left:auto;font-size:11.5px;color:var(--muted);white-space:nowrap}
 .card .b{font-weight:800}
 .card .m{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -2121,6 +2133,7 @@ function vDeals(){
   let h='<div class="dh">'+pipeSwitch(pid)+'<span class="dh-sum num">'+shown.length+' '+plural(shown.length,'сделка','сделки','сделок')+': '+rub(shown.reduce((s,d)=>s+(+d.budget||0),0))+'</span>'+
     '<div class="dh-r">'+(S.bulk?'':'<button type="button" class="btn" data-a="bulk-on" title="Отметить несколько сделок и изменить их разом">☑ Выбрать</button>')+'<div class="seg" aria-label="Вид"><button data-a="deals-mode" data-v="board" aria-pressed="'+(S.dealsMode==='board')+'">▥ Воронка</button><button data-a="deals-mode" data-v="list" aria-pressed="'+(S.dealsMode==='list')+'">☰ Список</button></div>'+moreMenu()+'<button class="btn primary" data-a="new-deal">+ Новая сделка</button></div></div>';
   const df=dfGet();
+  if(!srch) h+=dealStats(pid,df);
   if(df.preset!=='open'||S.q.trim()) h+='<div class="df-sum"><button type="button" class="pill ok" data-a="df-toggle" style="border:0;cursor:pointer">'+esc(dfLabel())+'</button>'+conds.map(c=>'<span class="pill">'+esc(c)+'</span>').join('')+
     (S.q.trim()?'<span class="pill">Поиск: '+esc(S.q.trim())+'</span>':'')+'<span class="num" style="color:var(--muted);font-weight:600">'+deals.length+' '+plural(deals.length,'сделка','сделки','сделок')+' · '+rub(deals.reduce((s,d)=>s+(+d.budget||0),0))+'</span><button type="button" class="btn sm ghost" data-a="df-clear">Сбросить</button></div>';
   if(srch) h+='<p class="set-hint" style="margin:0 0 8px">Поиск по всем воронкам, включая закрытые сделки'+(S.searching?' · ищем в архиве…':'')+'</p>';
@@ -2135,6 +2148,20 @@ function vDeals(){
     h+=dealsList(deals,pid);
   }
   S.dealsShown=deals; return h }
+// Сводка воронки (открытые сделки): задачи на сегодня, без задач, просроченные, новые сегодня / вчера, прогноз продаж.
+// Нажатие показывает эти сделки (тот же фильтр, что «Фильтр» → Задачи / Создана), повторное — снимает.
+const DSTAT={today:{tasks:'today'},none:{tasks:'none'},over:{tasks:'overdue'},newT:{created:'today'},newY:{created:'yesterday'},fc:{bmin:'1'}};
+function dealStats(pid,df){ const ds=vis('deals').filter(d=>dealPipe(d)===pid&&isOpen(d)), by={}, now=new Date(), t1=dayStart(1), t0=dayStart(), y0=dayStart(-1);
+  vis('tasks').forEach(t=>{ if(!t.done&&t.deal) (by[t.deal]=by[t.deal]||[]).push(t) });
+  let today=0, none=0, over=0, nT=0, nY=0, fcN=0, fcS=0;
+  ds.forEach(d=>{ const ts=by[d.id]||[]; if(!ts.length) none++; if(ts.some(t=>bucket(t)==='today')) today++; if(ts.some(t=>bucket(t)==='overdue')) over++;
+    const c=d.createdAt?new Date(d.createdAt):null; if(c&&c>=t0) nT++; else if(c&&c>=y0&&c<t0) nY++;
+    if(+d.budget>0){ fcN++; fcS+=+d.budget } });
+  const on=k=>{ const v=DSTAT[k]; return Object.keys(v).every(x=>String(df[x]||'')===String(v[x])) };
+  const b=(k,cls,label,val)=>'<button type="button" class="'+cls+'" data-a="dstat" data-v="'+k+'" aria-pressed="'+on(k)+'"><small>'+label+'</small><b class="num">'+val+'</b></button>';
+  return '<div class="dstat">'+b('today','s-today','Задач на сегодня:',today)+b('none','s-none','Без задач:',none)+b('over','s-over','Просроченных:',over)+
+    '<span class="s-new"><small>Новых сегодня / вчера:</small><b class="num"><button type="button" data-a="dstat" data-v="newT" aria-pressed="'+on('newT')+'" style="font-size:20px;font-weight:700;color:var(--muted)">'+nT+'</button> / <button type="button" data-a="dstat" data-v="newY" aria-pressed="'+on('newY')+'" style="font-size:20px;font-weight:700;color:var(--muted)">'+nY+'</button></b></span>'+
+    b('fc','s-fc','Прогноз продаж:',fcN+' '+plural(fcN,'сделка','сделки','сделок')+': '+rub(fcS))+'</div>' }
 // Название воронки в заголовке открывает список воронок, как в amoCRM.
 function pipeSwitch(pid){ const cur=pipeOf(pid);
   return '<details class="pipe-dd"><summary title="Сменить воронку"><h1>'+esc(cur.name)+'</h1><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div class="pipe-pop" role="menu">'+
@@ -2147,9 +2174,18 @@ const cardHide=()=>(((S.config&&S.config.cardview)||{}).hide)||['phone','msg','o
 function drawCardView(){ const h=cardHide();
   modal('Внешний вид карточки','<p class="set-hint" style="margin:0 0 8px">Отметьте, что видно на карточках сделок в воронке. Настройка общая для всей команды.</p><div class="df-chips" style="flex-direction:column;align-items:flex-start">'+CARD_PARTS.map(([k,l])=>'<label class="chk-l"><input type="checkbox" name="cv" value="'+k+'"'+(h.includes(k)?'':' checked')+'> '+l+'</label>').join('')+'</div>',
     '<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="cv-save">Сохранить</button>') }
+// Метка ближайшей задачи на карточке, как в amoCRM: срок сегодня — красная точка; просрочена на N дней — «Nдн» и красная точка;
+// впереди — зелёная точка; задач нет — «Нет задач» жёлтым
+function taskMark(nt){ if(!nt) return '<span class="tmark none" title="У сделки нет открытых задач">Нет задач</span>';
+  const tip=esc('Задача: '+(nt.due?fmtDate(nt.due,true):'без срока')+(nt.text?' — '+nt.text:''));
+  if(!nt.due) return '<span class="tmark" title="'+tip+'"><i class="dot ok"></i></span>';
+  const due=new Date(nt.due), t0=dayStart(), d0=new Date(due.getFullYear(),due.getMonth(),due.getDate());
+  if(due>=dayStart(1)) return '<span class="tmark" title="'+tip+'"><i class="dot ok"></i></span>';
+  const days=Math.round((t0-d0)/864e5);
+  return '<span class="tmark bad" title="'+tip+'">'+(days>0?'<b class="num">'+days+'дн</b>':'')+'<i class="dot bad"></i></span>' }
 function card(d){ const c=S.contacts[d.contact], co=S.companies[d.company], nt=nextTask(d.id), hd=cardHide(), on=k=>!hd.includes(k);
   // Как в amoCRM: имя клиента и дата, название сделки, бюджет и теги — каждое в одну строку; задача — точка справа.
-  const b=nt?bucket(nt):'', dot='<i class="dot '+(nt?(b==='overdue'?'bad':b==='today'?'warn':'ok'):'warn')+'" title="'+esc(nt?('Задача: '+(nt.due?fmtDate(nt.due,true):'без срока')+' — '+(nt.text||'')):'Нет задач')+'"></i>';
+  const dot=taskMark(nt);
   const who=[c&&c.name,co&&co.name].filter(Boolean).join(' · '), tags=d.tags||[];
   return '<article class="card'+(S.bulk&&S.bulk.has(d.id)?' sel':'')+'" draggable="'+(!S.bulk&&can('deals','edit',d))+'" data-id="'+esc(d.id)+'" data-a="open-deal" tabindex="0" title="'+esc(d.title)+'">'+
     '<div class="ct"><span class="cl">'+(on('client')&&who?esc(who):'')+(d.unread>0?' <span class="pill ok">💬 '+d.unread+'</span>':'')+'</span>'+(on('date')?'<time class="num">'+esc(fmtDate(d.createdAt))+'</time>':'')+'</div>'+
@@ -4582,6 +4618,8 @@ const A={
     if(n){ toast('Сначала перенесите '+n+' '+plural(n,'сделку','сделки','сделок')+' из этого этапа'); return }
     if(stages().length<=1){ toast('В воронке должен остаться хотя бы один этап'); return }
     confirmBox('Удалить этап «'+stageOf(id).name+'»?','Удалить',()=>putStages(stages().filter(s=>s.id!==id))) },
+  'dstat':el=>{ const v=DSTAT[el.dataset.v]; if(!v) return; const df=dfGet(), on=Object.keys(v).every(x=>String(df[x]||'')===String(v[x]));
+    dfSet(on?dfBlank('open'):Object.assign(dfBlank(''),v)); render(true) },
   'df-toggle':()=>dfToggle(!S.dfOpen),
   'df-close':()=>dfToggle(false),
   'df-preset':el=>{ if(S.view==='tasks') tfSet(tfPresetVals(el.dataset.v)); else dfSet(dfPresetVals(el.dataset.v)); dfToggle(false); render(true) },
