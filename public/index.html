@@ -3559,7 +3559,9 @@ function renderDealTags(force){ const box=$('#dTags'), o=S.overlay; if(!box||!o)
     '' } // поле «#Добавить тег» в сделке убрано: теги ставит руководитель через «☑ Выбрать» в списке сделок
 async function setDealTags(tags){ const o=S.overlay; if(!isBoss()){ toast('Теги меняет только администратор'); return false } tags=tags.slice(0,20);
   if(o.isNew){ o.tags=tags; renderDealTags(true); return true }
-  const d=Object.assign({},S.deals[o.id],{tags,updatedAt:now()}); const ok=await put('deals',o.id,d); renderDealTags(true); return ok }
+  const p0=S.deals[o.id]||{}, was=p0.tags||[], add=tags.filter(t=>!was.includes(t)), del=was.filter(t=>!tags.includes(t));
+  const d=Object.assign({},p0,{tags,updatedAt:now()}); if(add.length||del.length) d.notes=(p0.notes||[]).concat([{sys:true,by:S.me,at:now(),text:[add.length?'Добавлен тег: '+add.join(', '):'',del.length?'Убран тег: '+del.join(', '):''].filter(Boolean).join('; ')}]).slice(-300);
+  const ok=await put('deals',o.id,d); renderDealTags(true); return ok }
 async function addDealTag(raw){ let t=String(raw||'').replace(/^#+/,'').replace(/[,;]/g,' ').replace(/\s+/g,' ').trim().slice(0,30); if(!t) return;
   t=allTags().find(x=>x.toLowerCase()===t.toLowerCase())||t;
   const cur=dealTags(); if(cur.some(x=>x.toLowerCase()===t.toLowerCase())){ renderDealTags(true); return }
@@ -3817,7 +3819,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
     if(dd&&dd!==day){ day=dd; h+='<div class="day">'+esc(dd)+'</div>' }
     if(isMsg(it)&&!run){ h+='<div class="crun">'; run=true; S.feedLine='' }
     const n=it.n;
-    if(it.kind==='sys') h+='<div class="ev">'+esc(n.text)+' · '+esc(tm(n.at))+'</div>';
+    if(it.kind==='sys') h+='<div class="ev">'+esc(tm(n.at))+(n.by||n.amoBy?' · <b>'+esc(n.by?memberName(n.by):n.amoBy)+'</b>':'')+' · '+esc(n.text)+'</div>';
     else if(it.kind==='wa_out') h+='<div class="msg out"><div class="x">'+esc(n.text)+'</div><div class="mt">'+esc(memberName(n.by))+' · '+esc(tm(n.at))+' · WhatsApp</div></div>';
     else if(it.kind==='wa_in') h+='<div class="msg in"><div class="mh">'+esc(n.from||clientName(d))+'</div><div class="x">'+esc(n.text)+'</div><div class="mt">'+esc(tm(n.at))+' · записал '+esc(memberName(n.by))+'</div></div>';
     else if(it.kind==='chat'&&it.c.type==='call') h+=callHtml(it.c,tm);
@@ -3897,12 +3899,13 @@ async function saveDeal(){ const o=S.overlay; let title=$('#d-title').value.trim
   // название необязательно: без него — по клиенту, контакту или телефону, иначе «Сделка от …»
   if(!title){ const cv=($('#d-contact')||{}).value, cov=($('#d-company')||{}).value; title=(cov&&cov!=='__new'&&(S.companies[cov]||{}).name)||(($('#d-nco-name')||{}).value||'').trim()||(cv&&cv!=='__new'&&cv!=='__find'&&(S.contacts[cv]||{}).name)||(($('#d-nc-name')||{}).value||'').trim()||(($('#d-cphone')||{}).value||(($('#d-nc-phone')||{}).value)||'').trim()||(o.isNew?'Сделка от '+new Date().toLocaleDateString('ru-RU'):((S.deals[o.id]||{}).title||'Сделка')); $('#d-title').value=title }
   const cf=readFields(); if(cf.miss.length){ toast('Заполните: '+cf.miss.join(', ')); return }
-  let contact=$('#d-contact').value, company=$('#d-company').value;
+  let contact=$('#d-contact').value, company=$('#d-company').value; const chg=[]; // изменения полей — в ленту сделки
   if(company==='__new'){ const nm=$('#d-nco-name').value.trim(); if(!nm){ toast('Введите название новой компании'); return } company=newId(); await put('companies',company,{name:nm,owner:$('#d-owner').value||S.me,createdAt:now()}) }
   if(contact==='__new'){ const nm=$('#d-nc-name').value.trim(); if(!nm){ toast('Введите имя нового контакта'); return } contact=newId(); await put('contacts',contact,{name:nm,phone:$('#d-nc-phone').value.trim(),phoneNorm:normPhone($('#d-nc-phone').value),company:company||'',owner:$('#d-owner').value,createdAt:now()}) }
   else { const ph=$('#d-cphone').value.trim();
     // Телефон из карточки сделки сохраняем в контакт. Если контакта нет, создаём его по названию бренда или сделки.
     const c0=S.contacts[contact]||{}, nm=(($('#d-cname')||{}).value||'').trim();
+    if(contact&&!o.isNew&&contact===(S.deals[o.id]||{}).contact){ if(ph!==(c0.phone||'')) chg.push(['Телефон контакта',c0.phone,ph]); if(nm&&nm!==(c0.name||'')) chg.push(['Имя контакта',c0.name,nm]) }
     if(contact&&(ph!==(c0.phone||'')||(nm&&nm!==(c0.name||'')))){ if(!await put('contacts',contact,Object.assign({},c0,{phone:ph,phoneNorm:normPhone(ph)},nm?{name:nm}:{}))) return;
       const op=$('#d-contact')&&$('#d-contact').querySelector('option[value="'+CSS.escape(contact)+'"]'); if(op&&nm) op.textContent=nm }
     else if(!contact&&ph){ contact=newId(); await put('contacts',contact,{name:(S.companies[company]||{}).name||$('#d-nco-name').value.trim()||title,phone:ph,phoneNorm:normPhone(ph),company:company||'',owner:$('#d-owner').value,createdAt:now()}) } }
@@ -3916,6 +3919,15 @@ async function saveDeal(){ const o=S.overlay; let title=$('#d-title').value.trim
   const id=o.isNew?newId():o.id; const prev=o.isNew?null:S.deals[id];
   const d=Object.assign({},prev||{createdAt:now(),notes:[]},{title,pipeline:$('#d-pipe').value,budget:Math.max(0,Math.round(+$('#d-budget').value||0)),owner:$('#d-owner').value,contact,contacts:xc,company,
     tags:dealTags().slice(0,20),f:cf.values,updatedAt:now()});
+  if(prev){ const cn=id=>id?((S.companies[id]||{}).name||'—'):'', pn=id=>id?((S.contacts[id]||{}).name||'—'):'';
+    if(prev.title!==d.title) chg.push(['Название',prev.title,d.title]);
+    if((+prev.budget||0)!==d.budget) chg.push(['Бюджет',rub(+prev.budget||0),rub(d.budget)]);
+    if((prev.company||'')!==(d.company||'')) chg.push(['Клиент (бренд)',cn(prev.company),cn(d.company)]);
+    if((prev.contact||'')!==(d.contact||'')) chg.push(['Контактное лицо',pn(prev.contact),pn(d.contact)]);
+    if(String(prev.contacts||[])!==String(d.contacts||[])) chg.push(['Другие контакты',(prev.contacts||[]).map(pn).join(', '),(d.contacts||[]).map(pn).join(', ')]);
+    const fv=v=>Array.isArray(v)?v.join(', '):v===true?'Да':v===false?'':v==null?'':String(v);
+    dealFields().forEach(x=>{ const a=fv((prev.f||{})[x.id]), b=fv((d.f||{})[x.id]); if(a!==b) chg.push([x.name,a,b]) });
+    if(chg.length) d.notes=(d.notes||[]).concat(chg.map(([k,a,b])=>({sys:true,by:S.me,at:now(),text:(String(b||'')?'«'+k+'»: '+(String(a||'')?String(a)+' → ':'')+String(b):'«'+k+'»: очищено (было: '+String(a)+')')}))).slice(-300) }
   // Смена ответственного попадает в историю сделки; новый ответственный получит уведомление.
   if(d.owner&&d.owner!==S.me&&(prev?prev.owner!==d.owner:true)) d.notes=(d.notes||[]).concat([{sys:true,kind:'owner',by:S.me,to:d.owner,at:now(),text:prev?'Ответственный: '+memberName(prev.owner)+' → '+memberName(d.owner):'Ответственный: '+memberName(d.owner)}]).slice(-300);
   else if(prev&&prev.owner!==d.owner) d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Ответственный: '+memberName(prev.owner)+' → '+memberName(d.owner)}]).slice(-300);
@@ -3942,7 +3954,7 @@ async function moveDeal(id,stage,pid){ const prev=S.deals[id]; if(!prev) return;
   const miss=missingFor(prev,pid,stage);
   if(miss.length){ toast('Нельзя перевести на «'+stageOf(stage).name+'»: заполните '+miss.map(reqLabel).join(', ')); render(true);
     const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id}:null; openOverlay({kind:'reqfill',id,stage,pid,miss,back}); return }
-  const d=JSON.parse(JSON.stringify(prev)); d.updatedAt=now(); const movedPipe=dealPipe(prev)!==pid; if(movedPipe) d.pipeline=pid; applyStage(d,stage,prev);
+  const d=JSON.parse(JSON.stringify(prev)); d.updatedAt=now(); const movedPipe=dealPipe(prev)!==pid; if(movedPipe){ d.pipeline=pid; d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Воронка: '+pipeOf(dealPipe(prev)).name+' → '+pipeOf(pid).name}]) } applyStage(d,stage,prev);
   if(movedPipe&&!(stage===WON||stage===LOST||stage===COLD)){ if(await put('deals',id,d)){ toast('Сделка переведена: '+pipeOf(pid).name+' → '+stageOf(stage).name); if(S.overlay&&S.overlay.kind==='deal'&&S.overlay.id===id) openOverlay({kind:'deal',id}) } return }
   if(await put('deals',id,d)&&(stage===WON||stage===LOST||stage===COLD)) toast(stage===WON?'Сделка закрыта успешно':stage===COLD?'Сделка перенесена в холодные':'Сделка закрыта с отказом') }
 
