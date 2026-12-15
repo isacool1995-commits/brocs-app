@@ -1334,13 +1334,17 @@ function dpPreset(k){ const n=new Date(), d=new Date(n);
   else if(k==='week_end'){ d.setDate(d.getDate()+((7-d.getDay())%7)); d.setHours(18,0,0,0) } else if(k==='week'){ d.setDate(d.getDate()+7); d.setHours(10,0,0,0) }
   else if(k==='month'){ d.setMonth(d.getMonth()+1); d.setHours(10,0,0,0) } else if(k==='year'){ d.setFullYear(d.getFullYear()+1); d.setHours(10,0,0,0) }
   if(k==='15m'||k==='30m'||k==='1h') d.setSeconds(0,0); dpSet(d,true) }
+// Открытые задачи сотрудника по дням — считаются один раз на открытие окна, а не на каждый клик (задач в базе десятки тысяч)
+function dpIndex(owner){ if(DP.ix&&DP.ix.owner===owner&&DP.ix.v===VIS) return DP.ix; const busy={}, byDay={};
+  vis('tasks').forEach(t=>{ if(!t.done&&t.due&&t.owner===owner){ const k=dpKey(new Date(t.due)); busy[k]=(busy[k]||0)+1; (byDay[k]=byDay[k]||[]).push(t) } });
+  return DP.ix={owner,v:VIS,busy,byDay} }
 function dpDraw(){ const inp=DP.inp; if(!inp||!inp.isConnected){ dpClose(); return }
   const ownSel=inp.dataset.due&&$('#'+inp.dataset.due), owner=(ownSel&&ownSel.value)||S.me;
   const m=DP.month, first=new Date(m), start=(first.getDay()+6)%7; first.setDate(1-start); const today=dpKey(new Date()), dayK=dpKey(DP.day), selK=DP.sel?dpKey(DP.sel):'';
-  const busy={}; vis('tasks').forEach(t=>{ if(!t.done&&t.due&&t.owner===owner){ const k=dpKey(new Date(t.due)); busy[k]=(busy[k]||0)+1 } });
+  const ix=dpIndex(owner), busy=ix.busy;
   let cal=''; for(let i=0;i<42;i++){ const d=new Date(first); d.setDate(first.getDate()+i); const k=dpKey(d);
     cal+='<button type="button" class="dp-d'+(d.getMonth()!==m.getMonth()?' out':'')+(k===today?' today':'')+(k===dayK?' on':'')+(k===selK?' sel':'')+(busy[k]?' busy':'')+'" data-a="dp-day" data-v="'+k+'">'+d.getDate()+'</button>' }
-  const tasks=vis('tasks').filter(t=>!t.done&&t.due&&t.owner===owner&&dpKey(new Date(t.due))===dayK).sort((a,b)=>a.due.localeCompare(b.due));
+  const tasks=(ix.byDay[dayK]||[]).slice().sort((a,b)=>a.due.localeCompare(b.due));
   const allDay=tasks.filter(t=>{ const d=new Date(t.due); return d.getHours()===23&&d.getMinutes()===59 }), timed=tasks.filter(t=>!allDay.includes(t));
   const chip=t=>{ const d=new Date(t.due); return '<span class="dp-t" title="'+esc(t.text||ttl(t.type||'Дело'))+'">'+(allDay.includes(t)?'':dpPad(d.getHours())+':'+dpPad(d.getMinutes())+' · ')+'<b>'+esc(ttl(t.type||'Дело'))+'</b></span>' };
   let hours=''; for(let h=7;h<=22;h++){ hours+='<div class="dp-h" data-a="dp-hour" data-v="'+h+'"><span class="dp-hl">'+dpPad(h)+':00</span><div class="dp-hc">'+timed.filter(t=>new Date(t.due).getHours()===h).map(chip).join('')+'</div></div>' }
@@ -3620,7 +3624,7 @@ function partsBarDraw(o,d){ const b=$('#partsBar'); if(!b||(document.activeEleme
     (ed?'<select class="inp part-add" data-a="part-add" aria-label="Добавить участника"><option value="">+ добавить</option>'+team().filter(m=>m.id!==d.owner&&!ps.includes(m.id)).sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru')).map(m=>'<option value="'+esc(m.id)+'">'+esc(memberName(m.id))+'</option>').join('')+'</select>':'') }
 function taskDockDraw(o,d){ partsBarDraw(o,d); const box=$('#taskDock'); if(!box) return;
   const ts=vis('tasks').filter(t=>t.deal===o.id&&!t.done).sort((a,b)=>(a.due||'9').localeCompare(b.due||'9'));
-  if(!o.dockForce&&box.contains(document.activeElement)&&box.querySelector('.tk-edit')) return; o.dockForce=false; // идёт редактирование — фоновые обновления не перерисовывают
+  if(!o.dockForce&&box.querySelector('.tk-edit')) return; o.dockForce=false; // открыта правка задачи — фоновые обновления её не перерисовывают (иначе сбиваются дата и текст)
   box.innerHTML=ts.map(t=>{ const b=bucket(t), tOpen=o.taskOpen===t.id;
     return '<div class="fi task dock'+(tOpen?' open':'')+'" data-a="'+(tOpen?'':'task-inline')+'" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="false" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button>'+
       '<div class="grow"><div class="fh"><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span> · для <b>'+esc(memberName(t.owner))+'</b>'+(t.by&&t.by!==t.owner?' · поставил(а) '+esc(t.by===S.me?'я':memberName(t.by)):'')+' · '+esc(ttl(t.type||'Дело'))+'</div>'+(t.text?'<div class="t">'+esc(t.text)+'</div>':'')+'</div>'+(tOpen?taskEditHtml(t):'')+'</div>' }).join('') }
@@ -4286,7 +4290,10 @@ const A={
   'tk-when':el=>{ const o=S.overlay, f=o.tkNext=o.tkNext||{}; const same=f.on&&f.when===el.dataset.v; f.on=!same; f.when=same?'':el.dataset.v; f.type=($('#tk-type')||{}).value||f.type; const r=($('#tk-res')||{}).value||''; o.dockForce=true; renderDealLive(); const ri=$('#tk-res'); if(ri){ ri.value=r; ri.focus() } },
   'tk-save':async el=>{ const o=S.overlay, id=el.dataset.id, t0=S.tasks[id]; if(!t0) return; if(!can('tasks','edit',t0)){ toast('Нет прав на изменение этой задачи'); return }
     const v=($('#tk-edue')||{}).value, t=Object.assign({},t0,{due:v?new Date(v).toISOString():'',owner:($('#tk-eowner')||{}).value||t0.owner,type:($('#tk-etype')||{}).value||t0.type,text:(($('#tk-etext')||{}).value||'').trim()});
-    el.disabled=true; if(await put('tasks',id,t)){ if(t.owner!==t0.owner){ await logNote('note','Задача «'+(t.text||ttl(t.type))+'» передана: '+memberName(t.owner)); if(t.deal) await autoPart(t.deal,t.owner) } o.taskOpen=null; o.dockForce=true; toast('Задача изменена'); renderDealLive() } else el.disabled=false },
+    // сразу показываем изменённую задачу, сохраняем в фоне; не сохранилось — возвращаем как было
+    S.tasks[id]=t; dataChanged(); o.taskOpen=null; o.dockForce=true; renderDealLive();
+    if(await put('tasks',id,t)){ toast('Задача изменена'); if(t.owner!==t0.owner){ await logNote('note','Задача «'+(t.text||ttl(t.type))+'» передана: '+memberName(t.owner)); if(t.deal) await autoPart(t.deal,t.owner) } }
+    else { S.tasks[id]=t0; dataChanged(); o.dockForce=true; renderDealLive() } },
   'tk-pass':async el=>{ const o=S.overlay, id=el.dataset.id, t0=S.tasks[id], to=($('#tk-eowner')||{}).value; if(!t0||!to||to===t0.owner) return; el.disabled=true;
     const {data,error}=await sb.rpc('docs_bulk',{p_col:'tasks',p_rows:[{id,set:{owner:to,movedBy:S.me,movedAt:now()}}]});
     if(error||!data||data.ok!==1){ toast(error?errText(error):'Не удалось передать задачу'); el.disabled=false; return }
