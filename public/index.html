@@ -3389,15 +3389,7 @@ function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), msg
   if(wzN.length) h+=waBlock('Wazzup','#5CB85C',wzN,'<div style="color:var(--muted)">Сообщений в сделке: '+msgs+'</div><button type="button" class="btn sm wa-btn" data-a="wz-history">Открыть переписку</button>');
   if(pbN.length) h+=waBlock('ProfitBot','#3B5BDB',pbN,wzN.length?'':'<button type="button" class="btn sm wa-btn" data-a="wa-open">Открыть переписку</button>');
   // Виджеты «Телефония» и «Закреплено» убраны по просьбе: звонить — по номеру контакта или кнопке 📞, закреплённое видно вверху ленты
-  if(d.lead&&typeof d.lead==='object'){ const L=d.lead, kv=o=>Object.entries(o||{}).map(([k,v])=>'<div><span style="color:var(--muted)">'+esc(k)+':</span> <span style="overflow-wrap:anywhere">'+esc(v)+'</span></div>').join('');
-    h+='<details class="wid" open><summary style="background:#7048E8">🌐 Заявка с сайта</summary><div class="wb">'+
-      (L.id?'<div><span style="color:var(--muted)">Номер заявки:</span> <span class="num">'+esc(L.id)+'</span></div>':'')+
-      (L.at?'<div><span style="color:var(--muted)">Получена:</span> '+esc(fmtDate(L.at,true))+'</div>':'')+
-      (L.source?'<div><span style="color:var(--muted)">Источник:</span> <b>'+esc(L.source)+'</b></div>':'')+
-      (L.page?'<div style="overflow-wrap:anywhere"><span style="color:var(--muted)">Страница:</span> '+(/^https?:[/][/]/i.test(L.page)?'<a href="'+esc(L.page)+'" target="_blank" rel="noopener noreferrer">'+esc(L.page)+'</a>':esc(L.page))+'</div>':'')+
-      kv(L.utm)+kv(L.click_ids)+
-      ((L.quiz||[]).length?'<div style="font-weight:700;margin-top:4px">Ответы квиза</div>'+L.quiz.map(x=>'<div><div style="color:var(--muted)">'+esc(x.q)+'</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+esc(x.a||'—')+'</div></div>').join(''):'')+
-      '</div></details>' }
+  // Виджет «Заявка с сайта» убран по просьбе: данные заявки видны в ленте сделки (первая запись)
   if(isBoss()) h+='<button type="button" class="wid-add" data-a="wid-add">+ Добавить виджеты</button>';
   return h+'</aside>' }
 function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.full[o.id])) loadDealFull(o.id); if(o.isNew&&!o.pipe) o.pipe=pipeOf(S.pipe).id; const d=o.isNew?{title:'',budget:'',pipeline:o.pipe,stage:o.stage||stagesOf(o.pipe)[0].id,owner:S.me,contact:o.contact||'',company:'',tags:[]}:S.deals[o.id];
