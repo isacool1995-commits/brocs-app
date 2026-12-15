@@ -291,6 +291,7 @@ body.rail-min .df{left:92px;width:min(880px,calc(100vw - 96px))}
 .wabar .btn{margin-left:auto;color:var(--fg)}
 .line-sep{display:flex;align-items:center;gap:6px;background:#E7F8EE;border-color:#BDE9CF;color:#0B7A4B}
 .feedwrap.wa-mode{background:#EFEAE2}
+.feedwrap.wa-mode .ftasks{background:#EFEAE2}
 .wz-frame{position:fixed;inset:0;z-index:80;background:rgba(0,0,0,.35);display:grid;place-items:center;padding:16px}
 .wz-box{width:min(960px,100%);height:min(760px,100%);background:var(--surface);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)}
 .wz-box header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line)}
@@ -925,6 +926,7 @@ body.rail-min .drawer.page{left:0}
 .crun{display:flex;flex-direction:column;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:10px 12px;align-self:stretch}
 .crun .line-sep{align-self:center}
 /* открытая задача в ленте; просроченная — красная рамка */
+.ftasks{position:sticky;bottom:-16px;z-index:2;align-self:stretch;display:flex;flex-direction:column;gap:6px;margin-top:4px;padding:8px 0 16px;margin-bottom:-16px;background:var(--chat);max-height:45%;overflow:auto}
 .fi.ftask{max-width:none;align-self:stretch;border-radius:6px;border-color:var(--fg);box-shadow:inset 0 0 0 1px var(--fg)}
 .fi.ftask.late{border-color:#E5484D;box-shadow:inset 0 0 0 1px #E5484D}
 .fi.ftask .due.bad{color:#E5484D}
@@ -3773,7 +3775,9 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
   const cb=$('#clientBox'); if(cb) cb.innerHTML=co?'<section class="panel"><header><h2>Клиент: '+esc(co.name)+'</h2><button class="btn sm" data-a="open-company" data-id="'+esc(d.company)+'">Изменить</button></header><div class="grid2" style="padding:12px 16px;gap:12px 16px">'+fld('Город',co.city)+fld('ИП или ТОО',co.form)+fld('Налоговый режим',co.tax)+fld('БИН / ИИН',co.bin)+fld('Кто оплачивает',co.payer)+fld('Способ оплаты',co.pay)+fld('WhatsApp',ph?fmtPhone(ph):'')+'</div></section>'
     :'<section class="panel">'+emptyBox('Клиент не выбран','Выберите бренд в поле «Клиент» и сохраните сделку.')+'</section>';
   const items=(d.notes||[]).map(n=>({at:n.at||'',kind:n.sys?'sys':(n.kind||'note'),n}));
-  vis('tasks').filter(t=>t.deal===o.id).forEach(t=>items.push({at:t.done?(t.doneAt||t.createdAt||t.due||''):(t.due||t.createdAt||''),kind:'task',t}));
+  // Выполненные задачи — в ленте на дату выполнения; открытые закреплены внизу ленты
+  const openTasks=vis('tasks').filter(t=>t.deal===o.id&&!t.done).sort((a,b)=>String(a.due||'9').localeCompare(String(b.due||'9')));
+  vis('tasks').filter(t=>t.deal===o.id&&t.done).forEach(t=>items.push({at:t.doneAt||t.createdAt||t.due||'',kind:'task',t}));
   const cEmail=String((S.contacts[d.contact]||{}).email||'').toLowerCase();
   vis('mail').filter(m=>m.deal===o.id||(cEmail&&String(mailPeer(m).email||'').toLowerCase()===cEmail)).forEach(m=>items.push({at:m.date||'',kind:'mail',m}));
   (o.waOnly&&d.contact?list('chat').filter(c=>c.deal===o.id||c.contact===d.contact):dealChat(o.id)).forEach(c=>items.push({at:c.at||'',kind:'chat',c}));
@@ -3814,9 +3818,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
       const route=c.dir==='in'?(clTxt?' от '+clTxt:'')+(ourTxt?' на '+ourTxt:''):(ourTxt?' с '+ourTxt:'')+(clTxt?' на '+clTxt:'');
       h+='<div class="msgrow '+(c.dir==='in'?'in':'out')+'">'+(c.dir==='in'?'<span class="av sm" style="background:#128C7E">'+esc(ini)+'</span>':avatar(c.by,'sm'))+'<div class="msg '+(c.dir==='in'?'in':'out')+' chatmsg ch-'+esc(c.channel)+'">'+'<div class="mh">'+(c.channel==='whatsapp'?'<i class="wa-ic" aria-hidden="true"></i>':'')+esc(c.dir==='in'?(c.name||(S.contacts[c.contact]||{}).name||clientName(d)):(who||'Менеджер'))+'</div>'+(c.text?'<div class="x">'+esc(c.text)+'</div>':'')+media+'<div class="mt">'+esc([tm(c.at),chl+route,c.dir==='out'?st:''].filter(Boolean).join(' · '))+(c.status==='failed'&&c.error?' — '+esc(c.error):'')+'<button type="button" class="pin-btn" data-a="msg-pin" data-kind="chat" data-id="'+esc(c.id)+'" title="Закрепить сообщение">📌</button></div></div></div>' }
     else if(it.kind==='mail'){ const m=it.m; h+='<div class="msg '+(m.folder==='out'?'out':'in')+' mailmsg" data-a="mail-goto" data-id="'+esc(m.id)+'"><div class="mh">✉ '+esc(m.subject||'(без темы)')+'</div><div class="x">'+esc(String(m.text||m.preview||'').slice(0,400))+(String(m.text||'').length>400?'…':'')+'</div><div class="mt">'+esc(fmtTime(m.date))+' · почта · '+esc(m.folder==='out'?'отправлено':'от '+(m.from.name||m.from.email))+'</div></div>' }
-    else if(it.kind==='task'&&!it.t.done){ const t=it.t, b=bucket(t), tOpen=o.taskOpen===t.id, late=b==='overdue', days=late&&t.due?Math.floor((dayStart()-new Date(new Date(t.due).toDateString()))/864e5):0;
-      h+='<div class="fi task ftask'+(late?' late':'')+(tOpen?' open':'')+'" data-a="'+(tOpen?'':'task-inline')+'" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="false" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button>'+
-        '<div class="grow"><div class="fh"><span class="due num'+(late?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+(days>0?' ('+days+' '+plural(days,'день','дня','дней')+')':'')+'</span> для <b>'+esc(memberName(t.owner))+'</b>'+(t.by&&t.by!==t.owner?' · поставил(а) '+esc(t.by===S.me?'я':memberName(t.by)):'')+'</div><div class="t"><b>'+esc(ttl(t.type||'Дело'))+'</b>'+(t.text?' — '+esc(t.text):'')+'</div></div>'+(tOpen?taskEditHtml(t):'')+'</div>' }
+    else if(it.kind==='task'&&!it.t.done) h+=openTaskHtml(it.t);
     else if(it.kind==='task'){ const t=it.t, b=bucket(t); const tOpen=o.taskOpen===t.id&&!t.done; h+='<div class="fi task'+(t.done?' done':'')+(tOpen?' open':'')+'" data-a="'+(tOpen?'':'task-inline')+'" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button><div class="grow"><div class="fh">Задача · '+esc(ttl(t.type||'Дело'))+' · '+esc(memberName(t.owner))+'</div><div class="t">'+esc(t.text)+'</div></div><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span>'+(tOpen?taskEditHtml(t):'')+'</div>' }
     else if(it.kind==='msg') h+='<div class="fi note imsg">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>💬 Сотруднику</b> · '+esc(memberName(n.by))+' → '+esc((n.to||[]).map(memberName).join(', '))+' · '+esc(tm(n.at))+((n.to||[]).includes(S.me)&&n.by!==S.me?' · <button type="button" class="lnk" data-a="im-reply" data-id="'+esc(n.by)+'">Ответить</button>':'')+'</div><div class="x">'+esc(n.text)+'</div></div></div>';
     else h+='<div class="fi note">'+avatar(n.by,'sm')+'<div class="grow"><div class="fh"><b>📝 Примечание</b> · '+esc(n.by?memberName(n.by):(n.amoBy||'amoCRM'))+' · '+esc(tm(n.at))+' <button type="button" class="pin-btn" data-a="msg-pin" data-kind="note" data-id="'+esc(n.at||'')+'" title="Закрепить примечание">📌</button>'+(can('deals','edit',d)&&n.at?'<span class="nt-acts"><button type="button" class="nt-act" data-a="note-edit" data-id="'+esc(n.at)+'" title="Изменить примечание">✏ Изменить</button><button type="button" class="nt-act del" data-a="note-del" data-id="'+esc(n.at)+'" title="Удалить примечание">🗑 Удалить</button></span>':'')+(n.editBy?' <span class="m">· изменил(а) '+esc(memberName(n.editBy))+'</span>':'')+'</div>'+
@@ -3825,6 +3827,10 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
         '<div class="crow" id="noteEdFile"></div><div class="crow"><button type="button" class="btn sm primary" data-a="note-save" data-id="'+esc(n.at)+'">Сохранить</button><button type="button" class="btn sm ghost" data-a="note-cancel">Отмена</button>'+attBtns('noteEd')+'</div>'
         :(n.text?'<div class="x">'+esc(n.text)+'</div>':'')+noteFilesHtml(n))+'</div></div>' });
   if(run) h+='</div>';
+  if(openTasks.length) h+='<div class="ftasks">'+openTasks.map(openTaskHtml).join('')+'</div>';
+  function openTaskHtml(t){ const b=bucket(t), tOpen=o.taskOpen===t.id, late=b==='overdue', days=late&&t.due?Math.floor((dayStart()-new Date(new Date(t.due).toDateString()))/864e5):0;
+    return '<div class="fi task ftask'+(late?' late':'')+(tOpen?' open':'')+'" data-a="'+(tOpen?'':'task-inline')+'" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="false" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button>'+
+        '<div class="grow"><div class="fh"><span class="due num'+(late?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+(days>0?' ('+days+' '+plural(days,'день','дня','дней')+')':'')+'</span> для <b>'+esc(memberName(t.owner))+'</b>'+(t.by&&t.by!==t.owner?' · поставил(а) '+esc(t.by===S.me?'я':memberName(t.by)):'')+'</div><div class="t"><b>'+esc(ttl(t.type||'Дело'))+'</b>'+(t.text?' — '+esc(t.text):'')+'</div></div>'+(tOpen?taskEditHtml(t):'')+'</div>' }
   taskDockDraw(o,d);
   const pb=$('#pinBox'), pins=d.pinned||[];
   if(pb){ const pinH=S.pinH==null?(S.pinH=+(localStorage.getItem('broks.pinH')||0)):S.pinH;
