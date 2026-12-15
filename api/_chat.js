@@ -48,6 +48,20 @@ async function lastDealFor(contactId, except) {
   return rows[0] ? { id: rows[0].id, data: rows[0].data } : null;
 }
 
+// Клиент написал, а открытой сделки нет: если последняя закрыта как нереализованная — возвращаем её в первый этап её воронки
+// с прежним ответственным (вместо новой сделки). Успешно реализованные не трогаем — для них создаётся новая.
+async function reopenLost(contactId, chName, at) {
+  const deal = await lastDealFor(contactId);
+  if (!deal || deal.data.stage !== 'lost') return null;
+  const p = await getDoc('pipelines', deal.data.pipeline || 'main') || await getDoc('pipelines', 'main');
+  const first = p && Array.isArray(p.stages) && p.stages[0];
+  if (!first) return null;
+  const data = Object.assign({}, deal.data, { stage: first.id });
+  delete data.closedAt;
+  data.notes = (data.notes || []).concat([{ sys: true, by: '', at, text: 'Клиент снова написал в ' + chName + ' — сделка возвращена в работу. Этап: Закрыто и не реализовано → ' + (first.name || 'первый этап') }]);
+  return { id: deal.id, data };
+}
+
 // Ответственный за новые сделки из мессенджеров («Настройки → Мессенджеры»)
 async function newDealOwner() {
   const m = await getDoc('config', 'messaging');
@@ -69,4 +83,4 @@ async function ourNumbers() {
 }
 const isOur = (list, phone) => !list.length || list.includes(normPhone(phone));
 
-module.exports = { CHANNELS, ourNumbers, isOur, digits, normPhone, findContact, openDealFor, lastDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc };
+module.exports = { CHANNELS, ourNumbers, isOur, digits, normPhone, findContact, openDealFor, lastDealFor, reopenLost, firstStage, newDealOwner, newId, sb, getDoc, putDoc };
