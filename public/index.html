@@ -339,8 +339,11 @@ body.rail-min .df{left:80px;width:min(880px,calc(100vw - 96px))}
 .call-tbl th,.call-tbl td{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .call-tbl .linkbtn{display:inline;white-space:nowrap}
 .call-tbl .c-dt{width:16%}.call-tbl .c-res{width:17%}.call-tbl .c-dur{width:13%}.call-tbl .c-rec{width:84px}
-.call-tbl tr.rc-play td{padding-top:0}
-.call-tbl tr.rc-play audio{width:100%;height:36px;display:block}
+#recPlayer{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:61;display:flex;align-items:center;gap:10px;width:min(640px,calc(100vw - 32px));padding:8px 10px 8px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.25)}
+#recPlayer .rp-l{flex:0 1 auto;min-width:0;max-width:40%;font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#recPlayer audio{flex:1;min-width:0;height:36px}
+#recPlayer .rp-x{border:0;background:none;font-size:18px;line-height:1;color:var(--muted);cursor:pointer;padding:4px}
+@media (max-width:700px){#recPlayer{flex-wrap:wrap;bottom:calc(70px + env(safe-area-inset-bottom,0px))}#recPlayer .rp-l{max-width:calc(100% - 40px);flex:1}#recPlayer audio{flex-basis:100%;order:3}}
 .cb-kp{margin:0 0 8px auto;width:240px;max-width:100%;padding:10px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.25)}
 .cb-kp .cb-dt{font-weight:800;font-size:18px;text-align:center;min-height:24px;margin-bottom:8px;letter-spacing:2px;overflow:hidden;white-space:nowrap}
 .cb-kp .cb-dt:empty::before{content:'Набор во время звонка';font-size:12.5px;font-weight:400;letter-spacing:0;color:var(--muted)}
@@ -2895,6 +2898,9 @@ function drawCallBar(){ const c=S.call, b=$('#callBar'); if(!b) return; if(!c){ 
   b.innerHTML=kp+'<div class="callbar'+(c.dir==='in'?'in':'out')+(c.sip?' sip '+c.state:'')+'" role="status"><span class="cb-ic" aria-hidden="true">📞</span><div class="grow"><b>'+title+'</b><div class="mt">'+esc(name)+' · <span class="num">'+esc(fmtPhone(c.phone))+'</span>'+(c.ext?' · внутр. '+esc(c.ext):'')+'</div></div><span class="cb-t num"></span>'+
     (c.deal&&S.deals[c.deal]?'<button type="button" class="btn sm" data-a="open-deal" data-id="'+esc(c.deal)+'">Открыть сделку</button>':'')+ctl+(c.sip?'':'<button type="button" class="cb-x" data-a="call-bar-close" aria-label="Скрыть" title="Скрыть">×</button>')+'</div>';
   tickCallBar() }
+// Плеер записи звонка: панель внизу экрана вне #main — перерисовка страницы (живые обновления) его не сбрасывает
+function recPlay(url,label){ let p=$('#recPlayer'); if(!p){ p=document.createElement('div'); p.id='recPlayer'; p.setAttribute('role','region'); p.setAttribute('aria-label','Запись звонка'); document.body.appendChild(p) }
+  p.innerHTML='<div class="rp-l" title="'+esc(label)+'">▶ '+esc(label)+'</div><audio controls autoplay preload="auto" src="'+esc(url)+'"></audio><button type="button" class="rp-x" data-a="rec-close" aria-label="Закрыть плеер" title="Закрыть">✕</button>' }
 // Нажатие клавиши во время разговора: цифра уходит в АТС, в браузере — короткий тон, как на телефоне
 const DTMF_HZ={'1':[697,1209],'2':[697,1336],'3':[697,1477],'4':[770,1209],'5':[770,1336],'6':[770,1477],'7':[852,1209],'8':[852,1336],'9':[852,1477],'*':[941,1209],'0':[941,1336],'#':[941,1477]};
 function sipDtmf(d){ const c=S.call, ss=SIP.session; if(!c||!c.sip||c.state!=='talk'||!ss||!DTMF_HZ[d]) return;
@@ -4353,9 +4359,9 @@ const A={
     try{ const url=el.dataset.l||(await apiPbx('rec',{uuid:el.dataset.u},'GET')).url;
       if(el.dataset.dl){ try{ const r=await fetch(url); if(!r.ok) throw 0; const b=await r.blob(), a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download='zvonok-'+(el.dataset.u||'amo')+((b.type||'').includes('wav')?'.wav':'.mp3'); document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove() },1000) }
         catch(e){ window.open(url,'_blank','noopener') } el.disabled=false }
-      else if(cell){ const tr=cell.closest('tr'), nx=tr.nextElementSibling; if(nx&&nx.classList.contains('rc-play')) nx.remove();
-        tr.insertAdjacentHTML('afterend','<tr class="rc-play"><td colspan="5"><audio controls autoplay preload="none" src="'+esc(url)+'"></audio></td></tr>'); el.disabled=false } }
+      else { recPlay(url,el.closest('tr')?el.closest('tr').cells[0].textContent+' · '+el.closest('tr').cells[1].textContent:'Запись звонка'); el.disabled=false } }
     catch(e){ toast(e.message); el.disabled=false } },
+  'rec-close':()=>{ const p=$('#recPlayer'); if(p) p.remove() },
   'rep-fold':el=>{ const id=el.dataset.id, o=repOpen(); S.repOpen=o.includes(id)?o.filter(x=>x!==id):o.concat([id]);
     try{ localStorage.setItem('broks.repOpen',JSON.stringify(S.repOpen)) }catch(e){} render(true) },
   'stage-add':()=>{ const st=stages().slice(); st.push({id:'s_'+newId(),name:'Новый этап',color:PALETTE[st.length%PALETTE.length]}); putStages(st) },
@@ -4456,11 +4462,10 @@ const A={
   'pbx-call':async el=>{ const pIn=(el.closest('.ph-menu')&&S.phInp&&S.phInp.isConnected?S.phInp:null)||$('#d-cphone'); phMenu(false); if(SIP.state==='on'){ const o=S.overlay, ph=normPhone((pIn||{}).value||'')||(o&&!o.isNew&&dealPhone(S.deals[o.id])); if(!ph){ toast('У контакта нет телефона'); return } sipCall(ph,o&&o.id); return } const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
     try{ const j=await apiPbx('call',{deal:o.id,phone:(pIn||$('#d-cphone')).value}); toast(j.via==='mobile'?'Сначала зазвонит ваш мобильный '+fmtPhone(j.mob)+'. Ответьте — АТС соединит с клиентом':'Звоним: сначала зазвонит ваш номер '+j.ext+', затем клиент');
       callBar({dir:'out',phone:j.to,uuid:j.uuid||'',ext:j.ext,deal:o.id}) }catch(e){ toast(e.message); if(/не в сети/.test(e.message)&&SIP.state!=='on'&&myExt()) openOverlay({kind:'sip',back:{kind:'deal',id:o.id}}) } finally{ setTimeout(()=>{ el.disabled=false },4000) } },
-  'call-play':el=>{ const box=el.closest('.callmsg')&&el.closest('.callmsg').querySelector('.rec'); if(!box) return;
-    box.innerHTML='<audio controls autoplay preload="none" src="'+esc(el.dataset.v)+'"></audio>'; el.hidden=true },
+  'call-play':el=>{ const m=el.closest('.callmsg'); recPlay(el.dataset.v,m?m.querySelector('.grow').innerText.replace(/\s+/g,' '):'Запись звонка') },
   'img-view':el=>imgView(el.dataset.src),
-  'call-rec':async el=>{ const uuid=el.dataset.v, box=document.getElementById('rec-'+uuid); if(!box) return; el.disabled=true;
-    try{ const j=await apiPbx('rec',{uuid},'GET'); box.innerHTML='<audio controls autoplay preload="none" src="'+esc(j.url)+'"></audio>'; el.hidden=true }catch(e){ toast(e.message); el.disabled=false } },
+  'call-rec':async el=>{ const uuid=el.dataset.v, m=el.closest('.callmsg'); el.disabled=true;
+    try{ const j=await apiPbx('rec',{uuid},'GET'); recPlay(j.url,m?m.querySelector('.grow').innerText.replace(/\s+/g,' '):'Запись звонка') }catch(e){ toast(e.message) } el.disabled=false },
   'integ-add':async el=>{ const inp=$('#integ-name'), n=inp?inp.value.trim():''; const say=(text,err)=>{ S.integMsg={text,err}; render(true) };
     if(!n){ say('Введите название в поле слева, например «Тильда», и нажмите «Создать ключ» ещё раз.',true); return } el.disabled=true; el.textContent='Создаём…';
     try{ const j=await apiLead('create',{name:n}); S.config.integrations=j.doc; S.integNew={id:j.id,key:j.key}; S.integMsg={text:'Ключ «'+n+'» создан. Скопируйте адрес в блоке выше.'}; render(true); toast('Ключ создан'); window.scrollTo&&window.scrollTo(0,0); const m=$('#main'); if(m) m.scrollTop=0 }
