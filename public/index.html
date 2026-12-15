@@ -867,7 +867,9 @@ body.rail-min .drawer.page{left:0}
 .mg-row{display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer}
 .mg-row:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
 .mg-row .m{display:block;font-size:12px;color:var(--muted)}
-.d-save.dirty{position:sticky;bottom:8px;z-index:3;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+/* «Сохранить / Отмена» появляются внизу левой колонки только после изменения полей, как в amoCRM */
+.d-savebar{display:none;gap:10px;align-items:center}.d-savebar[hidden]{display:none!important}
+.d-savebar.on{display:flex;position:sticky;bottom:-24px;z-index:3;margin:auto -18px -24px;padding:12px 18px;background:var(--surface);border-top:1px solid var(--line);box-shadow:0 -4px 14px rgba(0,0,0,.08)}
 .mic-meter{height:8px;border-radius:4px;background:var(--bg);border:1px solid var(--line);overflow:hidden}
 .mic-meter i{display:block;height:100%;width:0;background:var(--ok,#2e9e5b);transition:width .08s}
 .gd-code{width:100%;height:180px;font:12px/1.4 ui-monospace,Consolas,monospace;white-space:pre;resize:vertical;padding:8px}
@@ -3317,7 +3319,7 @@ function applyLock(o){ const root=$('#overlay'); applyPerms(root); const ent={de
   root.querySelectorAll('[data-a="deal-del"],[data-a="task-del"],[data-a="contact-del"],[data-a="company-del"]').forEach(b=>{ b.hidden=!dl });
   if(ed) return;
   root.querySelectorAll('.mb input,.mb select,.mb textarea,.mb .chips button,#dealForm input,#dealForm select,#d-title').forEach(x=>{ x.disabled=true });
-  root.querySelectorAll('[data-a="task-save"],[data-a="contact-save"],[data-a="company-save"],#dealForm [type="submit"]').forEach(b=>{ b.hidden=true });
+  root.querySelectorAll('[data-a="task-save"],[data-a="contact-save"],[data-a="company-save"],#dealForm [type="submit"],.d-savebar').forEach(b=>{ b.hidden=true });
   const dr=root.querySelector('.drawer'); if(dr) dr.classList.add('ro');
   const cp=root.querySelector('.composer'); if(cp) cp.innerHTML='<p style="margin:0;color:var(--muted)">У вас доступ к этой сделке только для просмотра.</p>' }
 // Ночная копия в Google Диск: код для script.google.com со ссылкой «Брокс»
@@ -3492,9 +3494,10 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
      '<div class="f" id="d-xc">'+((d.contacts||[]).length?'<div class="xc-h">Другие контакты</div>':'')+(d.contacts||[]).map(id=>xcRow(id,S.contacts[id]||{name:'Загружаем…'})).join('')+'</div>'+
      '<button type="button" class="btn sm ghost" data-a="xc-add" style="align-self:flex-start">+ Добавить контакт</button>'+
      fieldsBlock(d)+
-     '<button class="btn primary d-save" type="submit">'+(o.isNew?'Создать сделку':'Сохранить')+'</button>'+
+     
     '</form>'+
     '<div id="clientBox"></div>'+
+    '<div class="d-savebar'+(o.isNew?' on':'')+'"><button class="btn primary d-save" type="submit" form="dealForm">'+(o.isNew?'Создать сделку':'Сохранить')+'</button>'+(o.isNew?'':'<button type="button" class="btn ghost" data-a="deal-cancel">Отмена</button>')+'</div>'+
    '</div>'+
    '<div class="dright"><div id="pinBox"></div><div id="waBar"></div><div class="feedwrap" id="feedWrap"><div class="feed" id="feed">'+(o.isNew?emptyBox('Здесь будет переписка','Сначала заполните название и нажмите «Создать сделку».'):'')+'</div></div><div class="td-split" role="separator" aria-orientation="horizontal" title="Потяните вверх или вниз, чтобы увеличить или уменьшить блок задач"></div><div id="taskDock" class="task-dock" style="--tdH:'+(+localStorage.getItem('broks.tdH')?localStorage.getItem('broks.tdH')+'px':'38vh')+'"></div><div id="partsBar" class="parts-bar"></div>'+composer+'</div>'+
   (o.isNew?'':dealWidgets(d))+
@@ -4712,6 +4715,7 @@ const A={
   'ntf-perm':()=>{ if(IS_IOS&&!IS_APP){ modal('Уведомления на iPhone','<ol style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px"><li>Откройте brocs-app.vercel.app в <b>Safari</b>.</li><li>Нажмите «Поделиться» (квадрат со стрелкой) → <b>«На экран Домой»</b>.</li><li>Откройте «Брокс» с этой иконки, войдите и нажмите 🔔 «Получать уведомления».</li></ol><p class="set-hint" style="margin:10px 0 0">Нужен iOS 16.4 или новее. Ярлык из Chrome на iPhone уведомления не получает.</p>','<button class="btn primary" data-a="close">Понятно</button>'); return } pushEnable() },
   'push-toggle':()=>{ if(S.pushOn) pushDisable(); else pushEnable() },
   'push-test':async()=>{ try{ const j=await apiPush('test',{}); toast(j.delivered?'Отправили проверочное уведомление':'Устройство не найдено — включите уведомления заново') }catch(e){ toast(e.message) } },
+  'deal-cancel':()=>{ drawDeal(); renderDealLive(true) },
   'tag-del':el=>{ const v=el.dataset.v; setDealTags(dealTags().filter(t=>t!==v)) },
   'ph-edit':()=>{ phMenu(false); S.phEdit=true; const i=(S.phInp&&S.phInp.isConnected?S.phInp:null)||$('#d-cphone'); i.focus(); i.select() },
   'cpick':el=>{ const id=el.dataset.id, c=S.contacts[id]||{}, sel=$('#d-contact'); if(!sel) return;
@@ -4885,8 +4889,12 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
     saveRole(S.roleSel,r=>{ r.pipes=on.length===boxes.length?'all':on }) }
   else if(a==='role-flag'){ const k=el.dataset.k, v=el.checked; saveRole(S.roleSel,r=>{ r[k]=v }) }
   else if(a==='stage-name'){ const v=el.value.trim(); if(!v){ el.value=stageOf(el.dataset.id).name; return } putStages(stages().map(s=>s.id===el.dataset.id?Object.assign({},s,{name:v.slice(0,60)}):s)) } });
-document.addEventListener('submit',e=>{ if(e.target.id==='dealForm'){ e.preventDefault(); const b=e.target.querySelector('.d-save'); if(b){ b.classList.remove('dirty'); b.textContent='Сохранить' } saveDeal() } });
-document.addEventListener('input',e=>{ const f=e.target.closest&&e.target.closest('#dealForm'); if(!f||['d-owner','d-stage','d-pipe'].includes(e.target.id)||!S.overlay||S.overlay.isNew) return; const b=f.querySelector('.d-save'); if(b&&!b.classList.contains('dirty')){ b.classList.add('dirty'); b.textContent='Сохранить изменения' } });
+document.addEventListener('submit',e=>{ if(e.target.id==='dealForm'){ e.preventDefault(); const bar=document.querySelector('.d-savebar'); if(bar&&S.overlay&&!S.overlay.isNew) bar.classList.remove('on'); saveDeal() } });
+// Ответственный, этап, воронка и участники сохраняются сразу — для них панель не показываем
+function dealDirty(e){ const t=e.target, f=t&&(t.form||(t.closest&&t.closest('#dealForm'))); if(!f||f.id!=='dealForm'||!S.overlay||S.overlay.isNew) return;
+  if(['d-owner','d-stage','d-pipe','d-cq'].includes(t.id)||['owner-sel','stage-sel','pipe-sel','part-add'].includes(t.dataset&&t.dataset.a)) return;
+  const bar=document.querySelector('.d-savebar'); if(bar) bar.classList.add('on') }
+document.addEventListener('input',dealDirty); document.addEventListener('change',dealDirty);
 document.addEventListener('input',e=>{ if(e.target.id==='waText') updateWa();
   if(e.target.id==='df-bmin'||e.target.id==='df-bmax') dfCount();
   // Выбор из подсказки списка тегов приходит как замена текста: сразу добавляем тег.
