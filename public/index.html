@@ -2276,6 +2276,13 @@ function wantDeal(id){ if(!id||S.deals[id]||dealTried.has(id)||dealLoading.has(i
   dealWantT=setTimeout(async()=>{ dealWantT=null; const ids=[...dealWant].slice(0,500); ids.forEach(x=>{ dealWant.delete(x); dealLoading.add(x) });
     try{ const m=await loadByIds('deals',ids); Object.assign(S.deals,m); ids.forEach(x=>{ if(!m[x]) dealTried.add(x) }); dataChanged(); renderSoon() }catch(e){}
     ids.forEach(x=>dealLoading.delete(x)); if(dealWant.size) wantDeal([...dealWant][0]) },300) }
+// Последняя сделка контакта: открытая важнее закрытой; если в браузере таких нет — спрашиваем базу
+async function contactDeal(cid){ const pick=ds=>ds.sort((a,b)=>(isOpen(b[1])-isOpen(a[1]))||String(b[1].updatedAt||'').localeCompare(String(a[1].updatedAt||'')))[0];
+  const own=d=>d&&(d.contact===cid||(d.contacts||[]).includes(cid));
+  let best=pick(Object.entries(S.deals).filter(([,d])=>own(d)));
+  if(!best&&sb){ const {data}=await sb.from('docs').select('id,data').eq('col','deals').eq('data->>contact',cid).limit(20);
+    (data||[]).forEach(r=>{ if(!S.deals[r.id]) S.deals[r.id]=r.data }); if(data&&data.length){ dataChanged(); best=pick(data.map(r=>[r.id,r.data])) } }
+  return best?best[0]:'' }
 function taskObj(t){ if(t.deal&&!S.deals[t.deal]) wantDeal(t.deal); const d=S.deals[t.deal], c=S.contacts[t.contact], co=S.companies[t.company];
   return d?{id:t.deal,a:'open-deal',name:d.title||'Сделка'}:t.deal&&dealTried.has(t.deal)&&!dealWant.has(t.deal)?{id:'',a:'',name:'Нет доступа к сделке (или она удалена)'}:c?{id:t.contact,a:'open-contact',name:c.name||'Контакт'}:co?{id:t.company,a:'open-company',name:co.name||'Компания'}:null }
 // Сколько карточек показывать в каждом столбце доски; при прокрутке вниз добавляем ещё
@@ -4556,6 +4563,8 @@ const A={
   // Задача сделки открывает саму сделку (задача видна в её ленте); внутри сделки — окно задачи
   'open-task':async el=>{ const t=S.tasks[el.dataset.id];
     if(t&&t.deal&&!(S.overlay&&S.overlay.kind==='deal')){ if(!S.deals[t.deal]&&sb) await loadDealFull(t.deal); if(S.deals[t.deal]){ openOverlay({kind:'deal',id:t.deal}); return } }
+    // Задача на контакте (из amoCRM, «Обзвон»): открываем последнюю сделку этого клиента
+    if(t&&!t.deal&&t.contact&&!(S.overlay&&S.overlay.kind==='deal')){ const id=await contactDeal(t.contact); if(id){ openOverlay({kind:'deal',id}); return } }
     const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id:S.overlay.id}:null; openOverlay({kind:'task',id:el.dataset.id,back}) },
   'tasks-done-col':el=>{ const ts=((S.tkCols||{})[el.dataset.k]||[]).filter(t=>!t.done); if(ts.length) confirmBox('Выполнить '+ts.length+' '+plural(ts.length,'задачу','задачи','задач')+' из столбца «'+el.dataset.l+'»?','Выполнить',()=>tasksDone(ts.map(t=>t.id)),'Задачи будут отмечены выполненными. Вернуть каждую можно галочкой в списке выполненных.') },
   'tasks-done-sel':()=>{ const ids=[...(S.tkSel||[])].filter(id=>S.tasks[id]&&!S.tasks[id].done); if(ids.length) confirmBox('Выполнить '+ids.length+' '+plural(ids.length,'задачу','задачи','задач')+'?','Выполнить',()=>tasksDone(ids),'Задачи будут отмечены выполненными. Вернуть каждую можно галочкой в списке выполненных.') },
