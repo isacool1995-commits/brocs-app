@@ -1753,6 +1753,18 @@ function go(v){ if(S.overlay&&S.overlay.kind==='deal'){ S.overlay=null; $('#over
   S.view=v; render(true); syncHash(); window.scrollTo(0,0) }
 
 // ---------- отрисовка ----------
+// Прокрутка списков при перерисовке: CRM часто перерисовывает страницу (новые сообщения, задачи), и любой список
+// с собственной прокруткой возвращался наверх. Запоминаем прокрутку по месту элемента и возвращаем после перерисовки.
+const SCR={};
+function scrKey(root){ if(root.id==='main') return 'v:'+S.view+'|'+S.pipe+'|'+(S.dealsMode||''); const o=S.overlay||{}; return 'o:'+(o.kind||'')+':'+(o.id||'') }
+function scrSig(el,root){ if(el===root) return ':root|0'; if(el.id) return '#'+CSS.escape(el.id)+'|0';
+  const sel=el.tagName.toLowerCase()+[...el.classList].map(c=>'.'+CSS.escape(c)).join(''); return sel+'|'+[...root.querySelectorAll(sel)].indexOf(el) }
+document.addEventListener('scroll',e=>{ const t=e.target; if(!t||t.nodeType!==1||t.id==='feedWrap') return;
+  const root=['main','overlay'].map(id=>document.getElementById(id)).find(r=>r&&(r===t||r.contains(t))); if(!root) return;
+  const k=scrKey(root); (SCR[k]=SCR[k]||{})[scrSig(t,root)]={t:t.scrollTop,l:t.scrollLeft} },true);
+function scrRestore(root){ const mem=SCR[scrKey(root)]; if(!mem) return;
+  Object.entries(mem).forEach(([sig,v])=>{ const i=sig.lastIndexOf('|'), sel=sig.slice(0,i), n=+sig.slice(i+1);
+    const el=sel===':root'?root:root.querySelectorAll(sel)[n]; if(el){ if(v.t) el.scrollTop=v.t; if(v.l) el.scrollLeft=v.l } }) }
 function render(force){ dataChanged(); setTimeout(dialDraw,0); setTimeout(()=>drawAi(),0); if(S.view!=='deals'&&S.bulk) S.bulk=null; setTimeout(bulkBar,0);
   const main=$('#main'); const a=document.activeElement;
   if(!force&&a&&main.contains(a)&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)){ pendingRender=true; return }
@@ -1782,7 +1794,9 @@ function render(force){ dataChanged(); setTimeout(dialDraw,0); setTimeout(()=>dr
   if(S.mode==='live'&&S.loading&&S.loading.length) html+='<div class="notice">Загружаем '+S.loading.map(c=>({deals:'сделки',contacts:'контакты',tasks:'задачи',chat:'переписку'})[c]).join(', ')+'… CRM уже работает, данные появятся через несколько секунд.</div>';
   if(S.mode==='slow') html+='<div class="notice warn">База пока не отвечает. Данные появятся, как только восстановится связь.</div>';
   html+=({home:vHome,deals:vDeals,dialer:vDialer,tasks:vTasks,contacts:vContacts,reports:vReports,team:vTeam,setup:vSetup,settings:vSettings,mail:vMail,wazzup:()=>''}[S.view])();
-  main.innerHTML=html; recRestore(); applyPerms(main); wzShow();
+  // сменили раздел — списки открываются сверху
+  const sk=scrKey(main); if(S.scrLast!==sk){ delete SCR[sk]; S.scrLast=sk }
+  main.innerHTML=html; scrRestore(main); recRestore(); applyPerms(main); wzShow();
   if(keep&&S.keepKey===keepKey){ const bw=main.querySelector('.boardwrap'); if(bw) bw.scrollLeft=keep.x; main.querySelectorAll('.col-b').forEach((c,i)=>{ if(keep.cols[i]) c.scrollTop=keep.cols[i] }) }
   S.keepKey=keepKey;
   if(S.overlay&&S.overlay.kind==='deal'&&!S.overlay.isNew){ renderDealLive(); updateWa() }
@@ -3487,6 +3501,7 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
     '<div id="cp-task" class="cpane" hidden><textarea class="inp cmp-ta" id="qt-text" rows="3" placeholder="Что сделать (необязательно): позвонить, отправить КП…"></textarea><div class="crow"><select class="inp" id="qt-type" style="width:auto">'+TASK_TYPES.map(x=>'<option value="'+esc(x)+'">'+esc(ttl(x))+'</option>').join('')+'</select><input class="inp" id="qt-due" type="datetime-local" data-due="qt-owner" style="width:auto" value="'+toLocalInput((()=>{const x=new Date();x.setDate(x.getDate()+1);x.setHours(10,0,0,0);return x.toISOString()})())+'"><select class="inp" id="qt-owner" style="width:auto">'+memberOptions(d.owner||S.me,true)+'</select><button type="button" class="btn sm primary" data-a="qt-add">Поставить задачу</button></div></div>'+
    '</div>';
   const mp=o.isNew?'card':(o.mpane||'feed');
+  { const ov=$('#overlay'), k=scrKey(ov); if(S.scrOv!==k){ delete SCR[k]; S.scrOv=k } setTimeout(()=>scrRestore(ov),0) }
   $('#overlay').innerHTML='<aside class="drawer page m-'+mp+'" role="dialog" aria-label="Сделка"><div class="mtabs"><button type="button" class="btn sm ghost" data-a="close" aria-label="Закрыть">←</button><span class="mt-t">'+esc(d.title||'Новая сделка')+'</span>'+(o.isNew?'':'<div class="seg" role="tablist"><button type="button" role="tab" data-a="mpane" data-v="feed" aria-pressed="'+(mp==='feed')+'">Чат</button><button type="button" role="tab" data-a="mpane" data-v="card" aria-pressed="'+(mp==='card')+'">Карточка</button></div>')+'</div><div class="dbody">'+
    '<div class="dleft">'+
     '<div class="dhead"><div class="dtop"><span style="display:flex;gap:4px">'+(o.isNew||!botList().length?'':'<button type="button" class="btn sm ghost" data-a="bot-run" title="Запустить Salesbot для этой сделки">🤖 Бот</button>')+(isBoss()?'<button class="btn sm ghost" data-a="fields-edit" title="Настроить поля сделки" aria-label="Настроить поля сделки">⚙</button>':'')+(o.isNew||!can('deals','del',d)?'':'<button class="btn sm ghost danger" data-a="deal-del">Удалить</button>')+'</span></div>'+
