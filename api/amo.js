@@ -525,10 +525,11 @@ async function importFresh(got, st, um, names) {
       if (ch.length) msgs += await saveChats(id, ch);
     }
   }
-  // Новая сделка amoCRM (например, заявка с сайта) на клиента, у которого в «Брокс» уже есть сделка, — не дубль:
-  // переписку, задачи и примечания переносим в его сделку (открытую, иначе последнюю), копию — в резерв.
+  // Новая сделка, которую amoCRM завела сама (заявка с сайта, чат: created_by = 0), на клиента, у которого в «Брокс» уже есть сделка, —
+  // дубль: переписку, задачи и примечания переносим в его сделку (открытую, иначе последнюю), копию — в резерв.
+  // Сделки, которые сотрудник завёл в amoCRM руками (created_by — сотрудник), переносим как есть.
   let joined = 0;
-  for (const l of fresh) {
+  for (const l of fresh.filter(x => !Number(x.created_by))) {
     const id = 'a' + l.id, d = await getDoc('deals', id); if (!d || !d.contact) continue;
     const t = await clientDeal(d.contact, id); if (!t) continue;
     const c = await getDoc('contacts', d.contact);
