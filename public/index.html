@@ -3835,7 +3835,8 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
     if(dd&&dd!==day){ day=dd; h+='<div class="day">'+esc(dd)+'</div>' }
     if(isMsg(it)&&!run){ h+='<div class="crun">'; run=true; S.feedLine='' }
     const n=it.n;
-    if(it.kind==='sys') h+='<div class="ev">'+esc(tm(n.at))+(n.by||n.amoBy?' · <b>'+esc(n.by?memberName(n.by):n.amoBy)+'</b>':'')+' · '+esc(n.text)+'</div>';
+    // событие без сотрудника сделала сама CRM (новая заявка, автоматизация, бот) — подписываем «Робот»
+    if(it.kind==='sys') h+='<div class="ev">'+esc(tm(n.at))+' · <b>'+esc(n.by?memberName(n.by):n.amoBy?n.amoBy:'🤖 Робот')+'</b> · '+esc(n.text)+'</div>';
     else if(it.kind==='wa_out') h+='<div class="msg out"><div class="x">'+esc(n.text)+'</div><div class="mt">'+esc(memberName(n.by))+' · '+esc(tm(n.at))+' · WhatsApp</div></div>';
     else if(it.kind==='wa_in') h+='<div class="msg in"><div class="mh">'+esc(n.from||clientName(d))+'</div><div class="x">'+esc(n.text)+'</div><div class="mt">'+esc(tm(n.at))+' · записал '+esc(memberName(n.by))+'</div></div>';
     else if(it.kind==='chat'&&it.c.type==='call') h+=callHtml(it.c,tm);
