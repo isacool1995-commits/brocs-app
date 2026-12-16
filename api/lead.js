@@ -5,7 +5,7 @@
 // Сайт: POST /api/lead, Authorization: Bearer <LEAD_API_KEY из Vercel>, JSON с lead_id/utm/click_ids/quiz → siteLead, ответ {ok:true}.
 const crypto = require('crypto');
 const { sb, caller, getDoc, putDoc, isAdmin, body } = require('./_sb');
-const { normPhone, findContact, openDealFor, newDealOwner, newId } = require('./_chat');
+const { normPhone, findContact, openDealFor, closedDealFor, newDealOwner, newId } = require('./_chat');
 const { notifyDeal } = require('./_push');
 
 const hash = k => crypto.createHash('sha256').update('broks-lead:' + k).digest('hex');
@@ -77,6 +77,7 @@ async function takeLead(integ, f) {
   const note = { sys: true, by: '', at: now, text: head + (lines.length ? '\n' + lines.join('\n') : '') };
 
   let deal = await openDealFor(contact.id), isNew = false;
+  if (!deal && contact.data && contact.data.createdAt !== now) deal = await closedDealFor(contact.id, 'сайт', now, 'оставил заявку на сайте');
   if (deal) {
     deal.data = Object.assign({}, deal.data, { notes: [note].concat(deal.data.notes || []) });
   } else {
@@ -119,7 +120,8 @@ const str = (v, n) => (v == null ? '' : String(v)).trim().slice(0, n);
 const bad = msg => Object.assign(new Error(msg), { status: 400 });
 
 // Заявка с сайта в формате JSON: lead_id, created_at, name, phone, source, tags, page, utm{}, click_ids{}, quiz[{q,a}].
-// Всегда новая сделка (кроме повтора lead_id), контакт — существующий с тем же телефоном.
+// Новая сделка — только для нового номера. Номер уже есть в CRM — заявка ложится примечанием в сделку клиента
+// (открытую; нет открытой — в последнюю: нереализованная и «Холодная» возвращаются в работу), без дублей.
 async function siteLead(integ, b) {
   const leadId = str(b.lead_id, 120), phone = normPhone(b.phone), name = str(b.name, 120);
   if (!phone && !name) throw bad('Нужен телефон или имя.');
@@ -134,6 +136,7 @@ async function siteLead(integ, b) {
   }
   try {
     let contact = phone ? await findContact('site', phone, '') : null;
+    const known = !!contact;
     if (!contact) {
       contact = { id: newId(), data: { name: name || '+' + phone, phone: phone ? '+' + phone : '', phoneNorm: phone, email: '', company: '', owner: '', createdAt: now } };
       await putDoc('contacts', contact.id, contact.data);
@@ -147,6 +150,18 @@ async function siteLead(integ, b) {
     const lines = [name ? 'Имя: ' + name : '', phone ? 'Телефон: +' + phone : '', source ? 'Источник: ' + source : '', page ? 'Страница: ' + page : '']
       .concat(Object.entries(utm).map(([k, v]) => k + ': ' + v), Object.entries(clicks).map(([k, v]) => k + ': ' + v)).filter(Boolean)
       .concat(quiz.length ? ['', 'Ответы квиза:'].concat(quiz.map(x => '• ' + x.q + ' — ' + x.a)) : []);
+    const note0 = { sys: true, by: '', at: now, text: 'Заявка с сайта' + (leadId ? ' №' + leadId : '') + '\n' + lines.join('\n') };
+    if (known) {
+      const ex = (await openDealFor(contact.id)) || (await closedDealFor(contact.id, 'сайт', now, 'оставил заявку на сайте'));
+      if (ex) {
+        const dd = Object.assign({}, ex.data, { updatedAt: now, unread: (Number(ex.data.unread) || 0) + 1, lead, notes: (ex.data.notes || []).concat([note0]).slice(-300),
+          tags: [...new Set((ex.data.tags || []).concat(tags))].slice(0, 20) });
+        await putDoc('deals', ex.id, dd);
+        if (leadId) await putDoc('leadlog', logId, { deal: ex.id, at: now });
+        await notifyDeal(ex.id, dd, { kind: 'deal', title: '🌐 Повторная заявка с сайта', body: (name || 'Клиент') + (phone ? ' · +' + phone : '') });
+        return { deal: ex.id, repeat: true };
+      }
+    }
     const owner = integ.owner || await newDealOwner();
     const pipeline = integ.pipeline || await firstPipeline();
     const ddata = {

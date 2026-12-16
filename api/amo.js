@@ -1,7 +1,7 @@
 // Перенос данных из amoCRM (REST API v4) в «Брокс». Только чтение amoCRM; запускает администратор.
 // scan — разведка: воронки, пользователи, поля и количество записей, ничего не переносит.
 const { caller, getDoc, putDoc, isAdmin, configured, sb, URL_, ANON, SRV, body } = require('./_sb');
-const { lastDealFor } = require('./_chat');
+const { lastDealFor, closedDealFor } = require('./_chat');
 const FOREVER = '876000h';
 
 const TOKEN = process.env.AMO_TOKEN || '';
@@ -494,6 +494,9 @@ async function fillStep() {
 async function importFresh(got, st, um, names) {
   const ex = await sb('/rest/v1/docs?col=eq.deals&select=id&id=in.(' + got.map(l => 'a' + l.id).join(',') + ')');
   const have = new Set((Array.isArray(ex.body) ? ex.body : []).map(x => x.id));
+  // сделки amoCRM, уже объединённые с другой сделкой клиента, заново не переносим
+  const mg = await sb('/rest/v1/docs?col=eq.merged&select=id&id=in.(' + got.map(l => 'a' + l.id).join(',') + ')');
+  (Array.isArray(mg.body) ? mg.body : []).forEach(x => have.add(x.id));
   let fresh = got.filter(l => !have.has('a' + l.id));
   const mainC = l => { const cs = (l._embedded && l._embedded.contacts) || []; return (cs.find(c => c.is_main) || cs[0] || {}).id; };
   const cids = [...new Set(fresh.map(mainC).filter(Boolean))], phoneOf = {};
@@ -522,7 +525,28 @@ async function importFresh(got, st, um, names) {
       if (ch.length) msgs += await saveChats(id, ch);
     }
   }
-  return { existed: have.size, dup: dup.length, imported: r.leads || 0, msgs, pins };
+  // Новая сделка amoCRM (например, заявка с сайта) на клиента, у которого в «Брокс» уже есть сделка, — не дубль:
+  // переписку, задачи и примечания переносим в его сделку (открытую, иначе последнюю), копию — в резерв.
+  let joined = 0;
+  for (const l of fresh) {
+    const id = 'a' + l.id, d = await getDoc('deals', id); if (!d || !d.contact) continue;
+    const t = await clientDeal(d.contact, id); if (!t) continue;
+    const c = await getDoc('contacts', d.contact);
+    await mergeInto({ id, data: d }, c, null, { id: t.id }, { merged: 0, imported: 0, noamo: 0, list: [] }, false, { by: '' });
+    const back = await closedDealFor(d.contact, 'amoCRM', new Date().toISOString(), 'оставил заявку (' + (d.title || 'новая сделка amoCRM') + ')');
+    if (back && back.id === t.id && back.data.stage !== t.data.stage) await putDoc('deals', back.id, back.data);
+    joined++;
+  }
+  return { existed: have.size, dup: dup.length, imported: r.leads || 0, msgs, pins, joined };
+}
+// Другая сделка клиента в «Брокс» (кроме except): открытая, свежая по изменению; иначе последняя
+async function clientDeal(contactId, except) {
+  const a = await sb('/rest/v1/docs?col=eq.deals&select=id,data&data->>contact=eq.' + encodeURIComponent(contactId) + '&limit=50');
+  const b = await sb('/rest/v1/docs?col=eq.deals&select=id,data&data->contacts=cs.' + encodeURIComponent(JSON.stringify([contactId])) + '&limit=50');
+  const all = [].concat(Array.isArray(a.body) ? a.body : [], Array.isArray(b.body) ? b.body : []).filter(x => x.id !== except && x.data);
+  const open = x => !['won', 'lost', 'cold'].includes(x.data.stage), upd = x => String(x.data.updatedAt || '');
+  all.sort((x, y) => (open(y) - open(x)) || upd(y).localeCompare(upd(x)));
+  return all[0] || null;
 }
 
 // Догрузка изменений amoCRM в уже перенесённые сделки. Правило: где правка свежее, та и остаётся.
