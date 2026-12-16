@@ -51,19 +51,21 @@ async function lastDealFor(contactId, except) {
   return rows[0] ? { id: rows[0].id, data: rows[0].data } : null;
 }
 
-// Клиент написал, а открытой сделки нет — новую не создаём, берём его последнюю сделку:
+// Клиент написал или позвонил, а открытой сделки нет — новую не создаём, берём его последнюю сделку:
 // успешно реализованная остаётся где была (сообщение и уведомление — её ответственному),
-// нереализованная возвращается в первый этап своей воронки с прежним ответственным.
-async function closedDealFor(contactId, chName, at) {
+// нереализованная и «Холодная» возвращаются в первый этап своей воронки с прежним ответственным.
+// how — как клиент вышел на связь (для записи в ленте), по умолчанию «написал в <канал>».
+async function closedDealFor(contactId, chName, at, how) {
   const deal = await lastDealFor(contactId);
   if (deal && deal.data.stage === 'won') return deal;
-  if (!deal || deal.data.stage !== 'lost') return null;
+  if (!deal || (deal.data.stage !== 'lost' && deal.data.stage !== 'cold')) return null;
+  const was = deal.data.stage === 'cold' ? 'Холодная' : 'Закрыто и не реализовано';
   const p = await getDoc('pipelines', deal.data.pipeline || 'main') || await getDoc('pipelines', 'main');
   const first = p && Array.isArray(p.stages) && p.stages[0];
   if (!first) return null;
   const data = Object.assign({}, deal.data, { stage: first.id });
   delete data.closedAt;
-  data.notes = (data.notes || []).concat([{ sys: true, by: '', at, text: 'Клиент снова написал в ' + chName + ' — сделка возвращена в работу. Этап: Закрыто и не реализовано → ' + (first.name || 'первый этап') }]);
+  data.notes = (data.notes || []).concat([{ sys: true, by: '', at, text: 'Клиент снова ' + (how || 'написал в ' + chName) + ' — сделка возвращена в работу. Этап: ' + was + ' → ' + (first.name || 'первый этап') }]);
   return { id: deal.id, data };
 }
 
