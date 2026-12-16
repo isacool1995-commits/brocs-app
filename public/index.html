@@ -2418,7 +2418,7 @@ function vDialer(){ const D=dialState(), F=D.f, pid=F.pipe||dealPipe({pipeline:S
       (lastN.length?'<div class="dial-notes">'+lastN.map(n=>'<div>📝 '+esc(String(n.text||'').slice(0,200))+'</div>').join('')+'</div>':'')+
       (D.phase==='result'||D.phase==='wait'?'<textarea class="inp" id="dlNote" rows="2" placeholder="Комментарий к звонку (попадёт в примечание)"></textarea>'+
         '<div class="crow dial-res">'+[['ok','✅ Дозвонился'],['no','📵 Не взял'],['later','🕑 Перезвонить завтра'],['bad','⛔ Неверный номер'],['skip','Пропустить']].map(([k,l])=>'<button type="button" class="btn'+(D.sug===k?' primary':'')+'" data-a="dial-res" data-v="'+k+'">'+l+'</button>').join('')+'</div>'+
-        '<label class="f" style="max-width:320px">Перевести на этап<select class="inp" id="dlStage">'+stagesOf(dealPipe(cur)).map(x=>'<option value="'+esc(x.id)+'"'+(x.id===cur.stage?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select></label>'
+        '<label class="f" style="max-width:320px">Перевести на этап<select class="inp" id="dlStage">'+stagesOf(dealPipe(cur)).concat([{id:WON,name:'Успешно реализовано'},{id:LOST,name:'Закрыто и не реализовано'},{id:COLD,name:'Холодная'}]).map(x=>'<option value="'+esc(x.id)+'"'+(x.id===cur.stage?' selected':'')+'>'+esc(x.name)+'</option>').join('')+'</select></label>'
       :'<div class="crow"><button type="button" class="btn" data-a="dial-hang">Звонок завершён</button><span class="m">Если плашка звонка не исчезла сама, нажмите после разговора.</span></div>')+
       '</div></section>' }
   else {
@@ -2463,7 +2463,7 @@ async function dialResult(k){ const D=S.dial, id=D.q[D.i], d0=S.deals[id]; if(!d
     d.dialTries=(+d.dialTries||0)+1; d.dialAt=now(); if(k==='bad'&&!(d.tags||[]).includes('Неверный номер')) d.tags=(d.tags||[]).concat(['Неверный номер']); d.updatedAt=now();
     if(!await put('deals',id,d)) return;
     if((k==='no'||k==='later')&&!nextTask(id)) await put('tasks',newId(),{text:k==='no'?'Перезвонить: не взял трубку (обзвон)':'Перезвонить по просьбе клиента',type:'Связаться',due:followDue('tomorrow'),owner:d.owner||S.me,deal:id,done:false,createdAt:now(),by:S.me});
-    if(stage&&stage!==d0.stage) await moveDeal(id,stage,dealPipe(d0)) }
+    if(stage&&stage!==d0.stage){ if(missingFor(S.deals[id]||d,dealPipe(d0),stage).length) D.running=false; await moveDeal(id,stage,dealPipe(d0)) } }
   D.i++; dialSave();
   if(D.running&&D.i<D.q.length){ D.phase='wait'; D.left=5; render(true) } else { D.phase='idle'; if(D.i>=D.q.length){ D.running=false; toast('Очередь обзвона закончилась') } render(true) } }
 function vContacts(){
