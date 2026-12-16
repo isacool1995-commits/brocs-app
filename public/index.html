@@ -3593,8 +3593,8 @@ function stagePop(cur){ const o=S.overlay||{}, pid=o.pipe||S.pipe, vp=S.stgView&
   return '<div class="stg-pname">'+esc(pipeOf(vp).name)+'</div>'+stagesOf(vp).map(s=>item(vp,s.id,s.name,s.color)).join('')+
     item(vp,WON,'Успешно реализовано',CLOSE_COLORS[WON])+item(vp,LOST,'Закрыто и не реализовано',CLOSE_COLORS[LOST])+item(vp,COLD,'Холодная',CLOSE_COLORS[COLD])+
     '<div class="stg-others">'+ps.filter(p=>p.id!==vp).map(p=>'<button type="button" class="stg-other" data-a="stg-view" data-p="'+esc(p.id)+'">'+esc(p.name)+'</button>').join('')+'</div>' }
-function stageMenu(cur,pname,lbl,days){ S.stgView=null;
-  return '<details class="stg-dd"><summary class="stg-head" title="Выбрать воронку и этап"><small>'+esc(pname)+'</small><b>'+esc(lbl.name)+'</b>'+(days!=null?' <span class="stg-days">('+days+' '+plural(days,'день','дня','дней')+')</span>':'')+' <span class="stg-arr" aria-hidden="true">▾</span></summary>'+
+function stageMenu(cur,pname,lbl,days){ const keep=!!S.stgOpen&&S.stgOpen===((S.overlay||{}).id||'new'); if(!keep){ S.stgOpen=false; S.stgView=null }
+  return '<details class="stg-dd"'+(keep?' open':'')+'><summary class="stg-head" title="Выбрать воронку и этап"><small>'+esc(pname)+'</small><b>'+esc(lbl.name)+'</b>'+(days!=null?' <span class="stg-days">('+days+' '+plural(days,'день','дня','дней')+')</span>':'')+' <span class="stg-arr" aria-hidden="true">▾</span></summary>'+
     '<div class="stg-pop" role="menu" id="stgPop">'+stagePop(cur)+'</div></details>' }
 // Сколько дней сделка на этом этапе: от последней записи «Этап: …» в ленте, иначе от создания
 function stageDays(d){ if(!d) return null; const ns=(d.notes||[]).filter(n=>n.sys&&/^Этап:|^Сделка создана на этапе|возвращена в работу/.test(n.text||'')); const at=(ns.length?ns[ns.length-1].at:'')||d.createdAt; if(!at) return null;
@@ -4457,8 +4457,8 @@ const A={
         if(ti) ti.value=''; if(ty) ty.selectedIndex=0; if(du) du.value=toLocalInput(tm.toISOString()); if(ow) ow.value=d.owner||S.me;
         toast('Задача поставлена'); await autoPart(o.id,owner); renderDealLive(true); cmodeWa() } }
     finally{ o.qtBusy=false; const b=$('[data-a="qt-add"]'); if(b){ b.disabled=false; b.textContent='Поставить задачу' } } },
-  'stg-view':el=>{ const d=el.closest('details'); S.stgView=el.dataset.p; const pop=$('#stgPop'); if(pop){ const cur=($('#d-stage')||{}).value; pop.innerHTML=stagePop(cur) } if(d) d.open=false },
-  'stage-go':el=>{ const o=S.overlay, p=el.dataset.p, v=el.dataset.v; const dd=el.closest('details'); if(dd) dd.open=false;
+  'stg-view':(el,e)=>{ if(e) e.stopPropagation(); const d=el.closest('details'); S.stgView=el.dataset.p; S.stgOpen=(S.overlay||{}).id||'new'; const pop=$('#stgPop'); if(pop){ const cur=($('#d-stage')||{}).value; pop.innerHTML=stagePop(cur) } if(d) d.open=true },
+  'stage-go':el=>{ const o=S.overlay, p=el.dataset.p, v=el.dataset.v; const dd=el.closest('details'); S.stgOpen=false; S.stgView=null; if(dd) dd.open=false;
     if(o.isNew){ o.pipe=p; const ps=$('#d-pipe'); if(ps) ps.value=p; const s=$('#d-stage'); s.innerHTML=stageOptions(p,v); s.value=v; renderStageBar(v) } else moveDeal(o.id,v,p) },
   'stage-pick':el=>{ const o=S.overlay; const v=el.dataset.v; $('#d-stage').value=v; if(o.isNew||o.pipe!==dealPipe(S.deals[o.id])) renderStageBar(v); else moveDeal(o.id,v) },
   'pipe-pick':el=>{ S.pipeDD=false; allPipes(false); setPipe(el.dataset.v); render(true) },
@@ -4940,7 +4940,7 @@ document.addEventListener('click',e=>{ const pi=e.target.closest&&e.target.close
   if(pi&&S.phEdit&&S.phInp!==pi) S.phEdit=false;
   if(pi&&!S.phEdit&&normPhone(pi.value)){ S.phInp=pi; pi.blur(); phMenu(true); return } if(e.target.isConnected&&!e.target.closest('.ph-wrap')) document.querySelectorAll('.ph-menu').forEach(m=>{ m.hidden=true }); if(!e.target.closest('.ph-wrap')) S.phEdit=false });
 document.addEventListener('click',e=>{ document.querySelectorAll('details.ms[open],details.stg-dd[open],details.pipe-dd[open],details.more-dd[open],details.clr-dd[open],details.cmode-dd[open]').forEach(d=>{ if(e.target.isConnected&&(!d.contains(e.target)||(d.classList.contains('more-dd')&&e.target.closest('.pipe-pop button')))) d.open=false }) });
-document.addEventListener('toggle',e=>{ const d=e.target; if(d.classList&&d.classList.contains('pipe-dd')) S.pipeDD=d.open; if(d.classList&&d.classList.contains('ms')&&d.open){ const s=d.querySelector('.ms-search'); if(s) setTimeout(()=>s.focus(),0) } },true);
+document.addEventListener('toggle',e=>{ const d=e.target; if(d.classList&&d.classList.contains('pipe-dd')) S.pipeDD=d.open; if(d.classList&&d.classList.contains('stg-dd')){ S.stgOpen=d.open?((S.overlay||{}).id||'new'):false; if(!d.open) S.stgView=null } if(d.classList&&d.classList.contains('ms')&&d.open){ const s=d.querySelector('.ms-search'); if(s) setTimeout(()=>s.focus(),0) } },true);
 let qT; $('#q').addEventListener('input',e=>{ clearTimeout(qT); qT=setTimeout(()=>{ S.q=e.target.value; render(true); searchServer(S.q) },150) });
 
 // Задачу перенесли в «На сегодня» или «На завтра»: дата меняется, время остаётся прежним
