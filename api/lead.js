@@ -5,7 +5,7 @@
 // Сайт: POST /api/lead, Authorization: Bearer <LEAD_API_KEY из Vercel>, JSON с lead_id/utm/click_ids/quiz → siteLead, ответ {ok:true}.
 const crypto = require('crypto');
 const { sb, caller, getDoc, putDoc, isAdmin, body } = require('./_sb');
-const { normPhone, findContact, openDealFor, newDealOwner, newId } = require('./_chat');
+const { bumpUnread, normPhone, findContact, openDealFor, newDealOwner, newId } = require('./_chat');
 const { notifyDeal } = require('./_push');
 
 const hash = k => crypto.createHash('sha256').update('broks-lead:' + k).digest('hex');
@@ -89,7 +89,7 @@ async function takeLead(integ, f) {
       notes: [note].concat(owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
     } };
   }
-  const ddata = Object.assign({}, deal.data, { updatedAt: now, unread: (Number(deal.data.unread) || 0) + 1 });
+  const ddata = bumpUnread(Object.assign({}, deal.data, { updatedAt: now }));
   await putDoc('deals', deal.id, ddata);
   const min = Number(integ.taskMin) || 0;
   if (isNew && min > 0 && ddata.owner) { // повторная заявка в открытую сделку — только примечание и уведомление

@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const { configured } = require('./_sb');
 const { notifyDeal } = require('./_push');
-const { CHANNELS, ourNumbers, isOur, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc } = require('./_chat');
+const { bumpUnread, CHANNELS, ourNumbers, isOur, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc } = require('./_chat');
 
 const SECRET = process.env.PROFITBOT_WEBHOOK_SECRET || '';
 
@@ -66,7 +66,7 @@ async function onMessage(ev) {
     } };
   }
   const ddata = Object.assign({}, deal.data, { updatedAt: now, lastMsgAt: now });
-  if (dir === 'in') ddata.unread = (Number(ddata.unread) || 0) + 1;
+  if (dir === 'in') bumpUnread(ddata);
   await putDoc('deals', deal.id, ddata);
 
   const m = ev.message || {};

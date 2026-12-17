@@ -79,6 +79,14 @@ async function firstStage() {
   return p && Array.isArray(p.stages) && p.stages[0] ? p.stages[0].id : 's_new';
 }
 
+// Новое входящее: общий счётчик сделки (unread) и свой у ответственного и каждого участника (un_<id>).
+// Каждый сотрудник обнуляет только свой, открыв сделку; у остальных уведомление остаётся.
+function bumpUnread(d) {
+  d.unread = (Number(d.unread) || 0) + 1;
+  [d.owner].concat(Array.isArray(d.parts) ? d.parts : []).filter(Boolean).forEach(u => { d['un_' + u] = (Number(d['un_' + u]) || 0) + 1; });
+  return d;
+}
+
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 // Номера Profit Bot, с которыми работает «Брокс». Берём из «Настройки → Мессенджеры», иначе из переменной Vercel.
@@ -90,4 +98,4 @@ async function ourNumbers() {
 }
 const isOur = (list, phone) => !list.length || list.includes(normPhone(phone));
 
-module.exports = { CHANNELS, ourNumbers, isOur, digits, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc };
+module.exports = { bumpUnread, CHANNELS, ourNumbers, isOur, digits, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc };

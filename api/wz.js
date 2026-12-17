@@ -2,7 +2,7 @@
 // hook — вебхук Wazzup (сообщения и статусы), send — отправка из сделки, setup — каналы и адрес вебхука (администратор).
 const crypto = require('crypto');
 const { URL_, ANON, SRV, caller, getDoc, putDoc, body, configured, isAdmin, sb } = require('./_sb');
-const { normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId } = require('./_chat');
+const { bumpUnread, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId } = require('./_chat');
 const { notifyDeal } = require('./_push');
 
 const API = 'https://api.wazzup24.com/v3/';
@@ -82,7 +82,7 @@ async function onMessage(m, st) {
     } };
   }
   const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: now });
-  if (dir === 'in') ddata.unread = (Number(ddata.unread) || 0) + 1;
+  if (dir === 'in') bumpUnread(ddata);
   await putDoc('deals', deal.id, ddata);
   if (channel === 'whatsapp') await wzContacts([await wzContactRow(contact.id, cdata, ddata.owner, deal.id)]).catch(() => {});
   const chInfo = st.channels.find(c => c.id === m.channelId) || {};
@@ -124,7 +124,7 @@ async function onGroupMessage(m, st) {
   });
   if (!deal) return 'группа без сделки';
   const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: now });
-  if (dir === 'in') ddata.unread = (Number(ddata.unread) || 0) + 1;
+  if (dir === 'in') bumpUnread(ddata);
   await putDoc('deals', deal.id, ddata);
   if (dir === 'in') await notifyDeal(deal.id, ddata, { kind: 'msg', title: '👥 ' + (((ddata.groupNames || {})[gid]) || gdata.name) + ' · WhatsApp', body: String(m.text || '').slice(0, 200) || '📎 Файл' }).catch(() => {});
   return 'группа';

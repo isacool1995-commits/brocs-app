@@ -3848,7 +3848,7 @@ document.addEventListener('ended',e=>{ const o=S.overlay; if(o&&o.feedPending) s
 function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
   // Счётчик непрочитанных сделки общий: сбрасывает его только ответственный (или любой, если ответственного нет).
   // Остальные, открыв сделку, отмечают прочитанным только у себя.
-  if(d.unread>0&&!o.unreadCleared){ o.unreadCleared=true; if((!d.owner||d.owner===S.me)&&can('deals','edit',d)) put('deals',o.id,Object.assign({},d,{unread:0})); else{ ntfSetRead(['d:'+o.id]); renderBell() } }
+  if(myUnread(d,o.id)>0&&!o.unreadCleared){ o.unreadCleared=true; dealReadMine(o.id) }
   if(!o.ntfCleared){ o.ntfCleared=true; ntfReadDeal(o.id) }
   renderDealTags();
   if(o.pipe===dealPipe(d)){ if(!document.querySelector('.stg-dd[open]')) renderStageBar(d.stage); const sel=$('#d-stage'); if(sel&&document.activeElement!==sel) sel.value=d.stage }
@@ -4196,9 +4196,14 @@ function ntfRead(){ if(!S.ntfRead){ try{ S.ntfRead=JSON.parse(localStorage.getIt
 function ntfSetRead(keys){ const r=ntfRead(), t=now(); keys.forEach(k=>{ if(k) r[k]=t }); const lim=new Date(Date.now()-NTF_DAYS*864e5).toISOString(); Object.keys(r).forEach(k=>{ if(r[k]<lim) delete r[k] });
   try{ localStorage.setItem(ntfReadKey(),JSON.stringify(r)) }catch(e){} }
 // Не прочитано ли уведомление
-// Непрочитанные на карточке сделки для меня: у ответственного — общий счётчик; кто не ответственный и уже открыл сделку
-// после последнего сообщения — у того 0 (у ответственного при этом остаётся)
-function myUnread(d){ const n=Number(d&&d.unread)||0; if(!n||!d.owner||d.owner===S.me) return n; const r=ntfRead()['d:'+d.id]; return r&&r>=String(d.lastMsgAt||'')?0:n }
+// Непрочитанные — у каждого свои: у ответственного и участников свой счётчик в сделке (un_<id>, его увеличивает сервер),
+// у остальных (и в старых сделках, где своего счётчика ещё нет) — общий unread, пока сам не открыл сделку после последнего сообщения
+function myUnread(d,id){ if(!d) return 0; const k='un_'+S.me; if(k in d) return Number(d[k])||0;
+  const n=Number(d.unread)||0; if(!n) return 0; const r=ntfRead()['d:'+(id||d.id)]; return r&&r>=String(d.lastMsgAt||'')?0:n }
+const dealMine=d=>!!d&&(d.owner===S.me||(Array.isArray(d.parts)&&d.parts.includes(S.me)));
+// Прочитал сделку: у себя в браузере и свой счётчик в базе. Чужие счётчики и общий не трогаем.
+function dealReadMine(id){ const d=S.deals[id]; if(!d) return; ntfSetRead(['d:'+id]); const k='un_'+S.me;
+  if((k in d||dealMine(d))&&Number(d[k])!==0) return put('deals',id,Object.assign({},d,{[k]:0})); renderBell() }
 function ntfIsNew(x){ if(x.kind==='msg'||x.kind==='call') return (x.unread||0)>0&&x.at>(ntfRead()[x.key]||''); if(x.kind==='mail') return true;
   return x.at>(ntfRead()[x.key]||'')&&x.at>ntfSeen() }
 // Открыли сделку — прочитаны все её уведомления: сообщения, звонки, передача сделки, сообщения коллег, задачи по ней.
@@ -4230,7 +4235,7 @@ function notifications(fk){ fk=fk||'all'; if(!S.me) return []; const ck='_ntf_'+
   for(const id in S.chat){ const c=S.chat[id]; if(c.dir==='in'&&c.at&&c.at>=since&&(c.type!=='call'||(c.call||{}).missed)&&myDeal(S.deals[c.deal])){
     const kind=c.type==='call'?'call':'msg'; if(fk!=='all'&&fk!==kind) continue;
     const k=c.deal||('c:'+(c.contact||id)), g=byDeal[k]||(byDeal[k]={last:c,ats:[]}); g.ats.push(c.at); if(c.at>g.last.at) g.last=c } }
-  Object.values(byDeal).forEach(g=>{ const d=S.deals[g.last.deal]; out.push(Object.assign(chatNtf(g.last),{ats:g.ats,kind:g.last.type==='call'?'call':'msg',key:'d:'+(g.last.deal||''),unread:d?Number(d.unread)||0:0})) });
+  Object.values(byDeal).forEach(g=>{ const d=S.deals[g.last.deal]; out.push(Object.assign(chatNtf(g.last),{ats:g.ats,kind:g.last.type==='call'?'call':'msg',key:'d:'+(g.last.deal||''),unread:d?myUnread(d,g.last.deal):0})) });
   vis('deals').forEach(d=>(d.updatedAt||'')>=since&&(d.notes||[]).forEach(n=>{ if(n.kind==='owner'&&n.to===S.me&&n.by!==S.me&&(n.at||'')>=since) out.push({at:n.at,icon:'👤',title:'Вам передали сделку',text:(d.title||'Без названия')+' · от '+memberName(n.by),deal:d.id,kind:'deal',key:'o:'+d.id+':'+n.at}) }));
   Object.values(S.imsg||{}).forEach(m=>{ if(m.to===S.me&&m.by!==S.me&&(m.at||'')>=since) out.push(Object.assign(imNtf(m),{kind:'staff',key:'i:'+m.deal+':'+m.at})) });
   vis('tasks').forEach(t=>{ if(t.owner!==S.me||t.done) return;
@@ -4784,7 +4789,7 @@ const A={
   'ntf-sel':el=>{ const sel=S.ntfSel||(S.ntfSel=new Set()); if(el.checked) sel.add(el.value); else sel.delete(el.value); drawNtf() },
   'ntf-readall':async()=>{ const sel=S.ntfSel||new Set(); let xs=ntfShown().filter(ntfIsNew); if(sel.size) xs=xs.filter(x=>sel.has(x.key)); if(!xs.length) return; sel.clear(); S.ntfReading=true; drawNtf(); let fail=0;
     for(const x of xs){ try{
-      if((x.kind==='msg'||x.kind==='call')&&x.deal&&S.deals[x.deal]){ const d=S.deals[x.deal]; if((!d.owner||d.owner===S.me)&&can('deals','edit',d)){ if(!await put('deals',x.deal,Object.assign({},d,{unread:0}))) fail++ } else ntfSetRead([x.key]) }
+      if((x.kind==='msg'||x.kind==='call')&&x.deal&&S.deals[x.deal]){ if(await dealReadMine(x.deal)===false) fail++ }
       else if(x.kind==='mail'){ const k=x.key.slice(2); for(const id of Object.keys(S.mail)){ const m=S.mail[id]; if(m.folder==='in'&&!m.seen&&String((m.from||{}).email||id).toLowerCase()===k){ const full=await mailFull(id); if(full&&!full._lite) await put('mail',id,Object.assign({},full,{seen:true})) } } }
       else ntfSetRead([x.key]) }catch(e){ fail++ } }
     S.ntfReading=false; dataChanged(); drawNtf(); renderBell(); toast(fail?'Не все отметились: '+fail:'Все уведомления прочитаны') },

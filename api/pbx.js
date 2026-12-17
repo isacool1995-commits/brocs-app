@@ -1,7 +1,7 @@
 // Телефония onlinePBX: звонок по клику из сделки, история звонков в ленте сделки, записи разговоров и вебхук.
 // Документация API: https://api.onlinepbx.ru (сервер запросов api2.onlinepbx.ru, тело x-www-form-urlencoded).
 const { URL_, ANON, sb, caller, getDoc, putDoc, body, configured, isAdmin } = require('./_sb');
-const { normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newId } = require('./_chat');
+const { bumpUnread, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newId } = require('./_chat');
 const { notifyDeal } = require('./_push');
 
 const API = 'https://api2.onlinepbx.ru/';
@@ -96,7 +96,7 @@ async function saveCall(c, exts, opt) {
   }
   const missed = dir === 'in' && !talk;
   const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: at });
-  if (missed) ddata.unread = (Number(ddata.unread) || 0) + 1;
+  if (missed) bumpUnread(ddata);
   // Распределение: сделку без ответственного получает тот, кто ответил на звонок, иначе ответственный по умолчанию.
   if (!ddata.owner && (exts[ext] || opt.owner)) {
     ddata.owner = exts[ext] || opt.owner;
