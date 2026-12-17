@@ -2343,7 +2343,7 @@ async function bulkPut(col,rows,onStep){ let ok=0, skip=0;
     ok+=data.ok; skip+=data.skip; if(onStep) onStep(Math.min(i+300,rows.length),rows.length) }
   return {ok,skip} }
 async function tasksDone(ids){ if(!isBoss()) return; const at=now(), set={done:true,doneAt:at,doneBy:S.me}; ids=ids.filter(id=>S.tasks[id]);
-  toast('Отмечаем '+ids.length+'…'); const {ok}=await bulkPut('tasks',ids.map(id=>({id,set}))); ids.forEach(id=>{ S.tasks[id]=Object.assign({},S.tasks[id],set) });
+  toast('Отмечаем '+ids.length+'…'); const was=ids.map(id=>S.tasks[id]); const {ok}=await bulkPut('tasks',ids.map(id=>({id,set}))); if(ok) was.forEach((t0,i)=>taskDoneNotify(t0,ids[i])); ids.forEach(id=>{ S.tasks[id]=Object.assign({},S.tasks[id],set) });
   if(S.tkSel) S.tkSel.clear(); dataChanged(); render(true); if(ok) toast('Выполнено задач: '+ok) }
 function tcard(t){ const k=taskCol(t), ob=taskObj(t), col=TT_COLOR[t.type]||'var(--muted)';
   const due=t.due?(k==='today'||k==='overdue'&&dayKey(t.due)===dayKey(new Date())?'Сегодня, '+fmtTime(t.due):fmtDate(t.due,true)):'Без срока';
@@ -4048,8 +4048,8 @@ async function autoPart(dealId,mid){ const d=S.deals[dealId]; if(!d||!mid||mid==
 async function saveTask(){ const o=S.overlay; const text=$('#t-text').value.trim();
   const id=o.isNew?newId():o.id; const prev=o.isNew?{createdAt:now(),by:S.me}:S.tasks[id]; const v=$('#t-due').value; const done=o.isNew?false:$('#t-done').checked;
   const t=Object.assign({},prev,{text,type:$('#t-type').value,due:v?new Date(v).toISOString():'',owner:$('#t-owner').value,deal:$('#t-deal').value,done});
-  if(done&&!prev.done) t.doneAt=now(); if(!done) delete t.doneAt;
-  if(await put('tasks',id,t)){ toast(o.isNew?'Задача создана':'Сохранено'); if(t.deal&&t.owner!==prev.owner) await autoPart(t.deal,t.owner); backOrClose() } }
+  if(done&&!prev.done) t.doneAt=now(), t.doneBy=S.me; if(!done) delete t.doneAt;
+  if(await put('tasks',id,t)){ if(done&&!o.isNew) taskDoneNotify(prev,id); toast(o.isNew?'Задача создана':'Сохранено'); if(t.deal&&t.owner!==prev.owner) await autoPart(t.deal,t.owner); backOrClose() } }
 function backOrClose(){ const o=S.overlay; if(o&&o.back) openOverlay(o.back); else closeOverlay() }
 
 function drawContact(){ const o=S.overlay; const c=o.isNew?{name:'',phone:'',email:'',position:'',company:'',owner:S.me}:S.contacts[o.id]; if(!c){ closeOverlay(); return }
@@ -4232,7 +4232,9 @@ const CH_NAMES={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'};
 function chatNtf(c){ const d=S.deals[c.deal], who=c.name||clientName(d), head=d&&d.title?d.title:who;
   if(c.type==='call') return {at:c.at,icon:'📞',title:head,text:'Пропущенный звонок'+((c.call||{}).phone?' · '+fmtPhone(c.call.phone):''),deal:c.deal,kind:'call'};
   return {at:c.at,icon:'💬',title:head+' · '+(CH_NAMES[c.channel]||c.channel),text:(d&&d.title&&who&&who!==d.title?who+': ':'')+(c.text||'📎 Файл'),deal:c.deal,kind:'msg'} }
-const imNtf=m=>({at:m.at,icon:'💬',title:'Сообщение от '+memberName(m.by),text:(m.title?m.title+': ':'')+m.text,deal:m.deal,imsg:1,kind:'staff'});
+// Задачу выполнил другой сотрудник — уведомление её автору (сервер пишет col='imsg' с kind taskdone)
+function taskDoneNotify(t0,id){ if(t0&&t0.by&&t0.by!==S.me&&!t0.done&&sb) apiPush('taskdone',{task:id}).catch(()=>{}) }
+const imNtf=m=>m.kind==='taskdone'?{at:m.at,icon:'✅',title:memberName(m.by)+' выполнил(а) вашу задачу',text:(m.title?m.title+': ':'')+m.text,deal:m.deal,task:m.task,kind:'task'}:({at:m.at,icon:'💬',title:'Сообщение от '+memberName(m.by),text:(m.title?m.title+': ':'')+m.text,deal:m.deal,imsg:1,kind:'staff'});
 const NTF_KINDS=[['all','Все'],['msg','💬 Сообщения'],['call','📞 Звонки'],['mail','✉ Письма'],['task','📋 Задачи'],['deal','👤 Сделки'],['staff','🗨 Коллеги']];
 // Выбранные виды (пусто — все); помним в этом браузере
 function ntfKinds(){ if(!S.ntfKinds){ let v=[]; try{ v=JSON.parse(localStorage.getItem('broks.ntfKinds')||'[]') }catch(e){} S.ntfKinds=Array.isArray(v)?v.filter(k=>NTF_KINDS.some(x=>x[0]===k&&k!=='all')):[] } return S.ntfKinds }
@@ -4251,7 +4253,7 @@ function notifications(fk){ fk=fk||'all'; if(!S.me) return []; const ck='_ntf_'+
     const k=c.deal||('c:'+(c.contact||id)), g=byDeal[k]||(byDeal[k]={last:c,ats:[]}); g.ats.push(c.at); if(c.at>g.last.at) g.last=c } }
   Object.values(byDeal).forEach(g=>{ const d=S.deals[g.last.deal]; out.push(Object.assign(chatNtf(g.last),{ats:g.ats,kind:g.last.type==='call'?'call':'msg',key:'d:'+(g.last.deal||''),unread:d?myUnread(d,g.last.deal):0})) });
   vis('deals').forEach(d=>(d.updatedAt||'')>=since&&(d.notes||[]).forEach(n=>{ if(n.kind==='owner'&&n.to===S.me&&n.by!==S.me&&(n.at||'')>=since) out.push({at:n.at,icon:'👤',title:'Вам передали сделку',text:(d.title||'Без названия')+' · от '+memberName(n.by),deal:d.id,kind:'deal',key:'o:'+d.id+':'+n.at}) }));
-  Object.values(S.imsg||{}).forEach(m=>{ if(m.to===S.me&&m.by!==S.me&&(m.at||'')>=since) out.push(Object.assign(imNtf(m),{kind:'staff',key:'i:'+m.deal+':'+m.at})) });
+  Object.values(S.imsg||{}).forEach(m=>{ if(m.to===S.me&&m.by!==S.me&&(m.at||'')>=since) out.push(Object.assign(imNtf(m),{kind:m.kind==='taskdone'?'task':'staff',key:'i:'+m.deal+':'+m.at})) });
   vis('tasks').forEach(t=>{ if(t.owner!==S.me||t.done) return;
     if(t.by&&t.by!==S.me&&(t.createdAt||'')>=since) out.push({at:t.createdAt,icon:'📋',title:'Новая задача от '+memberName(t.by),text:t.text,task:t.id,kind:'task',key:'tn:'+t.id});
     if(t.due&&t.due<nowIso&&t.due>=since) out.push({at:t.due,icon:'⏰',title:'Задача просрочена',text:t.text,task:t.id,kind:'task',key:'td:'+t.id}) });
@@ -4619,8 +4621,8 @@ const A={
   'tk-close':()=>{ const o=S.overlay; if(o){ o.taskOpen=null; o.dockForce=true; renderDealLive() } },
   'tk-done':async el=>{ const o=S.overlay, id=el.dataset.id, t0=S.tasks[id]; if(!t0) return; if(!can('tasks','edit',t0)){ toast('Нет прав на изменение этой задачи'); return }
     const res=(($('#tk-res')||{}).value||'').trim(), f=o.tkNext||{}, nextOn=($('#tk-next')||{}).checked, type=($('#tk-type')||{}).value||'Связаться';
-    el.disabled=true; const t=Object.assign({},t0,{done:true,doneAt:now()}); if(res) t.result=res, t.text=(t0.text||'Задача')+' — '+res;
-    if(!await put('tasks',id,t)){ el.disabled=false; return }
+    el.disabled=true; const t=Object.assign({},t0,{done:true,doneAt:now(),doneBy:S.me}); if(res) t.result=res, t.text=(t0.text||'Задача')+' — '+res;
+    if(!await put('tasks',id,t)){ el.disabled=false; return } taskDoneNotify(t0,id);
     if(res) await logNote('note','Результат задачи «'+(t0.text||'Задача')+'»: '+res);
     if(nextOn) await put('tasks',newId(),{text:type,type,due:followDue(f.when||'tomorrow'),owner:t0.owner||S.me,deal:o.id,done:false,createdAt:now(),by:S.me});
     o.taskOpen=null; o.tkNext=null; o.dockForce=true; toast(nextOn?'Задача выполнена, следующая поставлена':'Задача выполнена'); renderDealLive(true) },
@@ -4639,7 +4641,7 @@ const A={
   'tk-first':()=>{ const n=Math.max(0,parseInt(($('#tkN')||{}).value,10)||0); if(!n){ toast('Впишите, сколько задач выбрать'); $('#tkN')&&$('#tkN').focus(); return }
     S.tkN=n; const sel=S.tkSel=new Set(); (S.tkRows||[]).filter(id=>S.tasks[id]&&!S.tasks[id].done).slice(0,n).forEach(id=>sel.add(id)); render(true); toast('Выбрано задач: '+sel.size) },
   'tk-pick':el=>{ const v=el.dataset.v, sel=S.tkSel=new Set(); if(v!=='none') (S.tkRows||[]).forEach(id=>{ const t=S.tasks[id]; if(t&&!t.done&&(v==='all'||taskCol(t)===v)) sel.add(id) }); render(true) },
-  'toggle-task':async(el,e)=>{ e.stopPropagation(); const id=el.dataset.id; if(!can('tasks','edit',S.tasks[id])){ toast('Нет прав на изменение этой задачи'); return } const t=Object.assign({},S.tasks[id]); t.done=!t.done; if(t.done) t.doneAt=now(); else delete t.doneAt; if(await put('tasks',id,t)){ toast(t.done?'Задача выполнена':'Задача снова в работе'); renderDealLive() } },
+  'toggle-task':async(el,e)=>{ e.stopPropagation(); const id=el.dataset.id; if(!can('tasks','edit',S.tasks[id])){ toast('Нет прав на изменение этой задачи'); return } const t0=S.tasks[id], t=Object.assign({},t0); t.done=!t.done; if(t.done) t.doneAt=now(), t.doneBy=S.me; else delete t.doneAt; if(await put('tasks',id,t)){ if(t.done) taskDoneNotify(t0,id); toast(t.done?'Задача выполнена':'Задача снова в работе'); renderDealLive() } },
   'task-type':el=>{ $('#t-type').value=el.dataset.v; document.querySelectorAll('[data-a="task-type"]').forEach(b=>b.classList.toggle('primary',b===el)) },
   // окно задачи: пока сохраняется — повторное нажатие не создаёт вторую задачу
   'task-save':async el=>{ if(S.taskSaving) return; S.taskSaving=true; if(el) el.disabled=true; try{ await saveTask() }finally{ S.taskSaving=false; if(el&&el.isConnected) el.disabled=false } },

@@ -98,6 +98,16 @@ module.exports = async (req, res) => {
       const sentN = await sendPush(ok, { kind: 'staff', title: '💬 ' + (me.name || 'Коллега') + ' · ' + String(deal.title || 'Сделка').slice(0, 60), body: (text || '📎 ' + ((file && file.name) || 'Файл')).slice(0, 180), url: '/#deals?o=deal:' + dealId, tag: 'imsg-' + dealId }).catch(() => 0);
       return res.json({ ok: true, to: ok, push: sentN, parts, chat: { id: 'im_' + rid, data: chatDoc } });
     }
+    if (a === 'taskdone') {
+      // Задачу выполнил не её автор — автору уведомление в колокольчик (col='imsg', kind taskdone) и push
+      const tid = String(b.task || ''), t = tid ? await getDoc('tasks', tid) : null;
+      if (!t || !t.done || !t.by || t.by === user.id || (t.doneBy !== user.id && t.owner !== user.id)) return res.json({ ok: true, skip: true });
+      const au = await getDoc('members', t.by); if (!au || au.blocked || au.pending) return res.json({ ok: true, skip: true });
+      const deal = t.deal ? await getDoc('deals', t.deal) : null, at = new Date().toISOString(), text = String(t.text || 'Задача').slice(0, 1000);
+      await putDoc('imsg', 'td-' + tid, { by: user.id, to: t.by, deal: deal ? t.deal : '', task: tid, kind: 'taskdone', title: String((deal && deal.title) || '').slice(0, 200), text, at });
+      const sentN = await sendPush([t.by], { kind: 'task', title: '✅ ' + (me.name || 'Сотрудник') + ' выполнил(а) задачу', body: text.slice(0, 180), url: deal ? '/#deals?o=deal:' + t.deal : '/#tasks', tag: 'td-' + tid }).catch(() => 0);
+      return res.json({ ok: true, push: sentN });
+    }
     if (a === 'prefs') {
       // Какие виды уведомлений сотрудник выбрал в колокольчике (пусто — все)
       const ok = ['msg', 'call', 'mail', 'task', 'deal', 'staff'], kinds = (Array.isArray(b.kinds) ? b.kinds : []).map(String).filter(k => ok.includes(k));
