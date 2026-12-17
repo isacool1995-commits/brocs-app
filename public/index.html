@@ -4198,7 +4198,7 @@ function ntfSetRead(keys){ const r=ntfRead(), t=now(); keys.forEach(k=>{ if(k) r
 // Не прочитано ли уведомление
 // Непрочитанные — у каждого свои: у ответственного и участников свой счётчик в сделке (un_<id>, его увеличивает сервер),
 // у остальных (и в старых сделках, где своего счётчика ещё нет) — общий unread, пока сам не открыл сделку после последнего сообщения
-function myUnread(d,id){ if(!d) return 0; const k='un_'+S.me; if(k in d) return Number(d[k])||0;
+function myUnread(d,id){ if(!d) return 0; const k='un_'+S.me; if(k in d) return Number(d[k])||0; if(!myDeal(d)) return 0;
   const n=Number(d.unread)||0; if(!n) return 0; const r=ntfRead()['d:'+(id||d.id)]; return r&&r>=String(d.lastMsgAt||'')?0:n }
 const dealMine=d=>!!d&&(d.owner===S.me||(Array.isArray(d.parts)&&d.parts.includes(S.me)));
 // Прочитал сделку: у себя в браузере и свой счётчик в базе. Чужие счётчики и общий не трогаем.
@@ -4213,7 +4213,8 @@ function ntfReadDeal(id){ if(!id||!S.me) return; const keys=new Set();
   if(keys.size){ ntfSetRead([...keys]); dataChanged(); renderBell(); if(S.ntfOpen) drawNtf() } }
 const ntfNewCount=x=>x.kind==='msg'||x.kind==='call'?(x.unread||0):x.kind==='mail'?(x.ats||[]).length:0;
 // Чьи сообщения клиентов показываем в уведомлениях: мои сделки, сделки, где я участник, и сделки без ответственного
-const myDeal=d=>!!d&&(d.owner===S.me||!d.owner||(Array.isArray(d.parts)&&d.parts.includes(S.me)));
+// Уведомления о сообщениях и звонках клиента — только ответственному и участникам сделки (руководителю и коллегам — нет)
+const myDeal=d=>!!d&&(d.owner===S.me||(Array.isArray(d.parts)&&d.parts.includes(S.me)));
 const CH_NAMES={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'};
 function chatNtf(c){ const d=S.deals[c.deal], who=c.name||clientName(d), head=d&&d.title?d.title:who;
   if(c.type==='call') return {at:c.at,icon:'📞',title:head,text:'Пропущенный звонок'+((c.call||{}).phone?' · '+fmtPhone(c.call.phone):''),deal:c.deal,kind:'call'};
