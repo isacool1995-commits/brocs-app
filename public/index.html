@@ -3494,7 +3494,7 @@ function dealWidgets(d){ const o=S.overlay, ph=dealPhone(d), wa=waNumbers(), msg
   const waBlock=(name,bg,nums,extra)=>'<details class="wid" open><summary style="background:'+bg+'"><span style="font-size:19px;letter-spacing:.2px">'+name+'</span></summary><div class="wb">'+
     (ph?'<div>Клиент: <b class="num">'+esc(fmtPhone(ph))+'</b></div>':'<div style="color:var(--warn)">У контакта нет телефона</div>')+extra+
     '<div style="color:var(--muted)">Написать с номера:</div>'+nums.map(n=>'<button type="button" class="btn sm" data-a="ph-wa" data-from="'+esc(n)+'"><i class="wa-ic" aria-hidden="true"></i> '+esc(fmtPhone(n))+'</button>').join('')+'</div></details>';
-  if(wzN.length) h+=waBlock('Wazzup','#5CB85C',wzN,'<div style="color:var(--muted)">Сообщений в сделке: '+msgs+'</div><button type="button" class="btn sm wa-btn" data-a="wz-history">Открыть переписку</button>');
+  if(wzN.length) h+=waBlock('Wazzup','#5CB85C',wzN,'<div style="color:var(--muted)">Сообщений в сделке: '+msgs+'</div>'+(wzN.length>1?'<div style="color:var(--muted)">Открыть переписку с номера:</div>'+wzN.map(n=>'<button type="button" class="btn sm wa-btn" data-a="wz-history" data-from="'+esc(n)+'">'+esc(fmtPhone(n))+'</button>').join(''):'<button type="button" class="btn sm wa-btn" data-a="wz-history" data-from="'+esc(wzN[0])+'">Открыть переписку</button>'));
   if(pbN.length) h+=waBlock('ProfitBot','#3B5BDB',pbN,wzN.length?'':'<button type="button" class="btn sm wa-btn" data-a="wa-open">Открыть переписку</button>');
   // Виджеты «Телефония» и «Закреплено» убраны по просьбе: звонить — по номеру контакта или кнопке 📞, закреплённое видно вверху ленты
   // Виджет «Заявка с сайта» убран по просьбе: данные заявки видны в ленте сделки (первая запись)
@@ -4816,7 +4816,7 @@ const A={
   'wa-close':()=>{ const o=S.overlay; if(o){ o.waOnly=false; renderDealLive(true) } },
   'wz-reload':()=>{ S.wz=null; wzShow() },
   'wz-history':async (el,e,quiet)=>{ const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
-    try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a=iframe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({deal:o.id,from:o.waFrom||(($('#waFromSel')||{}).value)||''})}); const j=await r.json().catch(()=>({}));
+    try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a=iframe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({deal:o.id,from:el.dataset.from||o.waFrom||(($('#waFromSel')||{}).value)||''})}); const j=await r.json().catch(()=>({}));
       if(!r.ok) throw new Error(j.error||'Сервер не ответил');
       const w=document.createElement('div'); w.className='wz-frame'; w.innerHTML='<div class="wz-box" role="dialog" aria-label="Переписка в Wazzup"><header><b>Вся переписка · Wazzup</b><button type="button" class="btn sm" data-a="wz-close">Закрыть</button></header><iframe src="'+esc(j.url)+'" allow="microphone; clipboard-write" referrerpolicy="no-referrer"></iframe></div>'; document.body.appendChild(w) }
     catch(e){ el.disabled=false; if(quiet){ toast('Окно Wazzup недоступно — пишите клиенту здесь, во вкладке WhatsApp'); return false } toast(/FORBIDDEN/.test(e.message)?'Wazzup не даёт открыть чат: проверьте, что вашему пользователю amoCRM в Wazzup назначена роль (Интеграция с CRM → Выбрать роли)':e.message) } finally{ el.disabled=false } return true },
