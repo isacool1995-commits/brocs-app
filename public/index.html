@@ -1496,7 +1496,24 @@ async function fillLite(col,id,data){ if(!sb||!data||!data._lite) return data;
   if(col==='deals'){ const seen=new Set((full.notes||[]).map(n=>(n.at||'')+'|'+(n.text||''))); out.notes=(full.notes||[]).concat((data.notes||[]).filter(n=>!seen.has((n.at||'')+'|'+(n.text||'')))).slice(-300); if(full.extra) out.extra=full.extra; if(!('f' in data)&&full.f) out.f=full.f; Object.keys(full).forEach(k=>{ if(!(k in data)) out[k]=full[k] }) }
   else Object.keys(full).forEach(k=>{ if(!(k in data)) out[k]=full[k] });
   return out }
-async function put(col,id,data){ data=await fillLite(col,id,data);
+// Существующую сделку сохраняем частично: только изменённые поля, новые примечания дописываются к тем, что в базе.
+// Раньше уходила вся сделка из копии браузера, и устаревшая копия другого сотрудника затирала свежие изменения
+// (ответственный возвращался прежним, только что добавленное примечание с фото пропадало).
+function dealPatch(prev,data){ const key=n=>(n&&n.at||'')+'|'+(n&&n.text||''), pn=prev.notes||[], dn=data.notes||[];
+  const pk=new Set(pn.map(key)), dk=new Map(dn.map(n=>[key(n),JSON.stringify(n)]));
+  const changed=pn.some(n=>dk.get(key(n))!==JSON.stringify(n)), add=dn.filter(n=>!pk.has(key(n)));
+  const set={}; Object.keys(Object.assign({},prev,data)).forEach(k=>{ if(k==='notes'||k==='_lite') return; if(!(k in data)){ if(prev[k]!=null) set[k]=null } else if(JSON.stringify(prev[k])!==JSON.stringify(data[k])) set[k]=data[k] });
+  if(changed&&!prev._lite) set.notes=dn;
+  return {set,add:changed&&!prev._lite?[]:add} }
+async function put(col,id,data){
+  if(sb&&col==='deals'&&S.deals[id]){ const prev=S.deals[id], {set,add}=dealPatch(prev,data);
+    if(!Object.keys(set).length&&!add.length) return true;
+    const r=await sb.rpc('docs_bulk',{p_col:'deals',p_rows:[{id,set,add_notes:add}]}); const err=r.error||(r.data&&r.data.ok===1?null:{message:'Нет прав менять эту сделку'});
+    if(err){ toast(errText(err)); return false }
+    const cur=S.deals[id]||prev, merged=Object.assign({},cur,set); Object.keys(set).forEach(k=>{ if(set[k]===null) delete merged[k] });
+    if(!set.notes&&add.length&&!cur._lite) merged.notes=(cur.notes||[]).concat(add).slice(-300); else if(cur._lite&&add.length) merged.notes=(cur.notes||[]).concat(add);
+    S.deals[id]=merged; render(); return true }
+  data=await fillLite(col,id,data);
   if(sb){ // новая запись — обычной вставкой: так база не требует, чтобы автор видел её (задача на коллегу, сделка на другого ответственного)
     let {error}=S[col]&&S[col][id]?await sb.from('docs').upsert({col,id,data}):await sb.from('docs').insert({col,id,data});
     if(error&&/23505|duplicate key/i.test((error.message||'')+' '+(error.code||''))) ({error}=await sb.from('docs').upsert({col,id,data}));
