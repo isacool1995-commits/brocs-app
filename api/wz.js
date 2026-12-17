@@ -519,7 +519,9 @@ module.exports = async (req, res) => {
       const cids = [row.data.contact].concat(row.data.contacts || []).filter(Boolean), cid = cids.includes(b.to) ? b.to : row.data.contact;
       const contact = cid ? await getDoc('contacts', cid) : null;
       const phone = contact && normPhone(contact.phoneNorm || contact.phone);
-      const chatId = (contact && contact.chat_whatsapp) || phone;
+      // chat_whatsapp иногда записан нашим же номером (канал Wazzup) — тогда пишем на телефон контакта
+      const ownNums = ((await settings()).channels || []).map(c => normPhone(c.phone)).filter(Boolean);
+      const chatId = (contact && contact.chat_whatsapp && !ownNums.includes(normPhone(contact.chat_whatsapp)) && contact.chat_whatsapp) || phone;
       if (!chatId) return res.status(400).json({ error: 'У контакта нет телефона.' });
       // Пользователь окна — сотрудник «Брокс» в интеграции Wazzup по API (сотрудники amoCRM живут в другой интеграции Wazzup).
       if (contact) await wzContacts([await wzContactRow(cid, contact, row.data.owner, b.deal)]).then(() => wzDealRow(b.deal, row.data, cid)).then(x => wzDeals([x])).catch(() => {});

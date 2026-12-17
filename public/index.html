@@ -301,6 +301,7 @@ body.rail-min .df{left:92px;width:min(880px,calc(100vw - 96px))}
 .wz-box{width:min(960px,100%);height:min(760px,100%);background:var(--surface);border-radius:12px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)}
 .wz-box header{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line)}
 .wz-box iframe{flex:1;border:0;width:100%}
+.wz-pick{display:flex;gap:8px;margin:0 12px 0 auto;flex-wrap:wrap}.wz-pick select{width:auto;height:30px;max-width:300px}
 /* Окно всех чатов Wazzup: отдельный слой поверх рабочей области, чтобы перерисовка экрана не перезагружала чаты */
 .wz-layer{position:fixed;z-index:15;background:var(--surface);display:flex;flex-direction:column;border-left:1px solid var(--line)}
 .wz-layer[hidden]{display:none}
@@ -3493,6 +3494,10 @@ function waTarget(d){ const o=S.overlay||{}; if(dealGroups(d).includes(o.waTo)) 
   return { id, name:(c&&c.name)||clientName(d), phone:id===d.contact?dealPhone(d):normPhone((c&&c.phone)||'') } }
 // Номера клиента в сделке: основной контакт и дополнительные, у кого есть телефон
 function waPhones(d){ return dealContacts(d).map(id=>{ const c=S.contacts[id]||{}; return { id, name:c.name||'Контакт', phone:id===d.contact?dealPhone(d):normPhone(c.phone||'') } }).filter(x=>x.phone) }
+// Окно Wazzup: кому писать (номера клиента в сделке) и с какого нашего номера
+function wzPick(o,from){ const d=S.deals[o.id]; if(!d) return ''; const ps=waPhones(d), ns=waNumbers().filter(n=>waVia(n)==='wazzup'), to=waTarget(d).id;
+  return '<span class="wz-pick">'+(ps.length>1?'<select class="inp" data-a="wz-to" aria-label="Кому писать">'+ps.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===to?' selected':'')+'>Кому: '+esc(p.name)+' · '+esc(fmtPhone(p.phone))+'</option>').join('')+'</select>':'')+
+    (ns.length>1?'<select class="inp" data-a="wz-from" aria-label="С какого номера">'+ns.map(n=>'<option value="'+esc(n)+'"'+(n===normPhone(from)?' selected':'')+'>С номера '+esc(fmtPhone(n))+'</option>').join('')+'</select>':'')+'</span>' }
 // Номер клиента у сообщения: из чата WhatsApp или из контакта
 function msgClient(c,d){ if(c.group) return { name:'👥 '+groupName(d,c.contact)+(c.name?' · '+c.name:''), phone:'' }; const ct=S.contacts[c.contact]||S.contacts[d.contact]||{}, raw=String(c.chatId||'').replace(/\D/g,'');
   return { name:ct.name||c.name||'', phone:c.channel==='whatsapp'&&raw.length>=10&&raw.length<=13?normPhone(raw):normPhone(ct.phone||'') } }
@@ -4856,7 +4861,7 @@ const A={
   'wz-history':async (el,e,quiet)=>{ const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
     try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a=iframe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({deal:o.id,to:o.waTo||'',from:el.dataset.from||o.waFrom||(($('#waFromSel')||{}).value)||''})}); const j=await r.json().catch(()=>({}));
       if(!r.ok) throw new Error(j.error||'Сервер не ответил');
-      const w=document.createElement('div'); w.className='wz-frame'; w.innerHTML='<div class="wz-box" role="dialog" aria-label="Переписка в Wazzup"><header><b>Вся переписка · Wazzup</b><button type="button" class="btn sm" data-a="wz-close">Закрыть</button></header><iframe src="'+esc(j.url)+'" allow="microphone; clipboard-write" referrerpolicy="no-referrer"></iframe></div>'; document.body.appendChild(w) }
+      const w=document.createElement('div'); w.className='wz-frame'; w.innerHTML='<div class="wz-box" role="dialog" aria-label="Переписка в Wazzup"><header><b>Вся переписка · Wazzup</b>'+wzPick(o,el.dataset.from||o.waFrom||'')+'<button type="button" class="btn sm" data-a="wz-close">Закрыть</button></header><iframe src="'+esc(j.url)+'" allow="microphone; clipboard-write" referrerpolicy="no-referrer"></iframe></div>'; document.body.appendChild(w) }
     catch(e){ el.disabled=false; if(quiet){ toast('Окно Wazzup недоступно — пишите клиенту здесь, во вкладке WhatsApp'); return false } toast(/FORBIDDEN/.test(e.message)?'Wazzup не даёт открыть чат: проверьте, что вашему пользователю amoCRM в Wazzup назначена роль (Интеграция с CRM → Выбрать роли)':e.message) } finally{ el.disabled=false } return true },
   'wz-close':el=>{ const w=el.closest('.wz-frame'); if(w) w.remove() },
   'amo-stop':()=>{ S.amoStop=true; toast('Остановим после текущей пачки') },
@@ -4964,6 +4969,8 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='part-add'){ const v=el.value; el.value=''; if(v) dealParts(v,null) }
   else if(a==='ntf-sel') A['ntf-sel'](el);
   else if(a==='task-done-show'){ S.taskDone=el.checked; render(true) }
+  else if(a==='wz-to'||a==='wz-from'){ const o=S.overlay; if(!o) return; if(a==='wz-to') o.waTo=el.value; else { o.waFrom=el.value; o.waFromManual=true }
+    const w=el.closest('.wz-frame'); if(w) w.remove(); updateWa(); if(o.waOnly) renderDealLive(true); A['wz-history']({dataset:{from:o.waFrom||''}}) }
   else if(a==='wa-to'){ const o=S.overlay; if(o){ o.waTo=el.value; const ts=$('#waToSel'); if(ts&&ts!==el) ts.value=el.value; updateWa(); if(o.waOnly) renderDealLive(true) } }
   else if(a==='at-botsw'&&el.value){ const o=S.overlay; if(o&&o.t){ atCollect(); o.t.steps=[]; o.t.bot=el.value; drawAuto() } }
   else if(a==='wa-from'){ S.overlay.waFrom=el.value; S.overlay.waFromManual=true; updateWa() }
