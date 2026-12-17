@@ -207,18 +207,22 @@ module.exports = async (req, res) => {
     if (!to.length || to.some(x => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) return res.status(400).json({ error: 'Проверьте адрес получателя.' });
     const subject = String(b.subject || '').slice(0, 300) || '(без темы)';
     const text = String(b.text || '').slice(0, TEXT_MAX);
-    if (!text.trim()) return res.status(400).json({ error: 'Напишите текст письма.' });
+    // Вложения — только файлы, загруженные сотрудниками в наше хранилище (outgoing), до 10 штук
+    const own = (process.env.SUPABASE_URL || '').replace(/\/$/, '') + '/storage/v1/object/public/outgoing/';
+    const files = (Array.isArray(b.files) ? b.files : []).filter(f => f && typeof f.url === 'string' && f.url.startsWith(own)).slice(0, 10)
+      .map(f => ({ url: f.url, name: String(f.name || 'Файл').slice(0, 200), type: String(f.type || '') }));
+    if (!text.trim() && !files.length) return res.status(400).json({ error: 'Напишите текст письма или прикрепите файл.' });
     try {
       const info = await smtpTransport(acc, decrypt(acc.pass_enc)).sendMail({
         from: acc.name ? { name: acc.name, address: acc.email } : acc.email,
-        to: to.join(', '), subject, text,
+        to: to.join(', '), subject, text, attachments: files.map(f => ({ filename: f.name, path: f.url, contentType: f.type || undefined })),
         inReplyTo: b.inReplyTo || undefined, references: b.inReplyTo || undefined
       });
       const data = {
         box: acc.id, boxEmail: acc.email, folder: 'out',
         from: { name: acc.name || '', email: acc.email }, to: to.map(e => ({ name: '', email: e })), cc: [],
         subject, text, preview: preview(text), date: new Date().toISOString(), messageId: info.messageId || '', inReplyTo: b.inReplyTo || '',
-        attachments: [], seen: true, by: a.user.id, deal: String(b.deal || '')
+        attachments: files.map(f => f.name), files, seen: true, by: a.user.id, deal: String(b.deal || '')
       };
       const id = 'o_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
       await putDoc('mail', id, data);

@@ -2771,16 +2771,18 @@ function mailReader(m){ const p=mailPeer(m), c=contactByEmail(p.email), d=c?deal
   return '<header><h2>'+esc(m.subject||'(без темы)')+'</h2></header><div class="mail-meta"><div><span class="fk">'+(m.folder==='out'?'Кому':'От кого')+'</span> <b>'+esc(p.name||'')+'</b> '+esc(p.email||'')+'</div>'+(m.folder==='in'?'<div><span class="fk">Кому</span> '+esc(to)+'</div>':'')+'<div><span class="fk">Дата</span> '+esc(fmtDate(m.date,true))+'</div>'+
     '<div class="crow">'+(m.folder==='in'?'<button class="btn sm primary" data-a="mail-reply" data-id="'+esc(m.id)+'">Ответить</button>':'')+
     (d?'<button class="btn sm" data-a="open-deal" data-id="'+esc(d.id)+'">Открыть сделку «'+esc(d.title)+'»</button>':can('deals','create')&&p.email?'<button class="btn sm" data-a="mail-deal" data-id="'+esc(m.id)+'">Создать сделку из письма</button>':'')+'</div></div>'+
-    ((m.attachments||[]).length?'<div class="mail-att">Вложения: '+m.attachments.map(esc).join(', ')+' <span style="color:var(--muted)">(откройте в почтовом ящике)</span></div>':'')+
+    ((m.files||[]).length?'<div class="mail-att">Вложения: '+m.files.map(f=>'<a href="'+esc(f.url)+'" target="_blank" rel="noopener">📎 '+esc(f.name||'Файл')+'</a>').join(' ')+'</div>':(m.attachments||[]).length?'<div class="mail-att">Вложения: '+m.attachments.map(esc).join(', ')+' <span style="color:var(--muted)">(откройте в почтовом ящике)</span></div>':'')+
     '<div class="mail-text x">'+(m._lite?'<span style="color:var(--muted)">Загружаем письмо…</span>':esc(m.text||''))+'</div>' }
 function drawMailCompose(){ const o=S.overlay; const boxes=S.boxes||[];
   modal(o.reply?'Ответ на письмо':'Новое письмо',
     (boxes.length>1?'<label class="f">От кого<select class="inp" id="mc-box">'+boxes.map(b=>'<option value="'+esc(b.id)+'"'+(b.id===o.box?' selected':'')+'>'+esc(b.name?b.name+' <'+b.email+'>':b.email)+'</option>').join('')+'</select></label>':'<p style="margin:0;color:var(--muted)">От кого: <b>'+esc(boxes[0]?boxes[0].email:'')+'</b></p>')+
     '<label class="f">Кому<input class="inp" id="mc-to" type="email" multiple value="'+esc(o.to||'')+'" placeholder="client@mail.kz"></label>'+
     '<label class="f">Тема<input class="inp" id="mc-subj" value="'+esc(o.subject||'')+'" maxlength="300"></label>'+
-    '<label class="f">Текст письма<textarea class="inp" id="mc-text" rows="9" style="min-height:180px">'+esc(o.text||'')+'</textarea></label>',
+    '<label class="f">Текст письма<textarea class="inp" id="mc-text" rows="9" style="min-height:180px">'+esc(o.text||'')+'</textarea></label>'+
+    // вложения письма: файлы и фото (до 10, каждый до 10 МБ); скриншот можно вставить в текст через Ctrl+V
+    '<div class="crow" id="mcFile"></div><div class="crow"><button type="button" class="btn sm" data-a="x-attach" data-p="mc">📎 Прикрепить файлы или фото</button><input type="file" id="mcAttach" data-p="mc" multiple hidden></div>',
     '<button class="btn" data-a="close">Отмена</button><button class="btn primary" data-a="mail-send">Отправить</button>');
-  const t=$(o.to?'#mc-text':'#mc-to'); if(t){ t.focus(); if(o.to&&t.setSelectionRange) t.setSelectionRange(0,0) } }
+  attDraw('mc'); const t=$(o.to?'#mc-text':'#mc-to'); if(t){ t.focus(); if(o.to&&t.setSelectionRange) t.setSelectionRange(0,0) } }
 function drawMailBoxes(){ const boxes=S.boxes||[];
   modal('Почтовые ящики',
     (boxes.length?'<div class="panel">'+boxes.map(b=>'<div class="row" style="cursor:default"><div class="grow"><div class="t">'+esc(b.email)+'</div><div class="m">'+esc([b.name,b.imap_host].filter(Boolean).join(' · '))+'</div></div><button class="btn sm ghost danger" data-a="mail-box-del" data-id="'+esc(b.id)+'">Отключить</button></div>').join('')+'</div>':'<p style="margin:0;color:var(--muted)">Ящиков пока нет.</p>')+
@@ -3759,7 +3761,7 @@ document.addEventListener('paste',async e=>{ const t=e.target; if(!t||t.id!=='wa
   const f=it.getAsFile(); if(!f) return; if(f.size>4*1024*1024){ toast('Картинка больше 4 МБ'); return }
   toast('Загружаем скриншот…'); try{ waAdd(await waUpload(f,f.type==='image/jpg'?'image/jpeg':f.type)); drawWaFile(); toast('Скриншот прикреплён — нажмите «Отправить»') }catch(err){ toast(err.message) } });
 // Скриншот или файл из буфера (Ctrl+V) в сообщении сотруднику и в примечании (новом и при правке) — прикрепляется как файл
-const PASTE_TO={imText:'im',noteText:'note',noteEdText:'noteEd'};
+const PASTE_TO={imText:'im',noteText:'note',noteEdText:'noteEd','mc-text':'mc'};
 document.addEventListener('paste',async e=>{ const t=e.target, p=t&&PASTE_TO[t.id]; if(!p||!S.overlay) return;
   const fs=[...((e.clipboardData||{}).items||[])].filter(x=>x.kind==='file').map(x=>x.getAsFile()).filter(Boolean); if(!fs.length) return; e.preventDefault();
   const o=S.overlay; let ok=0;
@@ -4673,7 +4675,8 @@ const A={
     const d={title:m.subject||('Письмо от '+(p.name||p.email)),budget:0,pipeline:pid,stage:stagesOf(pid)[0].id,owner:S.me,contact:cid,company:'',tags:['почта'],createdAt:now(),updatedAt:now(),notes:[{sys:true,by:S.me,at:now(),text:'Сделка создана из письма «'+(m.subject||'без темы')+'»'}]};
     if(await put('deals',id,d)){ toast('Сделка создана'); openOverlay({kind:'deal',id}) } },
   'mail-send':async()=>{ const o=S.overlay, btn=$('[data-a="mail-send"]'); btn.disabled=true; btn.textContent='Отправляем…';
-    try{ const j=await apiMail('send',{box:($('#mc-box')||{}).value||((S.boxes||[])[0]||{}).id,to:$('#mc-to').value,subject:$('#mc-subj').value,text:$('#mc-text').value,inReplyTo:o.inReplyTo||'',deal:o.deal||''});
+    try{ const j=await apiMail('send',{box:($('#mc-box')||{}).value||((S.boxes||[])[0]||{}).id,to:$('#mc-to').value,subject:$('#mc-subj').value,text:$('#mc-text').value,inReplyTo:o.inReplyTo||'',deal:o.deal||'',files:[attGet('mc')].concat(attMore('mc')).filter(Boolean)});
+      o.att&&(o.att.mc=null);
       S.mail[j.id]=j.data; toast('Письмо отправлено'); backOrClose(); render() }
     catch(e){ toast(e.message); btn.disabled=false; btn.textContent='Отправить' } },
   'mail-box-add':async()=>{ const btn=$('[data-a="mail-box-add"]'), v=id=>($('#'+id)||{}).value||''; btn.disabled=true; btn.textContent='Проверяем…';
