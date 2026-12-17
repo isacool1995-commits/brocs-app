@@ -518,10 +518,14 @@ module.exports = async (req, res) => {
       // Кому: выбранный контакт сделки (у сделки бывает несколько номеров), иначе основной
       const cids = [row.data.contact].concat(row.data.contacts || []).filter(Boolean), cid = cids.includes(b.to) ? b.to : row.data.contact;
       const contact = cid ? await getDoc('contacts', cid) : null;
-      const phone = contact && normPhone(contact.phoneNorm || contact.phone);
-      // chat_whatsapp иногда записан нашим же номером (канал Wazzup) — тогда пишем на телефон контакта
+      // Слева в окне Wazzup — чаты всех контактов сделки: телефон и чат WhatsApp каждого (наш же номер не берём)
       const ownNums = ((await settings()).channels || []).map(c => normPhone(c.phone)).filter(Boolean);
-      const chatId = (contact && contact.chat_whatsapp && !ownNums.includes(normPhone(contact.chat_whatsapp)) && contact.chat_whatsapp) || phone;
+      const chatsOf = c => [normPhone(c.phoneNorm || c.phone), String(c.chat_whatsapp || '').replace(/\D/g, '')]
+        .filter((x, i, a) => x && x.length >= 10 && !ownNums.includes(normPhone(x)) && a.indexOf(x) === i);
+      const filter = [];
+      for (const id of cids) { const c = id === cid ? contact : await getDoc('contacts', id); if (!c) continue;
+        chatsOf(c).forEach(x => { if (!filter.some(f => f.chatId === x)) filter.push({ chatType: 'whatsapp', chatId: x, name: String(c.name || '').slice(0, 100) }) }); }
+      const chatId = contact ? chatsOf(contact)[0] : '';
       if (!chatId) return res.status(400).json({ error: 'У контакта нет телефона.' });
       // Пользователь окна — сотрудник «Брокс» в интеграции Wazzup по API (сотрудники amoCRM живут в другой интеграции Wazzup).
       if (contact) await wzContacts([await wzContactRow(cid, contact, row.data.owner, b.deal)]).then(() => wzDealRow(b.deal, row.data, cid)).then(x => wzDeals([x])).catch(() => {});
@@ -530,7 +534,7 @@ module.exports = async (req, res) => {
       const st = await settings(), usable = st.channels.filter(c => c.transport === 'whatsapp' && (!st.use || !st.use.length || st.use.includes(c.id))), live = usable.filter(c => c.state === 'active');
       const want = normPhone(b.from), ch = (want && live.find(c => normPhone(c.phone) === want)) || live.find(c => contact && c.id === contact.wzch_whatsapp) || live[0] || usable[0];
       const active = Object.assign({ chatType: 'whatsapp', chatId }, ch ? { channelId: ch.id } : {});
-      const open = () => wz('POST', 'iframe', { user: { id: wid, name }, scope: 'card', filter: [{ chatType: 'whatsapp', chatId }], activeChat: active });
+      const open = () => wz('POST', 'iframe', { user: { id: wid, name }, scope: 'card', filter, activeChat: active });
       let r = await open();
       if (!r.ok) { const u = await wz('POST', 'users', [{ id: wid, name }]); r = await open(); if (!r.ok) r.usersStatus = u.status; }
       if (!r.ok || !r.body || !r.body.url) return res.status(400).json({ error: 'Wazzup не открыл чат: ' + wzError(r), users: r.usersStatus });
