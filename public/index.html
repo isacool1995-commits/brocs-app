@@ -1271,6 +1271,10 @@ table.perm select{font-weight:700;height:32px}
 <audio id="sipAudio" autoplay></audio>
 
 <script>
+// Сделку из окна Wazzup (раздел «Wazzup») Wazzup открывает новой вкладкой. Если её открыли из нашей же вкладки CRM —
+// передаём сделку туда и закрываем новую вкладку: сделка открывается там, где сотрудник работает.
+(function(){ try{ const t=window.opener&&window.opener.top; const m=/[?&]o=deal(?::|%3A)([^&]+)/i.exec(location.hash);
+  if(t&&t!==window&&m&&t.location.origin===location.origin){ t.postMessage({brocsOpenDeal:decodeURIComponent(m[1])},location.origin); try{ t.focus() }catch(e){} window.close() } }catch(e){} })();
 (function(){
 const ICONS={
   bell:'<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15Z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
@@ -1765,6 +1769,8 @@ async function restoreOpen(){ const p=S.pendingOpen; if(!p) return;
   const col={deal:'deals',contact:'contacts',company:'companies',task:'tasks'}[p.kind];
   if(!S[col][p.id]&&p.kind==='deal'&&sb) await loadDealFull(p.id);
   S.pendingOpen=null; if(S[col][p.id]) openOverlay({kind:p.kind,id:p.id}); syncHash() }
+window.addEventListener('message',e=>{ if(e.origin!==location.origin||!e.data||!e.data.brocsOpenDeal||!S.me) return; const id=String(e.data.brocsOpenDeal);
+  if(!S.deals[id]&&sb) loadDealFull(id).then(()=>{ if(S.deals[id]) openOverlay({kind:'deal',id}); else toast('Сделка недоступна') }); else openOverlay({kind:'deal',id}) });
 window.addEventListener('hashchange',()=>{ readHash(); if(S.pendingOpen&&S.overlay&&S.overlay.id===S.pendingOpen.id) S.pendingOpen=null; render(true) });
 function go(v){ if(S.overlay&&S.overlay.kind==='deal'){ S.overlay=null; $('#overlay').innerHTML='' } if(ovPushed&&!S.overlay){ ovPushed=false; try{ history.replaceState(null,'',location.href) }catch(e){} }
   S.view=v; render(true); syncHash(); window.scrollTo(0,0) }
