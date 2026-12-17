@@ -3846,7 +3846,9 @@ function followDue(k){ const d=new Date(); d.setDate(d.getDate()+({tomorrow:1,we
 document.addEventListener('pause',e=>{ const o=S.overlay; if(o&&o.feedPending&&/^(AUDIO|VIDEO)$/.test(e.target.tagName)) setTimeout(()=>{ if(S.overlay===o&&o.feedPending) renderDealLive() },300) },true);
 document.addEventListener('ended',e=>{ const o=S.overlay; if(o&&o.feedPending) setTimeout(()=>{ if(S.overlay===o) renderDealLive() },300) },true);
 function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
-  if(d.unread>0&&can('deals','edit',d)&&!o.unreadCleared){ o.unreadCleared=true; put('deals',o.id,Object.assign({},d,{unread:0})) }
+  // Счётчик непрочитанных сделки общий: сбрасывает его только ответственный (или любой, если ответственного нет).
+  // Остальные, открыв сделку, отмечают прочитанным только у себя.
+  if(d.unread>0&&!o.unreadCleared){ o.unreadCleared=true; if((!d.owner||d.owner===S.me)&&can('deals','edit',d)) put('deals',o.id,Object.assign({},d,{unread:0})); else{ ntfSetRead(['d:'+o.id]); renderBell() } }
   if(!o.ntfCleared){ o.ntfCleared=true; ntfReadDeal(o.id) }
   renderDealTags();
   if(o.pipe===dealPipe(d)){ if(!document.querySelector('.stg-dd[open]')) renderStageBar(d.stage); const sel=$('#d-stage'); if(sel&&document.activeElement!==sel) sel.value=d.stage }
@@ -4779,7 +4781,7 @@ const A={
   'ntf-sel':el=>{ const sel=S.ntfSel||(S.ntfSel=new Set()); if(el.checked) sel.add(el.value); else sel.delete(el.value); drawNtf() },
   'ntf-readall':async()=>{ const sel=S.ntfSel||new Set(); let xs=ntfShown().filter(ntfIsNew); if(sel.size) xs=xs.filter(x=>sel.has(x.key)); if(!xs.length) return; sel.clear(); S.ntfReading=true; drawNtf(); let fail=0;
     for(const x of xs){ try{
-      if((x.kind==='msg'||x.kind==='call')&&x.deal&&S.deals[x.deal]){ const d=S.deals[x.deal]; if(can('deals','edit',d)){ if(!await put('deals',x.deal,Object.assign({},d,{unread:0}))) fail++ } else ntfSetRead([x.key]) }
+      if((x.kind==='msg'||x.kind==='call')&&x.deal&&S.deals[x.deal]){ const d=S.deals[x.deal]; if((!d.owner||d.owner===S.me)&&can('deals','edit',d)){ if(!await put('deals',x.deal,Object.assign({},d,{unread:0}))) fail++ } else ntfSetRead([x.key]) }
       else if(x.kind==='mail'){ const k=x.key.slice(2); for(const id of Object.keys(S.mail)){ const m=S.mail[id]; if(m.folder==='in'&&!m.seen&&String((m.from||{}).email||id).toLowerCase()===k){ const full=await mailFull(id); if(full&&!full._lite) await put('mail',id,Object.assign({},full,{seen:true})) } } }
       else ntfSetRead([x.key]) }catch(e){ fail++ } }
     S.ntfReading=false; dataChanged(); drawNtf(); renderBell(); toast(fail?'Не все отметились: '+fail:'Все уведомления прочитаны') },
