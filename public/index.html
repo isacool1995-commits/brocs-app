@@ -293,6 +293,7 @@ body.rail-min .df{left:92px;width:min(880px,calc(100vw - 96px))}
 .wabar b{font-size:14.5px}
 .wabar span{opacity:.85;font-size:13px}
 .wabar .btn{margin-left:auto;color:var(--fg)}
+.wabar select.inp{color:var(--fg);background:var(--surface)}
 .line-sep{display:flex;align-items:center;gap:6px;background:#E7F8EE;border-color:#BDE9CF;color:#0B7A4B}
 .feedwrap.wa-mode{background:#EFEAE2}
 .feedwrap.wa-mode .ftasks{background:#EFEAE2}
@@ -3490,6 +3491,8 @@ const groupName=(d,gid)=>((d&&d.groupNames)||{})[gid]||(S.contacts[gid]||{}).nam
 function waTarget(d){ const o=S.overlay||{}; if(dealGroups(d).includes(o.waTo)) return { id:o.waTo, name:'👥 '+groupName(d,o.waTo), phone:'', group:true };
   const ids=dealContacts(d), id=ids.includes(o.waTo)?o.waTo:d.contact, c=S.contacts[id];
   return { id, name:(c&&c.name)||clientName(d), phone:id===d.contact?dealPhone(d):normPhone((c&&c.phone)||'') } }
+// Номера клиента в сделке: основной контакт и дополнительные, у кого есть телефон
+function waPhones(d){ return dealContacts(d).map(id=>{ const c=S.contacts[id]||{}; return { id, name:c.name||'Контакт', phone:id===d.contact?dealPhone(d):normPhone(c.phone||'') } }).filter(x=>x.phone) }
 // Номер клиента у сообщения: из чата WhatsApp или из контакта
 function msgClient(c,d){ if(c.group) return { name:'👥 '+groupName(d,c.contact)+(c.name?' · '+c.name:''), phone:'' }; const ct=S.contacts[c.contact]||S.contacts[d.contact]||{}, raw=String(c.chatId||'').replace(/\D/g,'');
   return { name:ct.name||c.name||'', phone:c.channel==='whatsapp'&&raw.length>=10&&raw.length<=13?normPhone(raw):normPhone(ct.phone||'') } }
@@ -3870,11 +3873,13 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
   vis('tasks').filter(t=>t.deal===o.id&&t.done).forEach(t=>items.push({at:t.doneAt||t.createdAt||t.due||'',kind:'task',t}));
   const cEmail=String((S.contacts[d.contact]||{}).email||'').toLowerCase();
   vis('mail').filter(m=>m.deal===o.id||(cEmail&&String(mailPeer(m).email||'').toLowerCase()===cEmail)).forEach(m=>items.push({at:m.date||'',kind:'mail',m}));
-  (o.waOnly&&d.contact?list('chat').filter(c=>c.deal===o.id||c.contact===d.contact):dealChat(o.id)).forEach(c=>items.push({at:c.at||'',kind:'chat',c}));
+  const wt=o.waOnly?waTarget(d):null, wMany=o.waOnly&&waPhones(d).length>1;
+  // Несколько номеров в сделке — в окне WhatsApp переписка только с выбранным
+  (o.waOnly&&d.contact&&!wt.group?list('chat').filter(c=>wMany?(c.contact===wt.id||(c.deal===o.id&&msgClient(c,d).phone===wt.phone)):(c.deal===o.id||c.contact===d.contact)):dealChat(o.id)).forEach(c=>items.push({at:c.at||'',kind:'chat',c}));
   items.sort((a,b)=>a.at.localeCompare(b.at));
   // Окно WhatsApp: только переписка с клиентом, как в виджете amoCRM
   if(o.waOnly){ const keep=items.filter(it=>it.kind==='chat'&&it.c.channel==='whatsapp'&&it.c.type!=='call'); items.length=0; keep.forEach(x=>items.push(x)) }
-  const wb=$('#waBar'); if(wb){ const ph=dealPhone(d); wb.innerHTML=o.waOnly?'<div class="wabar"><i class="wa-ic" aria-hidden="true"></i><b>WhatsApp</b><span>'+esc(clientName(d))+(ph?' · '+esc(fmtPhone(ph)):'')+'</span><button type="button" class="btn sm" data-a="wa-close">Вся лента</button></div>':'' }
+  const wb=$('#waBar'); if(wb){ const ph=wt?wt.phone:''; wb.innerHTML=o.waOnly?'<div class="wabar"><i class="wa-ic" aria-hidden="true"></i><b>WhatsApp</b>'+(wMany?'':'<span>'+esc(wt?wt.name:clientName(d))+(ph?' · '+esc(fmtPhone(ph)):'')+'</span>')+(wMany?'<select class="inp" data-a="wa-to" style="width:auto;height:28px;max-width:240px" aria-label="Номер клиента">'+waPhones(d).map(p=>'<option value="'+esc(p.id)+'"'+(p.id===wt.id?' selected':'')+'>'+esc(p.name)+' · '+esc(fmtPhone(p.phone))+'</option>').join('')+'</select>':'')+'<button type="button" class="btn sm" data-a="wa-close">Вся лента</button></div>':'' }
   const fw=$('#feedWrap'); if(fw) fw.classList.toggle('wa-mode',!!o.waOnly);
   const wrap=$('#feedWrap'), feed=$('#feed'); if(!feed) return;
   const atBottom=wrap.scrollHeight-wrap.scrollTop-wrap.clientHeight<60;
@@ -4831,10 +4836,17 @@ const A={
   'amo-pins-stop':async()=>{ try{ await apiAmo('pins-stop',{}); toast('Перенос остановлен') }catch(e){ toast(e.message) } },
   'pin-file':async el=>{ const o=S.overlay; el.disabled=true; const w=window.open('about:blank','_blank'); try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/file?deal='+encodeURIComponent(o.id)+'&path='+encodeURIComponent(el.dataset.path),{headers:{Authorization:'Bearer '+(session?session.access_token:'')}}); const j=await r.json(); if(!r.ok) throw new Error(j.error||'Файл не открылся'); if(w) w.location.href=j.url; else location.href=j.url }catch(e){ if(w) w.close(); toast(e.message) } el.disabled=false },
   // Кнопка WhatsApp: окно чата Wazzup со всей историей; если Wazzup его не даёт — переписка и ответ в самой сделке
-  'wa-open':async()=>{ const o=S.overlay; if(!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return; phMenu(false);
-    o.waOnly=!o.waOnly; const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const ch=$('#chatChannel'); if(ch) ch.value='whatsapp'; updateWa(); renderDealLive(true);
+  'wa-open':async el=>{ const o=S.overlay; if(!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return; phMenu(false);
+    const pick=el&&el.dataset.cid, ps=waPhones(d);
+    // Несколько номеров у клиента — сначала спросить, кому писать
+    if(!pick&&!o.waOnly&&ps.length>1){ const m=$('#phMenu'); if(m){ const cur=waTarget(d).id;
+      m.innerHTML='<div class="ph-h">Кому написать в WhatsApp</div>'+ps.map(p=>'<button type="button" role="menuitem" data-a="wa-open" data-cid="'+esc(p.id)+'"'+(p.id===cur?' aria-current="true"':'')+'><i class="ph-wa" aria-hidden="true"></i>'+esc(p.name)+' <span class="num">'+esc(fmtPhone(p.phone))+'</span></button>').join('');
+      m.classList.remove('up'); m.hidden=false; return } }
+    if(pick){ o.waTo=pick; const ts=$('#waToSel'); if(ts) ts.value=pick }
+    o.waOnly=pick?true:!o.waOnly; const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click(); const ch=$('#chatChannel'); if(ch) ch.value='whatsapp'; updateWa(); renderDealLive(true);
     // Переписка клиента из других его сделок
-    if(o.waOnly&&sb&&d.contact){ const ids=list('deals').filter(x=>x.contact===d.contact).map(x=>x.id).slice(0,50);
+    const tc=waTarget(d).id||d.contact;
+    if(o.waOnly&&sb&&tc){ const ids=list('deals').filter(x=>x.contact===tc).map(x=>x.id).slice(0,50);
       const {data}=await sb.from('docs').select('id,data').eq('col','chat').in('data->>deal',ids).limit(900); (data||[]).forEach(r=>{ S.chat[r.id]=r.data }); if(S.overlay===o) renderDealLive(true) }
     const w=$('#waText'); if(w) w.focus() },
   'wid-add':()=>{ closeOverlay(); S.setTab='messaging'; go('settings') },
@@ -4842,7 +4854,7 @@ const A={
   'wa-close':()=>{ const o=S.overlay; if(o){ o.waOnly=false; renderDealLive(true) } },
   'wz-reload':()=>{ S.wz=null; wzShow() },
   'wz-history':async (el,e,quiet)=>{ const o=S.overlay; if(!o||o.isNew) return; el.disabled=true;
-    try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a=iframe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({deal:o.id,from:el.dataset.from||o.waFrom||(($('#waFromSel')||{}).value)||''})}); const j=await r.json().catch(()=>({}));
+    try{ const {data:{session}}=await sb.auth.getSession(); const r=await fetch('/api/wz?a=iframe',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify({deal:o.id,to:o.waTo||'',from:el.dataset.from||o.waFrom||(($('#waFromSel')||{}).value)||''})}); const j=await r.json().catch(()=>({}));
       if(!r.ok) throw new Error(j.error||'Сервер не ответил');
       const w=document.createElement('div'); w.className='wz-frame'; w.innerHTML='<div class="wz-box" role="dialog" aria-label="Переписка в Wazzup"><header><b>Вся переписка · Wazzup</b><button type="button" class="btn sm" data-a="wz-close">Закрыть</button></header><iframe src="'+esc(j.url)+'" allow="microphone; clipboard-write" referrerpolicy="no-referrer"></iframe></div>'; document.body.appendChild(w) }
     catch(e){ el.disabled=false; if(quiet){ toast('Окно Wazzup недоступно — пишите клиенту здесь, во вкладке WhatsApp'); return false } toast(/FORBIDDEN/.test(e.message)?'Wazzup не даёт открыть чат: проверьте, что вашему пользователю amoCRM в Wazzup назначена роль (Интеграция с CRM → Выбрать роли)':e.message) } finally{ el.disabled=false } return true },
@@ -4952,7 +4964,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='part-add'){ const v=el.value; el.value=''; if(v) dealParts(v,null) }
   else if(a==='ntf-sel') A['ntf-sel'](el);
   else if(a==='task-done-show'){ S.taskDone=el.checked; render(true) }
-  else if(a==='wa-to'){ const o=S.overlay; if(o){ o.waTo=el.value; updateWa() } }
+  else if(a==='wa-to'){ const o=S.overlay; if(o){ o.waTo=el.value; const ts=$('#waToSel'); if(ts&&ts!==el) ts.value=el.value; updateWa(); if(o.waOnly) renderDealLive(true) } }
   else if(a==='at-botsw'&&el.value){ const o=S.overlay; if(o&&o.t){ atCollect(); o.t.steps=[]; o.t.bot=el.value; drawAuto() } }
   else if(a==='wa-from'){ S.overlay.waFrom=el.value; S.overlay.waFromManual=true; updateWa() }
   else if(a==='pb-on'){ const v=el.checked; saveConfig('messaging',{pbOn:v}).then(ok=>{ if(ok){ toast(v?'ProfitBot включён':'ProfitBot выключен'); render(true) } }) }

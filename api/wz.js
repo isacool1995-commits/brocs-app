@@ -43,6 +43,20 @@ async function wzContacts(rows) {
   return { ok, err };
 }
 
+// Сделка в Wazzup: выпадающий список «Сделки» в окне чата. Контакт сделки должен уже быть в Wazzup.
+async function wzDealRow(dealId, d, cid) {
+  const ms = await activeMembers();
+  const who = ms.has(d.owner) ? d.owner : await newDealOwner();
+  if (!who || !ms.has(who) || !cid) return null;
+  return { id: String(dealId).slice(0, 100), responsibleUserId: 'broks-' + who, name: String(d.title || 'Сделка').slice(0, 200),
+    uri: 'https://brocs-app.vercel.app/#deals?o=deal:' + encodeURIComponent(dealId), contacts: [String(cid).slice(0, 64)], closed: ['won', 'lost', 'cold'].includes(d.stage) };
+}
+async function wzDeals(rows) {
+  rows = rows.filter(Boolean); let ok = 0, err = '';
+  for (let i = 0; i < rows.length; i += 100) { const r = await wz('POST', 'deals', rows.slice(i, i + 100)); if (r.ok) ok += rows.slice(i, i + 100).length; else err = wzError(r); }
+  return { ok, err };
+}
+
 async function settings() {
   const m = (await getDoc('config', 'messaging')) || {};
   const ch = (await getDoc('config', 'messaging_wz')) || {};
@@ -84,7 +98,7 @@ async function onMessage(m, st) {
   const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: now });
   if (dir === 'in') bumpUnread(ddata);
   await putDoc('deals', deal.id, ddata);
-  if (channel === 'whatsapp') await wzContacts([await wzContactRow(contact.id, cdata, ddata.owner, deal.id)]).catch(() => {});
+  if (channel === 'whatsapp') await wzContacts([await wzContactRow(contact.id, cdata, ddata.owner, deal.id)]).then(() => wzDealRow(deal.id, ddata, contact.id)).then(x => wzDeals([x])).catch(() => {});
   const chInfo = st.channels.find(c => c.id === m.channelId) || {};
   const typeMap = { image: 'image', video: 'video', audio: 'voice', document: 'document' };
   await putDoc('chat', id, {
@@ -501,12 +515,14 @@ module.exports = async (req, res) => {
       const b = body(req);
       const row = await dealAs(token, b.deal);
       if (!row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
-      const contact = row.data.contact ? await getDoc('contacts', row.data.contact) : null;
+      // Кому: выбранный контакт сделки (у сделки бывает несколько номеров), иначе основной
+      const cids = [row.data.contact].concat(row.data.contacts || []).filter(Boolean), cid = cids.includes(b.to) ? b.to : row.data.contact;
+      const contact = cid ? await getDoc('contacts', cid) : null;
       const phone = contact && normPhone(contact.phoneNorm || contact.phone);
       const chatId = (contact && contact.chat_whatsapp) || phone;
       if (!chatId) return res.status(400).json({ error: 'У контакта нет телефона.' });
       // Пользователь окна — сотрудник «Брокс» в интеграции Wazzup по API (сотрудники amoCRM живут в другой интеграции Wazzup).
-      if (contact) await wzContacts([await wzContactRow(row.data.contact, contact, row.data.owner, b.deal)]).catch(() => {});
+      if (contact) await wzContacts([await wzContactRow(cid, contact, row.data.owner, b.deal)]).then(() => wzDealRow(b.deal, row.data, cid)).then(x => wzDeals([x])).catch(() => {});
       const wid = 'broks-' + user.id, name = String(me.name || 'Сотрудник').slice(0, 150);
       // Канал (наш номер) обязателен: без него Wazzup открывает «Просмотреть все диалоги», где писать нельзя
       const st = await settings(), usable = st.channels.filter(c => c.transport === 'whatsapp' && (!st.use || !st.use.length || st.use.includes(c.id))), live = usable.filter(c => c.state === 'active');
@@ -533,20 +549,24 @@ module.exports = async (req, res) => {
     if (a === 'sync-contacts') {
       if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
       const after = String((req.query && req.query.after) || ''), lim = 1000, since = new Date(Date.now() - 180 * 864e5).toISOString();
-      const r = await sb('/rest/v1/docs?col=eq.deals&select=id,owner:data->>owner,contact:data->>contact,stage:data->>stage,upd:data->>updatedAt&order=id&limit=' + lim + (after ? '&id=gt.' + encodeURIComponent(after) : ''));
+      const r = await sb('/rest/v1/docs?col=eq.deals&select=id,owner:data->>owner,contact:data->>contact,stage:data->>stage,title:data->>title,upd:data->>updatedAt&order=id&limit=' + lim + (after ? '&id=gt.' + encodeURIComponent(after) : ''));
       const ds = Array.isArray(r.body) ? r.body : [];
       if (!r.ok) return res.status(500).json({ error: 'База не отдала сделки: ' + r.status });
       // по контакту — его самая свежая рабочая сделка
       const best = {};
       ds.forEach(d => { if (!d.contact) return; const open = !['won', 'lost', 'cold'].includes(d.stage); if (!open && (d.upd || '') < since) return;
-        const p = best[d.contact]; if (!p || (open && !p.open) || (open === p.open && (d.upd || '') > (p.upd || ''))) best[d.contact] = { id: d.id, owner: d.owner, upd: d.upd, open }; });
+        const p = best[d.contact]; if (!p || (open && !p.open) || (open === p.open && (d.upd || '') > (p.upd || ''))) best[d.contact] = { id: d.id, owner: d.owner, upd: d.upd, open, title: d.title, stage: d.stage }; });
       const ids = Object.keys(best), rows = [];
       for (let i = 0; i < ids.length; i += 150) {
         const q = await sb('/rest/v1/docs?col=eq.contacts&select=id,data&id=in.(' + ids.slice(i, i + 150).map(encodeURIComponent).join(',') + ')');
         for (const c of (Array.isArray(q.body) ? q.body : [])) rows.push(await wzContactRow(c.id, c.data, best[c.id].owner, best[c.id].id));
       }
       const out = await wzContacts(rows);
-      return res.json({ ok: true, deals: ds.length, last: ds.length ? ds[ds.length - 1].id : after, done: ds.length < lim, contacts: rows.filter(Boolean).length, pushed: out.ok, error: out.err });
+      // сделки — только тех контактов, что попали в Wazzup
+      const drows = [];
+      for (const c of rows.filter(Boolean)) { const x = best[c.id]; if (x) drows.push(await wzDealRow(x.id, x, c.id)); }
+      const outD = await wzDeals(drows);
+      return res.json({ ok: true, deals: ds.length, wzDeals: outD.ok, dealsError: outD.err, last: ds.length ? ds[ds.length - 1].id : after, done: ds.length < lim, contacts: rows.filter(Boolean).length, pushed: out.ok, error: out.err });
     }
     if (a === 'probe') {
       // Проверка прав ключа на отправку: сообщение через удалённый (заблокированный) канал никуда не уходит.
