@@ -194,3 +194,18 @@ revoke all on function public.stats_report(text, timestamptz, timestamptz, text,
 grant execute on function public.stats_report(text, timestamptz, timestamptz, text, text) to authenticated;
 grant execute on function public.can_reports() to authenticated;
 select 'ok' as result;
+
+-- «Топ менеджеров сегодня» в «Обзвоне»: исходящие звонки и дозвоны каждого сотрудника с p_from (начало дня).
+-- Считается на сервере по всем звонкам команды: в браузере менеджера есть только звонки его сделок, и сразу после входа они ещё догружаются.
+create or replace function public.dial_top(p_from timestamptz)
+returns jsonb language sql stable security definer set search_path = public as $$
+  with mem as (select id, data->>'ext' ext from docs where col = 'members' and coalesce(data->>'ext', '') <> ''),
+  c as (select coalesce(nullif(d.data->>'by', ''), (select m.id from mem m where m.ext = d.data->'call'->>'ext' limit 1), '') who, d.data x
+    from docs d where d.col = 'chat' and d.data->>'type' = 'call' and d.data->>'dir' = 'out'
+      and (d.data->>'at') >= to_char(p_from at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS'))
+  select case when public.is_active() then coalesce((select jsonb_object_agg(who, jsonb_build_object('calls', n, 'ok', ok)) from (
+    select who, count(*) n, count(*) filter (where coalesce(nullif(x->'call'->>'talk', '')::numeric, 0) > 0) ok from c group by who) z), '{}'::jsonb)
+  else '{}'::jsonb end
+$$;
+revoke all on function public.dial_top(timestamptz) from public, anon;
+grant execute on function public.dial_top(timestamptz) to authenticated;

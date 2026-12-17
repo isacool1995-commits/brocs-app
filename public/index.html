@@ -2423,7 +2423,13 @@ function dialFind(){ const D=dialState(), F=D.f, pid=F.pipe||dealPipe({pipeline:
     &&(()=>{ const t=nextTask(d.id); if(F.task==='none') return !t; if(F.task==='overdue') return t&&t.due&&t.due<nowIso; if(F.task==='today') return t&&t.due&&t.due<dayStart(1).toISOString(); return true })()
     &&!!dealPhone(d)).sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))) }
 // Звонки за сегодня по сотрудникам: исходящие из onlinePBX (свои и из обзвона), дозвон — был разговор
-function dialStats(){ const from=dayStart(0).toISOString(), byExt={}; team().forEach(m=>{ if(m.ext) byExt[String(m.ext)]=m.id }); const st={};
+// «Топ менеджеров сегодня» считает база по всем звонкам команды (rpc dial_top, раз в минуту): в браузере менеджера
+// только звонки его сделок, и сразу после обновления страницы они ещё догружаются. Пока ответа нет — считаем по загруженным.
+function dialTopLoad(){ if(!sb||!S.me) return; const day=dayStart(0).toISOString(), T=S.dialTop;
+  if(T&&T.day===day&&(T.loading||Date.now()-T.at<60000)) return; S.dialTop=Object.assign({},T&&T.day===day?T:{},{day,loading:true});
+  sb.rpc('dial_top',{p_from:day}).then(({data,error})=>{ S.dialTop={day,at:Date.now(),data:error?null:data||{},err:!!error}; if(!error&&S.view==='dialer') render() }) }
+function dialStats(){ dialTopLoad(); const T=S.dialTop; if(T&&T.data&&T.day===dayStart(0).toISOString()) return T.data;
+  const from=dayStart(0).toISOString(), byExt={}; team().forEach(m=>{ if(m.ext) byExt[String(m.ext)]=m.id }); const st={};
   for(const id in S.chat){ const c=S.chat[id]; if(c.type!=='call'||c.dir!=='out'||!c.at||c.at<from) continue; const k=c.call||{}, who=c.by||byExt[String(k.ext||'')]||'';
     const x=st[who]=st[who]||{calls:0,ok:0}; x.calls++; if(+k.talk>0) x.ok++ }
   return st }
