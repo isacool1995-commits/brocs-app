@@ -4280,7 +4280,8 @@ function drawNtf(){ const L=$('#ntfLayer'); if(!S.ntfOpen){ L.innerHTML=''; retu
     '<small>Выбор действует всё время: на счётчик колокольчика и всплывающие окна</small></div></details>'+(unread?'<button type="button" class="btn sm '+(selN?'primary':'ghost')+' ntf-all" data-a="ntf-readall"'+(S.ntfReading?' disabled':'')+'>'+(S.ntfReading?'Отмечаем…':selN?'✓ Прочитать выбранные ('+selN+')':'✓ Прочитать все ('+unread+')')+'</button>':'')+'</div>';
   const perm=!S.pushOn&&(!('Notification' in window)||Notification.permission!=='granted'||PUSH_OK);
   L.innerHTML='<div class="ntf-scrim" data-a="ntf-close"></div><aside class="ntf" role="dialog" aria-label="Уведомления"><header><h2>Уведомления</h2><button type="button" class="btn sm ghost" data-a="ntf-close" aria-label="Закрыть">✕</button></header>'+
-    (S.pushOn||pushOff()||(perm&&!(IS_IOS&&!IS_APP))?'<button type="button" class="ntf-sw" data-a="push-toggle" role="switch" aria-checked="'+!!S.pushOn+'"><span><b>📱 Уведомления на этом устройстве</b><small>'+(S.pushOn?'Включены: приходят, даже когда «Брокс» закрыт':'Выключены')+'</small></span><span class="sw'+(S.pushOn?' on':'')+'"></span></button>'+(S.pushOn?'<button type="button" class="ntf-test" data-a="push-test">Прислать проверочное уведомление</button>':''):perm?'<button type="button" class="ntf-perm" data-a="ntf-perm">🔔 Как получать уведомления на iPhone</button>':'')+
+    // Уведомления на устройстве всегда включены; выключателя нет. Подсказка — только если браузер их запретил.
+    (PUSH_OK&&Notification.permission==='denied'?'<div class="ntf-perm">🔕 Браузер запретил уведомления. Нажмите значок слева от адреса сайта → «Уведомления» → «Разрешить» и обновите страницу.</div>':perm&&IS_IOS&&!IS_APP?'<button type="button" class="ntf-perm" data-a="ntf-perm">🔔 Как получать уведомления на iPhone</button>':'')+
     chips+'<div class="ntf-list">'+(items.length?items.map((x,i)=>{ const nw=ntfIsNew(x); return '<div class="ntf-row'+(sel.has(x.key)?' sel':'')+'">'+(nw?'<label class="ntf-chk" title="Выбрать"><input type="checkbox" data-a="ntf-sel" value="'+esc(x.key)+'"'+(sel.has(x.key)?' checked':'')+' aria-label="Выбрать уведомление"></label>':'<span class="ntf-chk"></span>')+ntfItem(x,'data-a="ntf-go" data-i="'+i+'"',nw)+'</div>' }).join(''):emptyBox('Уведомлений нет','Здесь появятся сообщения клиентов, переданные вам сделки, задачи и письма за последние '+NTF_DAYS+' дней.'))+'</div></aside>';
   if(keepTop){ const nl=L.querySelector('.ntf-list'); if(nl) nl.scrollTop=keepTop } }
 setTimeout(()=>pushSync(),4000);
@@ -4307,7 +4308,10 @@ async function apiPush(a,payload){ const {data:{session}}=await sb.auth.getSessi
   let j={}; try{ j=await r.json() }catch(e){} if(!r.ok) throw new Error(j.error||'Сервер не ответил. Повторите.'); return j }
 const b64u=s=>{ const p='='.repeat((4-s.length%4)%4), b=atob((s+p).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from(b,c=>c.charCodeAt(0)) };
 // Уже разрешено — обновляем подписку на сервере при каждом входе (подписка браузера может смениться)
-const pushOff=()=>{ try{ return localStorage.getItem('broks.pushOff')==='1' }catch(e){ return false } };
+const pushOff=()=>false;
+try{ localStorage.removeItem('broks.pushOff') }catch(e){}
+// Разрешение браузер даёт только по клику человека: при первом клике в CRM спрашиваем его сами
+document.addEventListener('click',function ask(){ if(!PUSH_OK||IS_IOS&&!IS_APP||!S.me||Notification.permission!=='default') return; document.removeEventListener('click',ask,true); pushEnable() },true);
 async function pushSync(){ if(!PUSH_OK||!swReg||!sb||!S.me||Notification.permission!=='granted'||pushOff()) return;
   try{ let sub=await swReg.pushManager.getSubscription(); if(!sub){ const {key}=await apiPush('key'); sub=await swReg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(key)}) }
     await apiPush('sub',{sub:sub.toJSON(),ua:navigator.userAgent}); apiPush('prefs',{kinds:ntfKinds()}).catch(()=>{}); S.pushOn=true; if(S.ntfOpen) drawNtf() }catch(e){ console.warn('push',e) } }
@@ -4315,7 +4319,7 @@ async function pushEnable(){ if(!PUSH_OK){ toast(IS_IOS&&!IS_APP?'На iPhone: �
   if(!swReg) swReg=await navigator.serviceWorker.ready;
   try{ localStorage.removeItem('broks.pushOff') }catch(e){}
   const p=await Notification.requestPermission(); if(p!=='granted'){ toast('Уведомления запрещены. Разрешите их в настройках браузера для brocs-app.vercel.app'); drawNtf(); return }
-  await pushSync(); if(S.pushOn){ toast('Уведомления на этом устройстве включены'); try{ await apiPush('test',{}) }catch(e){} } }
+  await pushSync(); if(S.pushOn) toast('Уведомления на этом компьютере включены') }
 async function pushDisable(){ try{ localStorage.setItem('broks.pushOff','1') }catch(e){}
   S.pushOn=false; drawNtf();
   try{ const r=swReg||await navigator.serviceWorker.ready, sub=r&&await r.pushManager.getSubscription();
