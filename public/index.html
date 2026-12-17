@@ -2392,9 +2392,12 @@ function vTasks(){
 
 // ---------- Обзвон ----------
 const DIAL_KEY=()=>'broks.dial.'+S.me;
-function dialState(){ if(S.dial) return S.dial; let sv={}; try{ sv=JSON.parse(localStorage.getItem(DIAL_KEY())||'{}') }catch(e){}
-  return S.dial={q:Array.isArray(sv.q)?sv.q:[],i:+sv.i||0,f:Object.assign({pipe:'',stages:[],owner:'me',task:'all',tag:''},sv.f||{}),found:null,running:false,phase:'idle'} }
-function dialSave(){ const D=S.dial; try{ localStorage.setItem(DIAL_KEY(),JSON.stringify({q:D.q,i:D.i,f:D.f})) }catch(e){} }
+// Очередь хранится в браузере отдельно для каждого сотрудника. Пока вход не завершён (S.me ещё нет), очередь не читаем и не пишем:
+// иначе после обновления страницы запоминалась пустая очередь «никого» и затирала сохранённую.
+function dialState(){ if(S.dial&&S.dialFor===S.me) return S.dial; let sv={}; if(S.me) try{ sv=JSON.parse(localStorage.getItem(DIAL_KEY())||'{}') }catch(e){}
+  const D={q:Array.isArray(sv.q)?sv.q:[],i:+sv.i||0,f:Object.assign({pipe:'',stages:[],owner:'me',task:'all',tag:''},sv.f||{}),found:null,running:false,phase:'idle'};
+  if(!S.me) return D; S.dialFor=S.me; return S.dial=D }
+function dialSave(){ const D=S.dial; if(!D||!S.me||S.dialFor!==S.me) return; try{ localStorage.setItem(DIAL_KEY(),JSON.stringify({q:D.q,i:D.i,f:D.f})) }catch(e){} }
 const dialOwnerOk=(d,F)=>F.owner==='all'||(F.owner==='me'?d.owner===S.me:F.owner==='none'?!d.owner:d.owner===F.owner);
 function dialFind(){ const D=dialState(), F=D.f, pid=F.pipe||dealPipe({pipeline:S.pipe})||MAIN, nowIso=now();
   return vis('deals').filter(d=>isOpen(d)&&dealPipe(d)===pid&&(!F.stages.length||F.stages.includes(d.stage))
