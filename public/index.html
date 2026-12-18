@@ -1898,7 +1898,9 @@ function missingFor(d,pid,stage){ return reqKeys(pid,stage).filter(k=>{
   if(k==='budget') return !(+d.budget>0);
   if(k==='owner'||k==='contact'||k==='company') return !d[k];
   if(!dealFields().some(x=>x.id===k)) return false;
-  return emptyVal((d.f||{})[k]) }) }
+  const v=(d.f||{})[k]; return emptyVal(v)||noReason(v) }) }
+// «пусто» в причинах отказа (осталось из amoCRM) — не причина
+const noReason=v=>String(v||'').trim().toLowerCase()==='пусто';
 function readField(f){ if(f.type==='multiselect') return [...document.querySelectorAll('[data-cf="'+CSS.escape(f.id)+'"]:checked')].map(x=>x.value);
   const e=$('#cf-'+CSS.escape(f.id)); if(!e) return undefined; if(f.type==='checkbox') return e.checked;
   const v=e.value.trim(); return f.type==='number'&&v!==''?Number(v):v }
@@ -1911,7 +1913,7 @@ function drawReqFill(){ const o=S.overlay, d=S.deals[o.id]; if(!d){ closeOverlay
       if(k==='owner') return '<label class="f">Ответственный<select class="inp" id="rq-owner">'+memberOptions(d.owner,true)+'</select></label>';
       if(k==='contact') return '<label class="f">Контактное лицо<select class="inp" id="rq-contact">'+opts(vis('contacts').sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')),d.contact)+'</select></label>';
       if(k==='company') return '<label class="f">Клиент (бренд)<select class="inp" id="rq-company">'+opts(vis('companies').sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')),d.company)+'</select></label>';
-      const f=dealFields().find(x=>x.id===k); if(!f) return ''; const tag=f.type==='multiselect'||f.type==='checkbox'?'div':'label';
+      let f=dealFields().find(x=>x.id===k); if(!f) return ''; if(Array.isArray(f.options)) f=Object.assign({},f,{options:f.options.filter(x=>!noReason(x))}); const tag=f.type==='multiselect'||f.type==='checkbox'?'div':'label';
       return '<'+tag+' class="f">'+esc(f.name)+fieldInput(f,(d.f||{})[k])+'</'+tag+'>' }).join(''),
     (o.back?'<button class="btn" data-a="task-back">Назад к сделке</button>':'<button class="btn" data-a="close">Отмена</button>')+'<button class="btn primary" data-a="rq-save">Сохранить и перевести</button>') }
 function drawStageReq(){ const o=S.overlay; if(!o.rules) o.rules=JSON.parse(JSON.stringify(stageRules())); if(!o.pid) o.pid=pipeOf(S.pipe).id;
@@ -4010,8 +4012,11 @@ async function saveDeal(){ const o=S.overlay; let title=$('#d-title').value.trim
     if(miss.length){ toast('Чтобы перевести на этап «'+stageOf(toStage).name+'», заполните: '+miss.map(reqLabel).join(', ')); return } }
   applyStage(d,toStage,prev);
   if(await put('deals',id,d)){ toast(o.isNew?'Сделка создана':'Сохранено'); if(o.isNew){ openOverlay({kind:'deal',id}) } else if(String(xc)!==String((prev&&prev.contacts)||[])||contact!==(prev&&prev.contact)){ drawDeal(); renderDealLive() } else updateWa() } }
-function applyStage(d,stage,prev){ const old=prev?prev.stage:null; d.stage=stage;
-  if(old!==stage){ d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:old?'Этап: '+stageOf(old).name+' → '+stageOf(stage).name:'Сделка создана на этапе «'+stageOf(stage).name+'»'}]).slice(-200);
+// Сделка ушла из отказа или «Холодной» — причина стирается (в истории остаётся), чтобы при новом закрытии спросить заново
+const REASON={[LOST]:'f_lost',[COLD]:'f_cold'};
+function applyStage(d,stage,prev){ const old=prev?prev.stage:null; d.stage=stage; let was='';
+  if(old!==stage&&REASON[old]&&d.f&&d.f[REASON[old]]){ was=' (причина была: '+d.f[REASON[old]]+')'; d.f=Object.assign({},d.f); delete d.f[REASON[old]] }
+  if(old!==stage){ d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:old?'Этап: '+stageOf(old).name+' → '+stageOf(stage).name+was:'Сделка создана на этапе «'+stageOf(stage).name+'»'}]).slice(-200);
     if(stage===WON||stage===LOST||stage===COLD) d.closedAt=now(); else delete d.closedAt } }
 // Смена ответственного из карточки — сразу в базу, с записью в истории (новый ответственный получит уведомление)
 // Передал свою сделку другому — остаюсь участником (как и правило в базе; выйти — «Отписаться»)

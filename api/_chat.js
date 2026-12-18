@@ -65,7 +65,10 @@ async function closedDealFor(contactId, chName, at, how) {
   if (!first) return null;
   const data = Object.assign({}, deal.data, { stage: first.id });
   delete data.closedAt;
-  data.notes = (data.notes || []).concat([{ sys: true, by: '', at, text: 'Клиент снова ' + (how || 'написал в ' + chName) + ' — сделка возвращена в работу. Этап: ' + was + ' → ' + (first.name || 'первый этап') }]);
+  // причину отказа стираем, чтобы при новом закрытии CRM спросила её заново (прежняя — в записи ниже)
+  const rk = deal.data.stage === 'cold' ? 'f_cold' : 'f_lost', reason = (data.f || {})[rk];
+  if (reason) { data.f = Object.assign({}, data.f); delete data.f[rk]; }
+  data.notes = (data.notes || []).concat([{ sys: true, by: '', at, text: 'Клиент снова ' + (how || 'написал в ' + chName) + ' — сделка возвращена в работу' + (reason ? ' (причина была: ' + reason + ')' : '') + '. Этап: ' + was + ' → ' + (first.name || 'первый этап') }]);
   return { id: deal.id, data };
 }
 
