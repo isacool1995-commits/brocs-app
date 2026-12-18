@@ -2021,7 +2021,8 @@ function dfRange(kind,from,to){ if(kind==='today') return [dayStart(),null]; if(
   if(kind==='week') return [dayStart(-6),null]; if(kind==='month'||kind==='quarter') return [periodFrom(kind),null];
   if(kind==='custom'){ const a=from?new Date(from+'T00:00:00'):null, b=to?new Date(to+'T00:00:00'):null; if(b) b.setDate(b.getDate()+1); return [a,b] } return [null,null] }
 function dfApply(deals,f){ f=f||dfGet();
-  if(f.stages.length) deals=deals.filter(d=>f.stages.includes(d.stage)); else if(f.preset!=='all') deals=deals.filter(isOpen);
+  // этап — «id» (текущая воронка, закрытые) или «воронка|id» (режим «Все сделки»)
+  if(f.stages.length) deals=deals.filter(d=>f.stages.includes(d.stage)||f.stages.includes(dealPipe(d)+'|'+d.stage)); else if(f.preset!=='all') deals=deals.filter(isOpen);
   const inR=(iso,r)=>{ if(!r[0]&&!r[1]) return true; if(!iso) return false; const t=new Date(iso); return (!r[0]||t>=r[0])&&(!r[1]||t<r[1]) };
   const rc=dfRange(f.created,f.cFrom,f.cTo), ru=dfRange(f.updated); deals=deals.filter(d=>inR(d.createdAt,rc)&&inR(d.updatedAt,ru));
   if(f.owners.length) deals=deals.filter(d=>f.owners.includes(d.owner||'none'));
@@ -2034,13 +2035,14 @@ function dfApply(deals,f){ f=f||dfGet();
 function dfConds(f){ const n=[]; const per=k=>(DF_PERIODS.find(p=>p[0]===k)||[])[1];
   if(f.created!=='all') n.push('Создана: '+(f.created==='custom'?[f.cFrom,f.cTo].filter(Boolean).join(' — '):per(f.created)));
   if(f.updated!=='all') n.push('Изменена: '+per(f.updated));
-  if(f.stages.length) n.push('Этапы: '+f.stages.map(s=>stageOf(s).name).join(', '));
+  if(f.stages.length) n.push('Этапы: '+f.stages.map(dfStageName).join(', '));
   if(f.owners.length) n.push('Ответственные: '+f.owners.map(o=>o==='none'?'без ответственного':o===S.me?'я':memberName(o)).join(', '));
   if(f.tasks) n.push('Задачи: '+(DF_TASKS.find(t=>t[0]===f.tasks)||[])[1].toLowerCase());
   if(f.tags.length) n.push('Теги: '+f.tags.join(', '));
   if(f.bmin!==''||f.bmax!=='') n.push('Бюджет: '+[f.bmin!==''?'от '+rub(f.bmin):'',f.bmax!==''?'до '+rub(f.bmax):''].filter(Boolean).join(' '));
   Object.entries(f.f||{}).forEach(([id,v])=>{ const fl=dealFields().find(x=>x.id===id); if(v&&fl) n.push(fl.name+': '+(v==='__empty'?'не заполнено':v)) });
   return n }
+function dfStageName(k){ const i=k.indexOf('|'); if(i<0) return stageOf(k).name; const p=k.slice(0,i), st=(stagesOf(p).find(x=>x.id===k.slice(i+1))||{}).name||k.slice(i+1); return pipeOf(p).name+': '+st }
 function dfLabel(){ const f=dfGet(); if(f.preset) return DF_PRESETS.find(p=>p[0]===f.preset)[1]; const n=dfConds(f).length; return 'Фильтр · '+n+' '+plural(n,'условие','условия','условий') }
 function renderDfBtn(){ const b=$('#dfBtn'), q=$('#q'); if(!b) return; const tk=S.view==='tasks', on=(S.view==='deals'||tk)&&!!S.me; b.hidden=!on;
   if(on){ b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5Z"/></svg><span style="overflow:hidden;text-overflow:ellipsis">'+esc(tk?tfLabel():dfLabel())+'</span>';
@@ -2059,13 +2061,17 @@ function dfDraw(){ const L=$('#dfLayer'); if(!S.dfOpen||(S.view!=='deals'&&S.vie
   const dd=(name,items,empty)=>{ const sel=items.filter(x=>x.on);
     return '<details class="ms df-dd" data-empty="'+esc(empty)+'"><summary class="inp ms-sum"><span class="ms-text'+(sel.length?'':' ms-empty')+'">'+esc(sel.length?sel.map(x=>x.l).join(', '):empty)+'</span></summary><div class="ms-pop">'+
       (items.length>8?'<input class="inp ms-search" type="search" placeholder="Поиск…" aria-label="Поиск">':'')+'<div class="ms-list">'+
-      items.map(x=>'<label class="ms-opt"><input type="checkbox" name="'+name+'" data-cf="df" data-l="'+esc(x.l)+'" value="'+esc(x.v)+'"'+(x.on?' checked':'')+'>'+(x.dot?'<i class="dot" style="background:'+esc(x.dot)+'"></i>':'')+'<span>'+esc(x.l)+'</span></label>').join('')+'</div></div></details>' };
+      items.map(x=>x.head?'<div class="ms-head">'+esc(x.l)+'</div>':'<label class="ms-opt"><input type="checkbox" name="'+name+'" data-cf="df" data-l="'+esc(x.l)+'" value="'+esc(x.v)+'"'+(x.on?' checked':'')+'>'+(x.dot?'<i class="dot" style="background:'+esc(x.dot)+'"></i>':'')+'<span>'+esc(x.l)+'</span></label>').join('')+'</div></div></details>' };
+  // «Все сделки» — этапы каждой воронки под её названием, закрытые — общие
+  const closedSt=[{v:WON,l:'Успешно реализовано',dot:'var(--ok)'},{v:LOST,l:'Закрыто: отказ',dot:'var(--bad)'},{v:COLD,l:'Холодная',dot:'#4DABF7'}];
+  const stItems=(allPipes()?pipelines().filter(p=>pipeOk(p.id)).flatMap(p=>[{head:1,l:p.name}].concat(stagesOf(p.id).map(x=>({v:p.id+'|'+x.id,l:x.name,dot:x.color})))).concat([{head:1,l:'Закрытые (все воронки)'}],closedSt)
+    :sts.map(x=>({v:x.id,l:x.name,dot:x.color})).concat(closedSt)).map(x=>x.head?x:Object.assign(x,{on:f.stages.includes(x.v)}));
   $('#dfLayer').innerHTML='<div class="df-scrim" data-a="df-close"></div><div class="df" role="dialog" aria-label="Фильтр сделок">'+
    '<nav class="df-pre" aria-label="Готовые фильтры">'+DF_PRESETS.map(([k,l])=>'<button type="button" data-a="df-preset" data-v="'+k+'" aria-current="'+(f.preset===k)+'">'+esc(l)+'</button>').join('')+'</nav>'+
    '<form class="df-form" id="dfForm">'+
     row('Создана','<div class="df-pair">'+per('df-created',f.created)+'<span class="df-pair" id="df-crange"'+(f.created==='custom'?'':' hidden')+'><input class="inp" type="date" id="df-cfrom" value="'+esc(f.cFrom)+'" aria-label="Создана с"> — <input class="inp" type="date" id="df-cto" value="'+esc(f.cTo)+'" aria-label="Создана по"></span></div>')+
     row('Изменена',per('df-updated',f.updated))+
-    row('Этапы',dd('st',sts.map(x=>({v:x.id,l:x.name,dot:x.color})).concat([{v:WON,l:'Успешно реализовано',dot:'var(--ok)'},{v:LOST,l:'Закрыто: отказ',dot:'var(--bad)'},{v:COLD,l:'Холодная',dot:'#4DABF7'}]).map(x=>Object.assign(x,{on:f.stages.includes(x.v)})),'Все этапы'))+
+    row('Этапы',dd('st',stItems,'Все этапы'))+
     row('Ответственные',dd('ow',[{v:S.me,l:'Я'}].concat(others.map(m=>({v:m.id,l:memberName(m.id)})),[{v:'none',l:'Без ответственного'}]).map(x=>Object.assign(x,{on:f.owners.includes(x.v)})),'Все'))+
     row('Задачи','<select class="inp" id="df-tasks">'+DF_TASKS.map(([k,l])=>o(k,l,f.tasks)).join('')+'</select>')+
     (tags.length?row('Теги',dd('tg',tags.map(t=>({v:t,l:t,on:f.tags.includes(t)})),'Любые')):'')+
