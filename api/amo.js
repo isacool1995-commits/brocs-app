@@ -692,7 +692,7 @@ async function mergeInto(d, c, l, own, out, dry, ctx) {
     // Переписка и задачи — в сделку из amoCRM
     for (const col of ['chat', 'tasks']) {
       const q = await sb('/rest/v1/docs?col=eq.' + col + '&select=id,data&data->>deal=eq.' + encodeURIComponent(d.id));
-      (Array.isArray(q.body) ? q.body : []).forEach(x => rows.push({ col, id: x.id, data: Object.assign({}, x.data, { deal: tid }, col === 'chat' && t.contact ? { contact: t.contact } : {}) }));
+      (Array.isArray(q.body) ? q.body : []).forEach(x => rows.push({ col, id: x.id, data: Object.assign({}, x.data, { deal: tid }) })); // контакт сообщений — ниже, когда ясно, какие контакты остались
     }
     // Примечания, непрочитанные и номер WhatsApp контакта
     const now = new Date().toISOString();
@@ -707,15 +707,17 @@ async function mergeInto(d, c, l, own, out, dry, ctx) {
     const phoneOf = async id => { const x = await contactOf(id); return x ? normPhone(x.phoneNorm || x.phone) : ''; };
     const tMain = t.contact || d.data.contact || '', have = [tMain].concat(Array.isArray(t.contacts) ? t.contacts : []).filter(Boolean), phones = new Map();
     for (const id of have) { const p = await phoneOf(id); if (p && !phones.has(p)) phones.set(p, id); }
-    const extra = (Array.isArray(t.contacts) ? t.contacts : []).filter(id => id && id !== tMain), chatTo = {};
+    const extra = (Array.isArray(t.contacts) ? t.contacts : []).filter(id => id && id !== tMain), chatTo = {}, moved = {};
     for (const id of [d.data.contact].concat(Array.isArray(d.data.contacts) ? d.data.contacts : [])) {
       if (!id || have.includes(id)) continue; const p = await phoneOf(id);
-      if (p && phones.has(p)) { const src = await contactOf(id); if (src) chatTo[phones.get(p)] = Object.assign(chatTo[phones.get(p)] || {}, src); continue; }
+      if (p && phones.has(p)) { const src = await contactOf(id); moved[id] = phones.get(p); if (src) chatTo[phones.get(p)] = Object.assign(chatTo[phones.get(p)] || {}, src); continue; }
       have.push(id); extra.push(id); if (p) phones.set(p, id);
     }
     t.contact = tMain; t.contacts = extra; if (!t.company && d.data.company) t.company = d.data.company;
     rows.push({ col: 'deals', id: tid, data: Object.assign({}, t, tags.length ? { tags } : {}, !Number(t.budget) && Number(d.data.budget) ? { budget: d.data.budget } : {}, { updatedAt: now, notes, unread: (Number(t.unread) || 0) + (Number(d.data.unread) || 0),
       lastMsgAt: [t.lastMsgAt, d.data.lastMsgAt].filter(Boolean).sort().pop() || t.lastMsgAt }) });
+    // Сообщения остаются за своим клиентом: контакт, который остался в сделке, — он же, слитый по номеру — тот, к кому перенесён чат
+    rows.forEach(x => { if (x.col !== 'chat') return; const was = x.data.contact; x.data.contact = was && have.includes(was) ? was : moved[was] || t.contact || was; });
     for (const id of Object.keys(chatTo)) {
       const tc = await contactOf(id), src = chatTo[id]; if (!tc) continue;
       const add = {}; Object.keys(src).filter(k => /^(chat|wzch)_/.test(k)).forEach(k => { if (!tc[k]) add[k] = src[k]; });
