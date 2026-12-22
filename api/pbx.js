@@ -122,19 +122,34 @@ async function saveCall(c, exts, opt) {
 
 // Забираем свежие звонки. Вызывают вебхук, открытые вкладки «Брокс» раз в минуту и звонок по клику.
 // Повторные вызовы чаще раза в 20 секунд пропускаются; записи не дублируются, id звонка = uuid.
-async function sync(force) {
+// Окно всегда не меньше 3 часов: onlinePBX отдаёт звонок только после его окончания, а ищет по времени начала.
+// Раньше окно начиналось от начала последнего сохранённого звонка: длинный разговор, во время которого коллега начал
+// другой звонок, оказывался позади окна и терялся. Уже сохранённые звонки отсеиваем одним запросом.
+// back — часы для ручной догрузки пропущенного (администратор, «Настройки → Телефония»), до 72.
+const LOOK = 3 * 3600;
+async function sync(force, back) {
   const st = (await getDoc('config', 'pbx_sync')) || {};
   const nowS = Math.floor(Date.now() / 1000);
   if (!force && st.ranAt && nowS - st.ranAt < 20) return { skipped: true };
   await putDoc('config', 'pbx_sync', Object.assign({}, st, { ranAt: nowS }));
-  const from = Math.max(Number(st.stamp) || 0, nowS - 6 * 3600) - 180; // небольшой нахлёст: звонок попадает в историю с задержкой до минуты
+  const since = Math.max(Number(st.stamp) || 0, nowS - 6 * 3600) - 180; // после простоя — с последнего звонка, но не дальше 6 часов
+  const from = back ? nowS - Math.min(72, Math.max(1, Number(back) || 0)) * 3600 : Math.min(since, nowS - LOOK);
   const j = await pbx('mongo_history/search.json', { start_stamp_from: from, start_stamp_to: nowS });
   if (String(j.status) !== '1') throw new Error((j.comment || 'onlinePBX не отдал историю звонков') + (j.errorCode ? ' (' + j.errorCode + ')' : ''));
-  const calls = (Array.isArray(j.data) ? j.data : []).sort((a, b) => (a.start_stamp || 0) - (b.start_stamp || 0));
+  const all = (Array.isArray(j.data) ? j.data : []).sort((a, b) => (a.start_stamp || 0) - (b.start_stamp || 0));
+  const have = new Set(), idOf = c => 'call_' + String(c.uuid).replace(/[^A-Za-z0-9-]/g, '');
+  for (let i = 0; i < all.length; i += 80) {
+    const ids = all.slice(i, i + 80).filter(c => c && c.uuid).map(idOf);
+    if (!ids.length) continue;
+    const r = await sb('/rest/v1/docs?col=eq.chat&select=id&id=in.(' + ids.map(encodeURIComponent).join(',') + ')');
+    if (!r.ok) throw new Error('База не ответила: ' + r.status);
+    (Array.isArray(r.body) ? r.body : []).forEach(x => have.add(x.id));
+  }
+  const calls = all.filter(c => c && c.uuid && !have.has(idOf(c)));
   const exts = await membersByExt();
   const cfg = (await getDoc('config', 'pbx')) || {};
   const opt = { owner: cfg.owner || '', missedTask: cfg.missedTask !== false, dial: ((await getDoc('config', 'pbx_dial')) || {}).map || {} };
-  let added = 0, stamp = Number(st.stamp) || 0; const seen = [];
+  let added = 0, stamp = Math.max(Number(st.stamp) || 0, ...all.map(c => Number(c.start_stamp) || 0)); const seen = [];
   for (const c of calls) {
     const ok = await saveCall(c, exts, opt); if (ok === true) added++;
     seen.push({ type: c.accountcode || '', from: String(c.caller_id_number || ''), to: String(c.destination_number || ''), talk: c.user_talk_time || 0, saved: ok });
@@ -142,7 +157,7 @@ async function sync(force) {
   }
   // Причины пропуска звонков (без номеров) — для разбора, почему звонок не попал в сделку.
   await putDoc('config', 'pbx_sync', { ranAt: nowS, stamp, ok: true, added, at: new Date().toISOString(), last: seen.slice(-10).map(x => ({ type: x.type, talk: x.talk, saved: x.saved })) });
-  return { added, seen: calls.length, calls: seen.slice(-10) };
+  return { added, seen: all.length, fresh: calls.length, calls: seen.slice(-10) };
 }
 
 // Последние звонки из сделок: номер → сделка. Держим записи за последний час.
@@ -271,7 +286,7 @@ module.exports = async (req, res) => {
       if (!KEY || !domain) return res.json({ ok: false, hasKey: !!KEY, domain });
       try { await pbxAuth(domain); } catch (e) { return res.json({ ok: false, hasKey: true, domain, error: e.message }); }
       let synced = null;
-      try { synced = await sync(true); } catch (e) { return res.json({ ok: false, hasKey: true, domain, error: e.message }); }
+      try { synced = await sync(true, req.query && req.query.back); } catch (e) { return res.json({ ok: false, hasKey: true, domain, error: e.message }); }
       return res.json({ ok: true, hasKey: true, domain, synced });
     }
 
