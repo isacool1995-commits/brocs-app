@@ -83,6 +83,7 @@ async function saveCall(c, exts, opt) {
     if (!deal && contact && dir === 'in') deal = await lastDealFor(contact.id);
   }
   if (!contact && dir === 'out') return 'nocontact'; // исходящие на незнакомые номера не заводим в CRM
+  if (!contact && opt.fill) return 'unknown'; // догрузка старых звонков: новую сделку задним числом не заводим, номер — в отчёт
   if (!contact) {
     contact = { id: newId(), data: { name: c.caller_id_name && !/^\d+$/.test(c.caller_id_name) ? c.caller_id_name : '+' + phone, phone: '+' + phone, phoneNorm: phone, email: '', company: '', owner: '', createdAt: at } };
     await putDoc('contacts', contact.id, contact.data);
@@ -96,8 +97,8 @@ async function saveCall(c, exts, opt) {
     } };
   }
   const missed = dir === 'in' && !talk;
-  const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: at });
-  if (missed) bumpUnread(ddata);
+  const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: [deal.data.lastMsgAt, at].filter(Boolean).sort().pop() });
+  if (missed && !opt.fill) bumpUnread(ddata);
   // Распределение: сделку без ответственного получает тот, кто ответил на звонок, иначе ответственный по умолчанию.
   if (!ddata.owner && (exts[ext] || opt.owner)) {
     ddata.owner = exts[ext] || opt.owner;
@@ -105,7 +106,7 @@ async function saveCall(c, exts, opt) {
   }
   await putDoc('deals', deal.id, ddata);
   // Пропущенный входящий: задача «Перезвонить» ответственному, одна на звонок.
-  if (missed && opt.missedTask && ddata.owner && !(await getDoc('tasks', 'mc_' + c.uuid))) {
+  if (missed && opt.missedTask && !opt.fill && ddata.owner && !(await getDoc('tasks', 'mc_' + c.uuid))) {
     await putDoc('tasks', 'mc_' + String(c.uuid).replace(/[^A-Za-z0-9-]/g, ''), {
       text: 'Перезвонить: ' + contact.data.name + ' (+' + phone + '), пропущенный звонок', type: 'Звонок',
       due: new Date(Date.now() + 15 * 60000).toISOString(), owner: ddata.owner, deal: deal.id, done: false, by: '', createdAt: new Date().toISOString(), auto: 'missed'
@@ -127,14 +128,8 @@ async function saveCall(c, exts, opt) {
 // другой звонок, оказывался позади окна и терялся. Уже сохранённые звонки отсеиваем одним запросом.
 // back — часы для ручной догрузки пропущенного (администратор, «Настройки → Телефония»), до 72.
 const LOOK = 3 * 3600;
-async function sync(force, back) {
-  const st = (await getDoc('config', 'pbx_sync')) || {};
-  const nowS = Math.floor(Date.now() / 1000);
-  if (!force && st.ranAt && nowS - st.ranAt < 20) return { skipped: true };
-  await putDoc('config', 'pbx_sync', Object.assign({}, st, { ranAt: nowS }));
-  const since = Math.max(Number(st.stamp) || 0, nowS - 6 * 3600) - 180; // после простоя — с последнего звонка, но не дальше 6 часов
-  const from = back ? nowS - Math.min(72, Math.max(1, Number(back) || 0)) * 3600 : Math.min(since, nowS - LOOK);
-  const j = await pbx('mongo_history/search.json', { start_stamp_from: from, start_stamp_to: nowS });
+async function missingCalls(from, to) {
+  const j = await pbx('mongo_history/search.json', { start_stamp_from: from, start_stamp_to: to });
   if (String(j.status) !== '1') throw new Error((j.comment || 'onlinePBX не отдал историю звонков') + (j.errorCode ? ' (' + j.errorCode + ')' : ''));
   const all = (Array.isArray(j.data) ? j.data : []).sort((a, b) => (a.start_stamp || 0) - (b.start_stamp || 0));
   const have = new Set(), idOf = c => 'call_' + String(c.uuid).replace(/[^A-Za-z0-9-]/g, '');
@@ -145,7 +140,37 @@ async function sync(force, back) {
     if (!r.ok) throw new Error('База не ответила: ' + r.status);
     (Array.isArray(r.body) ? r.body : []).forEach(x => have.add(x.id));
   }
-  const calls = all.filter(c => c && c.uuid && !have.has(idOf(c)));
+  return { all, calls: all.filter(c => c && c.uuid && !have.has(idOf(c))) };
+}
+
+// Догрузка пропущенного за прошлые дни (администратор): окно [сейчас − skip − hours, сейчас − skip] часов, hours до 12, skip до 168.
+// Старые звонки ложатся в сделки клиентов тихо: без непрочитанного, задач «Перезвонить» и уведомлений;
+// звонки с незнакомых номеров не заводят сделок задним числом, их номера возвращаются списком.
+async function fill(hours, skip) {
+  const nowS = Math.floor(Date.now() / 1000), h = Math.min(12, Math.max(1, Number(hours) || 12)), sk = Math.min(168, Math.max(0, Number(skip) || 0));
+  const to = nowS - sk * 3600, from = to - h * 3600;
+  const { all, calls } = await missingCalls(from, to);
+  const exts = await membersByExt();
+  const cfg = (await getDoc('config', 'pbx')) || {};
+  const opt = { owner: cfg.owner || '', missedTask: false, fill: true, dial: {} };
+  const out = { from: new Date(from * 1000).toISOString(), to: new Date(to * 1000).toISOString(), seen: all.length, missing: calls.length, added: 0, talked: 0, unknown: [], other: {} };
+  for (const c of calls) {
+    const ok = await saveCall(c, exts, opt);
+    if (ok === true) { out.added++; if (Number(c.user_talk_time) > 0) out.talked++; }
+    else if (ok === 'unknown') out.unknown.push({ at: new Date((Number(c.start_stamp) || 0) * 1000).toISOString(), phone: normPhone(c.caller_id_number), talk: Number(c.user_talk_time) || 0 });
+    else out.other[ok] = (out.other[ok] || 0) + 1;
+  }
+  return out;
+}
+
+async function sync(force, back) {
+  const st = (await getDoc('config', 'pbx_sync')) || {};
+  const nowS = Math.floor(Date.now() / 1000);
+  if (!force && st.ranAt && nowS - st.ranAt < 20) return { skipped: true };
+  await putDoc('config', 'pbx_sync', Object.assign({}, st, { ranAt: nowS }));
+  const since = Math.max(Number(st.stamp) || 0, nowS - 6 * 3600) - 180; // после простоя — с последнего звонка, но не дальше 6 часов
+  const from = back ? nowS - Math.min(72, Math.max(1, Number(back) || 0)) * 3600 : Math.min(since, nowS - LOOK);
+  const { all, calls } = await missingCalls(from, nowS);
   const exts = await membersByExt();
   const cfg = (await getDoc('config', 'pbx')) || {};
   const opt = { owner: cfg.owner || '', missedTask: cfg.missedTask !== false, dial: ((await getDoc('config', 'pbx_dial')) || {}).map || {} };
@@ -278,6 +303,11 @@ module.exports = async (req, res) => {
       const j = await pbx('mongo_history/search.json', { uuid, download: 1 });
       if (String(j.status) !== '1' || typeof j.data !== 'string') return res.status(404).json({ error: 'Записи этого разговора нет. Проверьте, что запись звонков включена в onlinePBX.' });
       return res.json({ ok: true, url: j.data });
+    }
+
+    if (a === 'fill') {
+      if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
+      return res.json(Object.assign({ ok: true }, await fill(req.query.hours, req.query.skip)));
     }
 
     if (a === 'status') {

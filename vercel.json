@@ -16,6 +16,9 @@
     },
     "api/wz.js": {
       "maxDuration": 60
+    },
+    "api/pbx.js": {
+      "maxDuration": 60
     }
   },
   "headers": [
