@@ -699,21 +699,27 @@ async function mergeInto(d, c, l, own, out, dry, ctx) {
     const notes = (t.notes || []).concat((d.data.notes || []).filter(n => !/^Сделка создана из/.test(n.text || '')),
       [{ sys: true, by: ctx.by || '', at: now, text: 'Объединено со сделкой «' + (d.data.title || '') + '»' + (ctx.by ? '' : ' из WhatsApp («Брокс»)') }]).sort((a, b) => String(a.at).localeCompare(String(b.at)));
     const tags = [...new Set((t.tags || []).concat(d.data.tags || []))];
-    // Контакты: все из обеих сделок; один и тот же контакт или один и тот же телефон — один раз
-    const phoneOf = async id => { const x = id ? await getDoc('contacts', id) : null; return x ? normPhone(x.phoneNorm || x.phone) : ''; };
-    const tMain = t.contact || d.data.contact || '', have = [tMain].concat(Array.isArray(t.contacts) ? t.contacts : []).filter(Boolean), phones = new Set();
-    for (const id of have) { const p = await phoneOf(id); if (p) phones.add(p); }
-    const extra = (Array.isArray(t.contacts) ? t.contacts : []).filter(id => id && id !== tMain);
+    // Контакты: все из обеих сделок; один и тот же контакт или один и тот же телефон — один раз.
+    // Контакт копии с тем же телефоном, что у контакта сделки, не добавляем, но его чат WhatsApp (chat_/wzch_)
+    // переносим в этот контакт — иначе следующее сообщение клиента не найдёт сделку и создаст новую.
+    // В контакт с другим номером чат не переносим никогда: исходящие ушли бы чужому человеку.
+    const cache = {}, contactOf = async id => { if (!id) return null; if (!(id in cache)) cache[id] = await getDoc('contacts', id); return cache[id]; };
+    const phoneOf = async id => { const x = await contactOf(id); return x ? normPhone(x.phoneNorm || x.phone) : ''; };
+    const tMain = t.contact || d.data.contact || '', have = [tMain].concat(Array.isArray(t.contacts) ? t.contacts : []).filter(Boolean), phones = new Map();
+    for (const id of have) { const p = await phoneOf(id); if (p && !phones.has(p)) phones.set(p, id); }
+    const extra = (Array.isArray(t.contacts) ? t.contacts : []).filter(id => id && id !== tMain), chatTo = {};
     for (const id of [d.data.contact].concat(Array.isArray(d.data.contacts) ? d.data.contacts : [])) {
-      if (!id || have.includes(id)) continue; const p = await phoneOf(id); if (p && phones.has(p)) continue;
-      have.push(id); extra.push(id); if (p) phones.add(p);
+      if (!id || have.includes(id)) continue; const p = await phoneOf(id);
+      if (p && phones.has(p)) { const src = await contactOf(id); if (src) chatTo[phones.get(p)] = Object.assign(chatTo[phones.get(p)] || {}, src); continue; }
+      have.push(id); extra.push(id); if (p) phones.set(p, id);
     }
     t.contact = tMain; t.contacts = extra; if (!t.company && d.data.company) t.company = d.data.company;
     rows.push({ col: 'deals', id: tid, data: Object.assign({}, t, tags.length ? { tags } : {}, !Number(t.budget) && Number(d.data.budget) ? { budget: d.data.budget } : {}, { updatedAt: now, notes, unread: (Number(t.unread) || 0) + (Number(d.data.unread) || 0),
       lastMsgAt: [t.lastMsgAt, d.data.lastMsgAt].filter(Boolean).sort().pop() || t.lastMsgAt }) });
-    if (t.contact && t.contact !== d.data.contact) {
-      const tc = await getDoc('contacts', t.contact);
-      if (tc) { const add = {}; Object.keys(c || {}).filter(k => /^(chat|wzch)_/.test(k)).forEach(k => { if (!tc[k]) add[k] = c[k]; }); if (Object.keys(add).length) rows.push({ col: 'contacts', id: t.contact, data: Object.assign({}, tc, add) }); }
+    for (const id of Object.keys(chatTo)) {
+      const tc = await contactOf(id), src = chatTo[id]; if (!tc) continue;
+      const add = {}; Object.keys(src).filter(k => /^(chat|wzch)_/.test(k)).forEach(k => { if (!tc[k]) add[k] = src[k]; });
+      if (Object.keys(add).length) rows.push({ col: 'contacts', id, data: Object.assign({}, tc, add) });
     }
     rows.push({ col: 'merged', id: d.id, data: { deal: d.data, into: tid, at: now } });
     await bulk(rows);

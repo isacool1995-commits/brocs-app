@@ -3994,8 +3994,15 @@ async function saveDeal(){ const o=S.overlay; let title=$('#d-title').value.trim
   const xc=[];
   for(const r of document.querySelectorAll('#d-xc .xc-row')){ const nm=r.querySelector('[data-xc="name"]').value.trim(), ph=r.querySelector('[data-xc="phone"]').value.trim(); let cid=r.dataset.cid;
     if(!nm&&!ph) continue;
+    // Номер уже есть у контакта в базе — привязываем его, а не создаём второй: иначе у клиента несколько карточек,
+    // и сообщение WhatsApp может уйти в карточку без сделки (дубль сделки)
+    // Найденную карточку не переименовываем: в ней имя и номер, под которыми клиент уже известен.
+    let linked=false;
+    if(!cid&&normPhone(ph)){ const pn=normPhone(ph); let hit=Object.keys(S.contacts).find(k=>S.contacts[k]&&!S.contacts[k]._lite&&normPhone(S.contacts[k].phoneNorm||S.contacts[k].phone)===pn);
+      if(!hit){ try{ const q=await sb.rpc('docs_search',{p_col:'contacts',p_q:pn}); const f=(q.data||[]).find(x=>x&&x.data&&normPhone(x.data.phoneNorm||x.data.phone)===pn); if(f){ hit=f.id; if(!S.contacts[f.id]) S.contacts[f.id]=f.data } }catch(e){} }
+      if(hit){ cid=hit; r.dataset.cid=cid; linked=true } }
     if(!cid){ cid=newId(); if(!await put('contacts',cid,{name:nm||ph,phone:ph,phoneNorm:normPhone(ph),company:company||'',owner:$('#d-owner').value,createdAt:now()})) return; r.dataset.cid=cid }
-    else { const c0=S.contacts[cid]||{}; if(nm!==(c0.name||'')||ph!==(c0.phone||'')){ if(!await put('contacts',cid,Object.assign({},c0,{name:nm||c0.name||ph,phone:ph,phoneNorm:normPhone(ph)}))) return } }
+    else if(!linked){ const c0=S.contacts[cid]||{}; if(nm!==(c0.name||'')||ph!==(c0.phone||'')){ if(!await put('contacts',cid,Object.assign({},c0,{name:nm||c0.name||ph,phone:ph,phoneNorm:normPhone(ph)}))) return } }
     if(cid!==contact&&!xc.includes(cid)) xc.push(cid) }
   const id=o.isNew?newId():o.id; const prev=o.isNew?null:S.deals[id];
   const d=Object.assign({},prev||{createdAt:now(),notes:[]},{title,pipeline:$('#d-pipe').value,budget:Math.max(0,Math.round(+$('#d-budget').value||0)),owner:$('#d-owner').value,contact,contacts:xc,company,

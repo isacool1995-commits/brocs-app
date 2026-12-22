@@ -19,9 +19,22 @@ async function findContact(channel, phone, chatId) {
   // Ошибка базы — не «контакта нет»: иначе создался бы дубль. Вебхук ответит ошибкой, и сервис пришлёт событие ещё раз.
   if (!r.ok || !Array.isArray(r.body)) throw new Error('Поиск контакта не удался: ' + r.status);
   if (r.body.length < 2) return r.body[0] ? { id: r.body[0].id, data: r.body[0].data } : null;
-  // Несколько контактов с одним номером (дубли из amoCRM): берём тот, у кого есть открытая сделка, самая свежая
-  let best = null, bestAt = '';
-  for (const c of r.body) { const d = await openDealFor(c.id); const at = d ? String(d.data.updatedAt || '1') : ''; if (!best || at > bestAt) { best = c; bestAt = at; } }
+  // Несколько контактов с одним номером (дубли из amoCRM, ручные «Другие контакты»): берём тот, у кого есть открытая сделка,
+  // самая свежая; если открытых нет ни у кого — тот, у кого есть хоть какая-то сделка (закрытая), самая свежая.
+  // Контакт без сделок берём последним: иначе клиенту с закрытой сделкой заводилась новая — дубль.
+  // Среди равных — тот, чей номер совпадает с телефоном (чат WhatsApp мог попасть в контакт с другим номером), потом самый старый.
+  const rank = async c => {
+    const open = await openDealFor(c.id); if (open) return '3' + String(open.data.updatedAt || '');
+    const any = await lastDealFor(c.id); if (any) return '2' + String(any.data.updatedAt || '');
+    return '1';
+  };
+  const own = c => phone && normPhone(c.data.phoneNorm || c.data.phone) === phone ? 1 : 0;
+  let best = null, bestKey = null;
+  for (const c of r.body) {
+    const k = [await rank(c), own(c)];
+    const better = !best || k[0] > bestKey[0] || (k[0] === bestKey[0] && (k[1] > bestKey[1] || (k[1] === bestKey[1] && String(c.data.createdAt || '') < String(best.data.createdAt || ''))));
+    if (better) { best = c; bestKey = k; }
+  }
   return { id: best.id, data: best.data };
 }
 
