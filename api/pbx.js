@@ -77,9 +77,10 @@ async function saveCall(c, exts, opt) {
     contact = await findContact('phone', phone, '');
     deal = contact ? await openDealFor(contact.id) : null;
     if (!deal && contact && dir === 'out') deal = await lastDealFor(contact.id); // исходящий клиенту без открытой сделки — в его последнюю
-    // Входящий от клиента без открытой сделки — как с сообщениями: в его последнюю сделку, закрытую нереализованную или «Холодную» возвращаем в работу.
-    // Только свежие звонки: старые, догруженные из журнала АТС, сделки не двигают.
-    if (!deal && contact && dir === 'in' && Date.now() - new Date(at).getTime() < 2 * 3600000) deal = await closedDealFor(contact.id, 'телефон', new Date().toISOString(), 'позвонил');
+    // Входящий от клиента без открытой сделки — как с сообщениями: в его последнюю сделку (закрытая остаётся закрытой, «Холодную» возвращаем в работу).
+    // Только свежие звонки двигают «Холодную»; старые, догруженные из журнала АТС, просто ложатся в последнюю сделку — без дубля.
+    if (!deal && contact && dir === 'in') deal = Date.now() - new Date(at).getTime() < 2 * 3600000 ? await closedDealFor(contact.id, 'телефон', new Date().toISOString(), 'позвонил') : null;
+    if (!deal && contact && dir === 'in') deal = await lastDealFor(contact.id);
   }
   if (!contact && dir === 'out') return 'nocontact'; // исходящие на незнакомые номера не заводим в CRM
   if (!contact) {
