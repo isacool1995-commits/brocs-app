@@ -91,7 +91,7 @@ module.exports = async (req, res) => {
         const cur = await getDoc('deals', dealId) || deal, ps = Array.isArray(cur.parts) ? cur.parts.slice() : [], add = ok.filter(id => id !== cur.owner && !ps.includes(id));
         if (add.length) { parts = ps.concat(add);
           const added = []; for (const id of add) added.push({ sys: true, by: user.id, at, text: 'Добавлен участник: ' + (((await getDoc('members', id)) || {}).name || 'сотрудник') });
-          const notes = (cur.notes || []).concat(added).slice(-300);
+          const notes = (cur.notes || []).concat(added);
           await putDoc('deals', dealId, Object.assign({}, cur, { parts, notes })); }
       }
       for (const id of ok) await putDoc('imsg', rid + '-' + id, { by: user.id, to: id, deal: dealId, title: String(deal.title || '').slice(0, 200), text, at });

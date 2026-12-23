@@ -967,7 +967,7 @@ body.rail-min .drawer.page{left:0}
 .tk-edit .tk-del{margin-left:auto;color:var(--bad);background:none;border:0;cursor:pointer;font:inherit}
 .fi.task .t{font-weight:700}
 .composer{background:var(--surface);border-top:1px solid var(--line);padding:10px 16px 14px;display:flex;flex-direction:column;gap:8px;position:relative}
-.composer .cmp-ta{height:var(--cmpH,180px);min-height:80px;max-height:60vh;resize:vertical;line-height:1.45}
+.composer .cmp-ta{height:var(--cmpH,180px);min-height:38px;max-height:80vh;resize:vertical;line-height:1.45}
 .cmp-split{position:absolute;left:0;right:0;top:-5px;height:10px;cursor:row-resize;z-index:2;display:flex;justify-content:center;align-items:center;touch-action:none}
 .cmp-split::before{content:'';width:46px;height:4px;border-radius:2px;background:var(--line)}
 .cmp-split:hover::before,.cmp-split.drag::before{background:var(--accent)}
@@ -1187,7 +1187,7 @@ table.perm select{font-weight:700;height:32px}
   .composer{gap:6px}
   .ctabs{flex-wrap:nowrap}
   .ctabs button{white-space:nowrap;padding-inline:9px;font-size:14px}
-  .composer .cmp-ta{min-height:60px}
+  .composer .cmp-ta{min-height:38px}
   .composer .waTo{flex-basis:100%;font-size:12px}
   .composer .crow{gap:6px}
   .composer .crow select{flex:1 1 40%;min-width:0;max-width:100%;height:34px}
@@ -1499,7 +1499,7 @@ async function loadDealFull(id){ if(!sb||!id||(S.full&&S.full[id])) return; S.fu
 async function fillLite(col,id,data){ if(!sb||!data||!data._lite) return data;
   const {data:rows}=await sb.from('docs').select('data').eq('col',col).eq('id',id).limit(1); const full=rows&&rows[0]&&rows[0].data; const out=Object.assign({},data); delete out._lite;
   if(!full) return out;
-  if(col==='deals'){ const seen=new Set((full.notes||[]).map(n=>(n.at||'')+'|'+(n.text||''))); out.notes=(full.notes||[]).concat((data.notes||[]).filter(n=>!seen.has((n.at||'')+'|'+(n.text||'')))).slice(-300); if(full.extra) out.extra=full.extra; if(!('f' in data)&&full.f) out.f=full.f; Object.keys(full).forEach(k=>{ if(!(k in data)) out[k]=full[k] }) }
+  if(col==='deals'){ const seen=new Set((full.notes||[]).map(n=>(n.at||'')+'|'+(n.text||''))); out.notes=(full.notes||[]).concat((data.notes||[]).filter(n=>!seen.has((n.at||'')+'|'+(n.text||'')))); if(full.extra) out.extra=full.extra; if(!('f' in data)&&full.f) out.f=full.f; Object.keys(full).forEach(k=>{ if(!(k in data)) out[k]=full[k] }) }
   else Object.keys(full).forEach(k=>{ if(!(k in data)) out[k]=full[k] });
   return out }
 // Существующую сделку сохраняем частично: только изменённые поля, новые примечания дописываются к тем, что в базе.
@@ -1517,7 +1517,7 @@ async function put(col,id,data){
     const r=await sb.rpc('docs_bulk',{p_col:'deals',p_rows:[{id,set,add_notes:add}]}); const err=r.error||(r.data&&r.data.ok===1?null:{message:'Нет прав менять эту сделку'});
     if(err){ toast(errText(err)); return false }
     const cur=S.deals[id]||prev, merged=Object.assign({},cur,set); Object.keys(set).forEach(k=>{ if(set[k]===null) delete merged[k] });
-    if(!set.notes&&add.length&&!cur._lite) merged.notes=(cur.notes||[]).concat(add).slice(-300); else if(cur._lite&&add.length) merged.notes=(cur.notes||[]).concat(add);
+    if(!set.notes&&add.length&&!cur._lite) merged.notes=(cur.notes||[]).concat(add); else if(cur._lite&&add.length) merged.notes=(cur.notes||[]).concat(add);
     S.deals[id]=merged; render(); return true }
   data=await fillLite(col,id,data);
   if(sb){ // новая запись — обычной вставкой: так база не требует, чтобы автор видел её (задача на коллегу, сделка на другого ответственного)
@@ -2515,7 +2515,7 @@ setInterval(()=>{ const D=S.dial; if(!D) return;
 async function dialResult(k){ const D=S.dial, id=D.q[D.i], d0=S.deals[id]; if(!d0) return;
   const note=(($('#dlNote')||{}).value||'').trim(), stage=($('#dlStage')||{}).value, d=JSON.parse(JSON.stringify(d0));
   const label={ok:'дозвонились',no:'не взял трубку',hung:'взял трубку и сбросил',later:'попросил перезвонить',bad:'неверный номер',skip:'пропущен'}[k];
-  if(k!=='skip'){ d.notes=(d.notes||[]).concat([{kind:'note',by:S.me,at:now(),text:'Обзвон: '+label+(note?'. '+note:'')}]).slice(-300);
+  if(k!=='skip'){ d.notes=(d.notes||[]).concat([{kind:'note',by:S.me,at:now(),text:'Обзвон: '+label+(note?'. '+note:'')}]);
     d.dialTries=(+d.dialTries||0)+1; d.dialAt=now(); if(k==='bad'&&!(d.tags||[]).includes('Неверный номер')) d.tags=(d.tags||[]).concat(['Неверный номер']); d.updatedAt=now();
     if(!await put('deals',id,d)) return;
     if((k==='no'||k==='hung'||k==='later')&&!nextTask(id)) await put('tasks',newId(),{text:k==='no'?'Перезвонить: не взял трубку (обзвон)':k==='hung'?'Перезвонить: сбросил звонок (обзвон)':'Перезвонить по просьбе клиента',type:'Связаться',due:followDue('tomorrow'),owner:d.owner||S.me,deal:id,done:false,createdAt:now(),by:S.me});
@@ -3614,7 +3614,7 @@ function grpDraw(){ const o=S.overlay, d=S.deals[o&&o.id]; if(!d) return; let b=
 document.addEventListener('input',e=>{ if(e.target&&e.target.id==='grpQ'&&S.overlay){ S.overlay.grpQ=e.target.value; S.overlay.grpFocus=true; grpDraw() } });
 // Ползунок над полем сообщения/примечания/задачи: высота поля, запоминается в этом браузере
 document.addEventListener('pointerdown',e=>{ const g=e.target.closest&&e.target.closest('.cmp-split'); if(!g) return; e.preventDefault(); const c=g.closest('.composer'), y0=e.clientY, h0=+(getComputedStyle(c).getPropertyValue('--cmpH')||'180').replace('px','')||180; g.classList.add('drag');
-  const mv=ev=>{ const h=Math.max(60,Math.min(innerHeight*0.6,h0+(y0-ev.clientY))); c.style.setProperty('--cmpH',Math.round(h)+'px') };
+  const mv=ev=>{ const h=Math.max(38,Math.min(innerHeight*0.8,h0+(y0-ev.clientY))); c.style.setProperty('--cmpH',Math.round(h)+'px') };
   const up=()=>{ g.classList.remove('drag'); document.removeEventListener('pointermove',mv); document.removeEventListener('pointerup',up); try{ localStorage.setItem('broks.cmpH2',parseInt(c.style.getPropertyValue('--cmpH'))||180) }catch(x){} };
   document.addEventListener('pointermove',mv); document.addEventListener('pointerup',up) });
 // Ползунок над блоком открытых задач сделки: тянуть вверх — блок выше, вниз — ниже (запоминается)
@@ -3637,7 +3637,7 @@ function renderDealTags(force){ const box=$('#dTags'), o=S.overlay; if(!box||!o)
 async function setDealTags(tags){ const o=S.overlay; if(!isBoss()){ toast('Теги меняет только администратор'); return false } tags=tags.slice(0,20);
   if(o.isNew){ o.tags=tags; renderDealTags(true); return true }
   const p0=S.deals[o.id]||{}, was=p0.tags||[], add=tags.filter(t=>!was.includes(t)), del=was.filter(t=>!tags.includes(t));
-  const d=Object.assign({},p0,{tags,updatedAt:now()}); if(add.length||del.length) d.notes=(p0.notes||[]).concat([{sys:true,by:S.me,at:now(),text:[add.length?'Добавлен тег: '+add.join(', '):'',del.length?'Убран тег: '+del.join(', '):''].filter(Boolean).join('; ')}]).slice(-300);
+  const d=Object.assign({},p0,{tags,updatedAt:now()}); if(add.length||del.length) d.notes=(p0.notes||[]).concat([{sys:true,by:S.me,at:now(),text:[add.length?'Добавлен тег: '+add.join(', '):'',del.length?'Убран тег: '+del.join(', '):''].filter(Boolean).join('; ')}]);
   const ok=await put('deals',o.id,d); renderDealTags(true); return ok }
 async function addDealTag(raw){ let t=String(raw||'').replace(/^#+/,'').replace(/[,;]/g,' ').replace(/\s+/g,' ').trim().slice(0,30); if(!t) return;
   t=allTags().find(x=>x.toLowerCase()===t.toLowerCase())||t;
@@ -3749,7 +3749,7 @@ async function dealParts(add,del){ const o=S.overlay; if(!o) return; const d=S.d
   if(!can('deals','edit',d)){ toast('Нет прав менять эту сделку'); return }
   let parts=(d.parts||[]).slice(); if(add&&!parts.includes(add)) parts.push(add); if(del) parts=parts.filter(x=>x!==del);
   const note={sys:true,by:S.me,at:now(),text:(add?'Добавлен участник: ':'Убран участник: ')+memberName(add||del)};
-  if(await put('deals',o.id,Object.assign({},d,{parts,notes:(d.notes||[]).concat([note]).slice(-300),updatedAt:now()}))){ toast(add?'Участник добавлен — теперь он видит сделку':del===S.me?'Вы отписались от сделки':'Участник убран'); drawDeal(); renderDealLive(true) } }
+  if(await put('deals',o.id,Object.assign({},d,{parts,notes:(d.notes||[]).concat([note]),updatedAt:now()}))){ toast(add?'Участник добавлен — теперь он видит сделку':del===S.me?'Вы отписались от сделки':'Участник убран'); drawDeal(); renderDealLive(true) } }
 // Сделки, где я участник: при входе вдобавок к своим
 async function loadShared(){ if(!sb||isBoss()) return; try{ const r=await sb.rpc('deals_shared'); if(r.error) return; let n=0; (r.data||[]).forEach(x=>{ if(!S.deals[x.id]){ S.deals[x.id]=x.data; n++ } });
   const need=(r.data||[]).map(x=>x.data.contact).filter(id=>id&&!S.contacts[id]); if(need.length) Object.assign(S.contacts,await loadByIds('contacts',need)); if(n){ dataChanged(); render() } }catch(e){ console.warn('shared',e) } }
@@ -3974,7 +3974,7 @@ async function noteChange(at,text,files){ const o=S.overlay; if(!o) return false
   const del=text==null?{notesDel:(d.notesDel||[]).concat([at]).slice(-500)}:{};
   const ok=await put('deals',o.id,Object.assign({},d,{notes:ns,pinned:pins,updatedAt:now()},del)); if(ok){ S.deals[o.id]=Object.assign({},d,{notes:ns,pinned:pins},del); o.noteEdit=null; o.noteForce=true; renderDealLive(true) } return ok }
 async function logNote(kind,text,extra){ const id=S.overlay.id; const d=JSON.parse(JSON.stringify(S.deals[id]));
-  d.notes=(d.notes||[]).concat([Object.assign({kind,by:S.me,at:now(),text:text.slice(0,4000)},extra||{})]).slice(-300); d.updatedAt=now();
+  d.notes=(d.notes||[]).concat([Object.assign({kind,by:S.me,at:now(),text:text.slice(0,4000)},extra||{})]); d.updatedAt=now();
   const ok=await put('deals',id,d); if(ok) renderDealLive(true); return ok }
 
 // Контакт с таким номером уже есть — его id (сначала среди загруженных, потом поиском по базе), иначе ''.
@@ -4024,10 +4024,10 @@ async function saveDeal(){ const o=S.overlay; let title=$('#d-title').value.trim
     if(String(prev.contacts||[])!==String(d.contacts||[])) chg.push(['Другие контакты',(prev.contacts||[]).map(pn).join(', '),(d.contacts||[]).map(pn).join(', ')]);
     const fv=v=>Array.isArray(v)?v.join(', '):v===true?'Да':v===false?'':v==null?'':String(v);
     dealFields().forEach(x=>{ const a=fv((prev.f||{})[x.id]), b=fv((d.f||{})[x.id]); if(a!==b) chg.push([x.name,a,b]) });
-    if(chg.length) d.notes=(d.notes||[]).concat(chg.map(([k,a,b])=>({sys:true,by:S.me,at:now(),text:(String(b||'')?'«'+k+'»: '+(String(a||'')?String(a)+' → ':'')+String(b):'«'+k+'»: очищено (было: '+String(a)+')')}))).slice(-300) }
+    if(chg.length) d.notes=(d.notes||[]).concat(chg.map(([k,a,b])=>({sys:true,by:S.me,at:now(),text:(String(b||'')?'«'+k+'»: '+(String(a||'')?String(a)+' → ':'')+String(b):'«'+k+'»: очищено (было: '+String(a)+')')}))) }
   // Смена ответственного попадает в историю сделки; новый ответственный получит уведомление.
-  if(d.owner&&d.owner!==S.me&&(prev?prev.owner!==d.owner:true)) d.notes=(d.notes||[]).concat([{sys:true,kind:'owner',by:S.me,to:d.owner,at:now(),text:prev?'Ответственный: '+memberName(prev.owner)+' → '+memberName(d.owner):'Ответственный: '+memberName(d.owner)}]).slice(-300);
-  else if(prev&&prev.owner!==d.owner) d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Ответственный: '+memberName(prev.owner)+' → '+memberName(d.owner)}]).slice(-300);
+  if(d.owner&&d.owner!==S.me&&(prev?prev.owner!==d.owner:true)) d.notes=(d.notes||[]).concat([{sys:true,kind:'owner',by:S.me,to:d.owner,at:now(),text:prev?'Ответственный: '+memberName(prev.owner)+' → '+memberName(d.owner):'Ответственный: '+memberName(d.owner)}]);
+  else if(prev&&prev.owner!==d.owner) d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Ответственный: '+memberName(prev.owner)+' → '+memberName(d.owner)}]);
   if(prev&&prev.owner!==d.owner) keepMeAsPart(prev,d);
   const toStage=$('#d-stage').value;
   if(!prev||prev.stage!==toStage||(prev.pipeline||'main')!==d.pipeline){ const miss=missingFor(d,d.pipeline||MAIN,toStage);
@@ -4038,15 +4038,15 @@ async function saveDeal(){ const o=S.overlay; let title=$('#d-title').value.trim
 const REASON={[LOST]:'f_lost',[COLD]:'f_cold'};
 function applyStage(d,stage,prev){ const old=prev?prev.stage:null; d.stage=stage; let was='';
   if(old!==stage&&REASON[old]&&d.f&&d.f[REASON[old]]){ was=' (причина была: '+d.f[REASON[old]]+')'; d.f=Object.assign({},d.f); delete d.f[REASON[old]] }
-  if(old!==stage){ d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:old?'Этап: '+stageOf(old).name+' → '+stageOf(stage).name+was:'Сделка создана на этапе «'+stageOf(stage).name+'»'}]).slice(-200);
+  if(old!==stage){ d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:old?'Этап: '+stageOf(old).name+' → '+stageOf(stage).name+was:'Сделка создана на этапе «'+stageOf(stage).name+'»'}]);
     if(stage===WON||stage===LOST||stage===COLD) d.closedAt=now(); else delete d.closedAt } }
 // Смена ответственного из карточки — сразу в базу, с записью в истории (новый ответственный получит уведомление)
 // Передал свою сделку другому — остаюсь участником (как и правило в базе; выйти — «Отписаться»)
 function keepMeAsPart(prev,d){ if(!prev||prev.owner!==S.me||d.owner===S.me) return; const ps=Array.isArray(d.parts)?d.parts.slice():[]; if(ps.includes(S.me)) return;
-  d.parts=ps.concat([S.me]); d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Прежний ответственный остался участником: '+memberName(S.me)}]).slice(-300) }
+  d.parts=ps.concat([S.me]); d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Прежний ответственный остался участником: '+memberName(S.me)}]) }
 async function ownerSave(id,to){ const prev=S.deals[id]; if(!prev||!to||prev.owner===to) return; if(!can('deals','edit',prev)){ toast('Нет прав на изменение этой сделки'); const s=$('#d-owner'); if(s) s.value=prev.owner||''; return }
   const d=Object.assign({},prev,{owner:to,updatedAt:now()}), txt='Ответственный: '+memberName(prev.owner)+' → '+memberName(to);
-  d.notes=(prev.notes||[]).concat([Object.assign({sys:true,by:S.me,at:now(),text:txt},to!==S.me?{kind:'owner',to}:{})]).slice(-300);
+  d.notes=(prev.notes||[]).concat([Object.assign({sys:true,by:S.me,at:now(),text:txt},to!==S.me?{kind:'owner',to}:{})]);
   keepMeAsPart(prev,d);
   // задачи остаются на прежних исполнителях: передать задачу можно только вручную, в самой задаче
   if(await put('deals',id,d)){ S.deals[id]=d; dataChanged(); toast(txt); renderDealLive(true) } else { const s=$('#d-owner'); if(s) s.value=prev.owner||'' } }
@@ -4071,7 +4071,7 @@ function drawTask(){ const o=S.overlay; const t=o.isNew?{text:'',type:'Звон�
 // Задачу в сделке поставили на другого сотрудника — он становится участником сделки
 async function autoPart(dealId,mid){ const d=S.deals[dealId]; if(!d||!mid||mid===d.owner||(d.parts||[]).includes(mid)||!can('deals','edit',d)) return;
   const parts=(d.parts||[]).concat([mid]), note={sys:true,by:S.me,at:now(),text:'Добавлен участник: '+memberName(mid)+' (поставлена задача)'};
-  if(await put('deals',dealId,Object.assign({},S.deals[dealId],{parts,notes:(S.deals[dealId].notes||[]).concat([note]).slice(-300),updatedAt:now()}))){ toast('Участник сделки: '+memberName(mid)); if(S.overlay&&S.overlay.id===dealId) renderDealLive(true) } }
+  if(await put('deals',dealId,Object.assign({},S.deals[dealId],{parts,notes:(S.deals[dealId].notes||[]).concat([note]),updatedAt:now()}))){ toast('Участник сделки: '+memberName(mid)); if(S.overlay&&S.overlay.id===dealId) renderDealLive(true) } }
 async function saveTask(){ const o=S.overlay; const text=$('#t-text').value.trim();
   const id=o.isNew?newId():o.id; const prev=o.isNew?{createdAt:now(),by:S.me}:S.tasks[id]; const v=$('#t-due').value; const done=o.isNew?false:$('#t-done').checked;
   const t=Object.assign({},prev,{text,type:$('#t-type').value,due:v?new Date(v).toISOString():'',owner:$('#t-owner').value,deal:$('#t-deal').value,done});
@@ -4607,7 +4607,7 @@ const A={
   'grp-link':async el=>{ const o=S.overlay, d=S.deals[o&&o.id]; if(!d) return; const gid=el.dataset.id, g=(o.grpList||[]).find(x=>x.id===gid)||{}; const on=dealGroups(d).includes(gid);
     const groups=on?dealGroups(d).filter(x=>x!==gid):dealGroups(d).concat([gid]), names=Object.assign({},d.groupNames||{}); if(on) delete names[gid]; else names[gid]=g.name||'Группа WhatsApp';
     const note={sys:true,by:S.me,at:now(),text:(on?'Отвязана группа WhatsApp: ':'Привязана группа WhatsApp: ')+(g.name||names[gid]||'')};
-    el.disabled=true; if(!await put('deals',o.id,Object.assign({},S.deals[o.id],{groups,groupNames:names,notes:(S.deals[o.id].notes||[]).concat([note]).slice(-300),updatedAt:now()}))){ el.disabled=false; return }
+    el.disabled=true; if(!await put('deals',o.id,Object.assign({},S.deals[o.id],{groups,groupNames:names,notes:(S.deals[o.id].notes||[]).concat([note]),updatedAt:now()}))){ el.disabled=false; return }
     if(!on){ try{ const r=await apiWz('group-link',{deal:o.id,group:gid}); if(S.full) delete S.full[o.id]; await loadDealFull(o.id); toast('Группа привязана'+(r.moved?' · сообщений перенесено: '+r.moved:'')); o.waTo=gid }catch(e){ toast(e.message) } } else { toast('Группа отвязана'); if(o.waTo===gid) o.waTo='' }
     const gl=(o.grpList||[]).find(x=>x.id===gid); if(gl) gl.deal=on?null:{id:o.id,title:d.title}; const b=$('#grpBox'); if(b) b.remove(); drawDeal(); renderDealLive(true) },
   'grp-close':()=>{ const b=$('#grpBox'); if(b) b.remove() },

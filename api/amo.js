@@ -156,6 +156,100 @@ async function phoneIndex(rows) {
   if (out.length) await bulk(out);
   return out.length;
 }
+// ---------- События amoCRM в ленту сделок ----------
+// Смена этапа и воронки, ответственного, бюджета, названия, полей, теги, создание и удаление сделки.
+// Примечания, звонки, переписка и задачи переносились раньше; события — отдельно, их не было. Только чтение amoCRM.
+// Запись в ленте: { sys, amo: true, ev: <id события amoCRM>, by: <сотрудник «Брокс»>, amoBy: <имя в amoCRM>, at, text } — по ev повтор не пишется.
+let evCtx = null;
+async function evContext() {
+  if (evCtx && Date.now() - evCtx.at < 600000) return evCtx;
+  const status = {}, pipe = {};
+  list(await amo('leads/pipelines'), 'pipelines').forEach(p => { pipe[p.id] = String(p.name).trim(); ((p._embedded && p._embedded.statuses) || []).forEach(x => { status[p.id + ':' + x.id] = String(x.name).trim(); if (!status[x.id]) status[x.id] = String(x.name).trim(); }); });
+  status[142] = status[142] || 'Успешно реализовано'; status[143] = status[143] || 'Закрыто и не реализовано';
+  const um = ((await getDoc('config', 'amo_users')) || {}).map || {}, names = {};
+  list(await amo('users?limit=250'), 'users').forEach(u => { names[String(u.id)] = u.name; });
+  const fields = {};
+  list(await amo('leads/custom_fields?limit=250'), 'custom_fields').forEach(x => { fields[x.id] = { name: String(x.name).trim(), enums: Object.fromEntries((x.enums || []).map(e => [e.id, e.value])) }; });
+  evCtx = { at: Date.now(), status, pipe, um, names, fields };
+  return evCtx;
+}
+const EV_BASE = ['lead_added', 'lead_status_changed', 'entity_responsible_changed', 'sale_field_changed', 'name_field_changed', 'entity_tag_added', 'entity_tag_deleted', 'lead_deleted', 'lead_restored'];
+const evTypes = ctx => EV_BASE.concat(Object.keys(ctx.fields).map(id => 'custom_field_' + id + '_value_changed'));
+function evText(e, ctx) {
+  const A = e.value_after || [], B = e.value_before || [], v = (arr, k) => (arr[0] && arr[0][k]) || {};
+  const st = x => { if (!x || !x.id) return '—'; return ctx.status[x.pipeline_id + ':' + x.id] || ctx.status[x.id] || ('этап ' + x.id); };
+  const who = id => ctx.names[String(id)] || (id ? 'сотрудник ' + id : 'никто');
+  const cfv = arr => arr.map(x => x.custom_field_value || {}).map(c => { const fd = ctx.fields[c.field_id] || {}; return c.enum_id && fd.enums && fd.enums[c.enum_id] != null ? fd.enums[c.enum_id] : (c.text != null ? c.text : (c.value != null ? c.value : '')); }).filter(x => String(x) !== '').join(', ');
+  switch (e.type) {
+    case 'lead_added': return 'Сделка создана в amoCRM';
+    case 'lead_deleted': return 'Сделка удалена в amoCRM';
+    case 'lead_restored': return 'Сделка восстановлена в amoCRM';
+    case 'lead_status_changed': { const a = v(A, 'lead_status'), b = v(B, 'lead_status');
+      const other = a.pipeline_id && b.pipeline_id && a.pipeline_id !== b.pipeline_id;
+      return 'Этап: ' + st(b) + (other ? ' («' + (ctx.pipe[b.pipeline_id] || b.pipeline_id) + '»)' : '') + ' → ' + st(a) + (other ? ' («' + (ctx.pipe[a.pipeline_id] || a.pipeline_id) + '»)' : ''); }
+    case 'entity_responsible_changed': return 'Ответственный: ' + who(v(B, 'responsible_user').id) + ' → ' + who(v(A, 'responsible_user').id);
+    case 'sale_field_changed': { const a = v(A, 'sale_field_value').sale, b = v(B, 'sale_field_value').sale; return '«Бюджет»: ' + (b != null && b !== '' ? b + ' → ' : '') + (a != null && a !== '' ? a : 'очищено'); }
+    case 'name_field_changed': { const a = v(A, 'name_field_value').name, b = v(B, 'name_field_value').name; return '«Название»: ' + (b ? b + ' → ' : '') + (a || 'очищено'); }
+    case 'entity_tag_added': return 'Добавлен тег: ' + A.map(x => (x.tag || {}).name).filter(Boolean).join(', ');
+    case 'entity_tag_deleted': return 'Убран тег: ' + B.concat(A).map(x => (x.tag || {}).name).filter(Boolean).join(', ');
+  }
+  const m = /^custom_field_(\d+)_value_changed$/.exec(e.type || '');
+  if (m) { const name = (ctx.fields[m[1]] || {}).name || ('поле ' + m[1]), a = cfv(A), b = cfv(B); if (!a && !b) return ''; return '«' + name + '»: ' + (a ? (b ? b + ' → ' : '') + a : 'очищено' + (b ? ' (было: ' + b + ')' : '')); }
+  return '';
+}
+const evNote = (e, ctx) => { const text = evText(e, ctx); if (!text) return null; const by = ctx.um[String(e.created_by)] || '';
+  return Object.assign({ sys: true, amo: true, ev: String(e.id), by, at: iso(e.created_at), text }, !by && e.created_by ? { amoBy: ctx.names[String(e.created_by)] || '' } : {}); };
+// Дописать события в сделки «a<id amoCRM>», которые есть в «Брокс»; повторы (тот же ev) не пишутся
+async function evSave(events, ctx) {
+  const by = {}; events.forEach(e => { if (e.entity_type === 'lead' && e.entity_id) (by['a' + e.entity_id] = by['a' + e.entity_id] || []).push(e); });
+  const ids = Object.keys(by), out = { deals: 0, added: 0, absent: 0 };
+  for (let i = 0; i < ids.length; i += 60) {
+    const part = ids.slice(i, i + 60);
+    const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=in.(' + part.join(',') + ')');
+    if (!r.ok) throw new Error('База: ' + r.status);
+    const rows = [];
+    (Array.isArray(r.body) ? r.body : []).forEach(x => {
+      const notes = Array.isArray(x.data.notes) ? x.data.notes : [], have = new Set(notes.filter(n => n && n.ev).map(n => n.ev));
+      const add = by[x.id].map(e => have.has(String(e.id)) ? null : evNote(e, ctx)).filter(Boolean);
+      if (!add.length) return;
+      // по времени, как в amoCRM; при равном времени — старые записи впереди
+      const all = notes.concat(add).map((n, k) => [n, k]).sort((p, q) => String(p[0].at || '').localeCompare(String(q[0].at || '')) || p[1] - q[1]).map(p => p[0]);
+      rows.push({ col: 'deals', id: x.id, data: Object.assign({}, x.data, { notes: all }) }); out.deals++; out.added += add.length;
+    });
+    out.absent += part.length - (Array.isArray(r.body) ? r.body.length : 0);
+    if (rows.length) await bulk(rows);
+  }
+  return out;
+}
+// Все события одной сделки — для проверки на одной сделке
+async function evDeal(amoId) {
+  const ctx = await evContext(), types = evTypes(ctx), all = [];
+  for (let page = 1; page <= 20; page++) {
+    const j = await amo('events?limit=100&page=' + page + '&filter[entity][]=lead&filter[entity_id][]=' + amoId + '&' + types.map(t => 'filter[type][]=' + t).join('&'));
+    const items = list(j, 'events'); all.push(...items); if (items.length < 100) break;
+  }
+  return Object.assign({ events: all.length, types: all.reduce((m, e) => (m[e.type] = (m[e.type] || 0) + 1, m), {}) }, await evSave(all, ctx));
+}
+// Перенос по всему аккаунту: окна по 7 дней от 2018 года до момента запуска, внутри окна — страницы по 100 событий.
+// Положение — в config/amo_events, каждый вызов продолжает с него (не дольше ~40 с).
+async function evRun(fresh) {
+  let s0 = (!fresh && await getDoc('config', 'amo_events')) || null;
+  if (!s0 || s0.done && fresh) s0 = { from: Math.floor(Date.UTC(2018, 0, 1) / 1000), to: Math.floor(Date.now() / 1000), win: 7 * 86400, page: 1, events: 0, added: 0, deals: 0, absent: 0, done: false, startedAt: new Date().toISOString() };
+  const s = Object.assign({}, s0); if (s.done) return s;
+  const ctx = await evContext(), types = evTypes(ctx).map(t => 'filter[type][]=' + t).join('&'), t0 = Date.now();
+  while (!s.done && Date.now() - t0 < 38000) {
+    const end = Math.min(s.from + s.win, s.to);
+    const j = await amo('events?limit=100&page=' + s.page + '&filter[entity][]=lead&filter[created_at][from]=' + s.from + '&filter[created_at][to]=' + (end - 1) + '&' + types);
+    const items = list(j, 'events');
+    if (items.length) { const r = await evSave(items, ctx); s.events += items.length; s.added += r.added; s.deals += r.deals; s.absent += r.absent; }
+    if (items.length === 100) s.page++;
+    else { s.from = end; s.page = 1; if (s.from >= s.to) { s.done = true; s.doneAt = new Date().toISOString(); } }
+    s.at = new Date().toISOString();
+    await putDoc('config', 'amo_events', s);
+  }
+  return s;
+}
+
 // Подгрузка всех телефонов контактов amoCRM в уже перенесённые карточки «ac…»: страница amoCRM по 250 контактов.
 // Только чтение amoCRM. Меняются лишь карточки, у которых в amoCRM больше одного номера (поле phones), и справочник номеров.
 async function phonesPage(page) {
@@ -253,7 +347,7 @@ async function importLeads(query, st, users) {
     rows.push({ col: 'deals', id: 'a' + l.id, data: {
       title: l.name || 'Сделка #' + l.id, budget: Number(l.price) || 0, pipeline: st.pipeMap[l.pipeline_id] || 'main', stage: stage || 's' + l.status_id,
       owner: own(l.responsible_user_id), amoOwner: uname(l.responsible_user_id), contact: mainC ? 'ac' + mainC.id : '', contacts: (l._embedded.contacts || []).filter(c => c !== mainC).map(c => 'ac' + c.id), company: co ? 'aco' + co.id : '',
-      tags: ((l._embedded.tags || []).map(t => t.name)), f, notes: (notesBy['a' + l.id] || []).slice(-300),
+      tags: ((l._embedded.tags || []).map(t => t.name)), f, notes: (notesBy['a' + l.id] || []),
       createdAt: iso(l.created_at), updatedAt: iso(l.updated_at), closedAt: l.closed_at ? iso(l.closed_at) : undefined, amoId: l.id } });
   });
   // Звонкам из amoCRM проставляем контакт и ответственного по сделке
@@ -1092,6 +1186,11 @@ module.exports = async (req, res) => {
       if (!got.length) return res.json({ ok: true, page, got: 0, done: true });
       return res.json(Object.assign({ ok: true, page, got: got.length, done: got.length < 40 }, await importFresh(got, st, um, names)));
     }
+    if (a === 'events-deal') {
+      const id = String(req.query.deal || '').replace(/^a/, ''); if (!/^\d+$/.test(id)) return res.status(400).json({ error: 'Нужен номер сделки amoCRM' });
+      return res.json(Object.assign({ ok: true }, await evDeal(id)));
+    }
+    if (a === 'events-run') return res.json(Object.assign({ ok: true }, await evRun(req.query.fresh === '1')));
     if (a === 'phones-sync') {
       // Все телефоны контактов из amoCRM: несколько страниц по 250 за вызов (не дольше ~40 с); next — с какой страницы продолжать
       const t0 = Date.now(), pages = []; let page = Math.max(1, Number(req.query.page) || 1);

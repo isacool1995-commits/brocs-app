@@ -253,7 +253,7 @@ async function runBot(j, d, bot) {
   }
   return { status: 'done' };
 }
-async function autoNote(id, d, text) { const now = new Date().toISOString(); d.notes = (d.notes || []).concat([{ sys: true, by: '', at: now, text: '⚙ ' + text }]).slice(-300); d.updatedAt = now; }
+async function autoNote(id, d, text) { const now = new Date().toISOString(); d.notes = (d.notes || []).concat([{ sys: true, by: '', at: now, text: '⚙ ' + text }]); d.updatedAt = now; }
 async function autoRun() {
   const cfgDoc = (await getDoc('config', 'automations')) || {}, list = Array.isArray(cfgDoc.list) ? cfgDoc.list : [];
   const q = await sb('/rest/v1/docs?col=eq.autojob&select=id,data&data->>status=eq.wait&data->>runAt=lte.' + encodeURIComponent(isoZ(Date.now())) + '&order=updated_at.asc&limit=40');

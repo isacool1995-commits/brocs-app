@@ -102,7 +102,7 @@ async function saveCall(c, exts, opt) {
   // Распределение: сделку без ответственного получает тот, кто ответил на звонок, иначе ответственный по умолчанию.
   if (!ddata.owner && (exts[ext] || opt.owner)) {
     ddata.owner = exts[ext] || opt.owner;
-    ddata.notes = (ddata.notes || []).concat([{ sys: true, kind: 'owner', by: '', to: ddata.owner, at: new Date().toISOString(), text: 'Ответственный назначен по звонку' }]).slice(-300);
+    ddata.notes = (ddata.notes || []).concat([{ sys: true, kind: 'owner', by: '', to: ddata.owner, at: new Date().toISOString(), text: 'Ответственный назначен по звонку' }]);
   }
   await putDoc('deals', deal.id, ddata);
   // Пропущенный входящий: задача «Перезвонить» ответственному, одна на звонок.
