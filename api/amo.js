@@ -130,14 +130,61 @@ function companyRow(c, own, uname) {
 function contactRow(c, own, uname) {
   const { extra } = cfValues(c); const phone = firstCode(c, 'PHONE'), co = (c._embedded && c._embedded.companies || [])[0];
   return { col: 'contacts', id: 'ac' + c.id, data: { name: c.name || ((c.first_name || '') + ' ' + (c.last_name || '')).trim() || 'Контакт ' + c.id,
-    phone, phoneNorm: normPhone(phone), email: firstCode(c, 'EMAIL'), company: co ? 'aco' + co.id : '', owner: own(c.responsible_user_id), amoOwner: uname(c.responsible_user_id),
+    phone, phoneNorm: normPhone(phone), phones: morePhones(c, phone), email: firstCode(c, 'EMAIL'), company: co ? 'aco' + co.id : '', owner: own(c.responsible_user_id), amoOwner: uname(c.responsible_user_id),
     extra, createdAt: iso(c.created_at), amoId: c.id } };
+}
+// Остальные телефоны контакта amoCRM (кроме основного phone), без повторов
+function morePhones(c, main) {
+  const f = (c.custom_fields_values || []).find(y => y.field_code === 'PHONE'), seen = new Set([normPhone(main)].filter(Boolean)), out = [];
+  (f ? f.values : []).forEach(v => { const t = String(v.value || '').trim(), n = normPhone(t); if (n && !seen.has(n)) { seen.add(n); out.push(t); } });
+  return out;
+}
+// Справочник дополнительных номеров: col='phone', id — номер (77…), data.contacts — карточки с этим номером.
+// По нему вебхуки (findContact) находят клиента, который пишет или звонит со второго номера.
+async function phoneIndex(rows) {
+  const want = {};
+  rows.filter(r => r && r.col === 'contacts' && Array.isArray(r.data.phones)).forEach(r => r.data.phones.map(normPhone).filter(Boolean).forEach(p => { (want[p] = want[p] || new Set()).add(r.id); }));
+  const keys = Object.keys(want); if (!keys.length) return 0;
+  const out = [];
+  for (let i = 0; i < keys.length; i += 100) {
+    const part = keys.slice(i, i + 100);
+    const r = await sb('/rest/v1/docs?col=eq.phone&select=id,data&id=in.(' + part.join(',') + ')');
+    if (!r.ok) throw new Error('База: ' + r.status);
+    const have = {}; (Array.isArray(r.body) ? r.body : []).forEach(x => { have[x.id] = (x.data && x.data.contacts) || []; });
+    part.forEach(p => { const ids = [...new Set((have[p] || []).concat([...want[p]]))]; if (!have[p] || ids.length !== have[p].length) out.push({ col: 'phone', id: p, data: { contacts: ids.slice(0, 20) } }); });
+  }
+  if (out.length) await bulk(out);
+  return out.length;
+}
+// Подгрузка всех телефонов контактов amoCRM в уже перенесённые карточки «ac…»: страница amoCRM по 250 контактов.
+// Только чтение amoCRM. Меняются лишь карточки, у которых в amoCRM больше одного номера (поле phones), и справочник номеров.
+async function phonesPage(page) {
+  const items = list(await amo('contacts?limit=250&page=' + page + '&order[id]=asc'), 'contacts');
+  const multi = items.map(c => ({ id: 'ac' + c.id, main: firstCode(c, 'PHONE'), c })).map(x => Object.assign(x, { phones: morePhones(x.c, x.main) })).filter(x => x.phones.length);
+  const out = { page, got: items.length, multi: multi.length, updated: 0, same: 0, missing: 0, index: 0, done: items.length < 250 };
+  if (!multi.length) return out;
+  const r = await sb('/rest/v1/docs?col=eq.contacts&select=id,data&id=in.(' + multi.map(x => x.id).join(',') + ')');
+  if (!r.ok) throw new Error('База: ' + r.status);
+  const cur = {}; (Array.isArray(r.body) ? r.body : []).forEach(x => { cur[x.id] = x.data; });
+  const rows = [], changed = [];
+  for (const x of multi) {
+    const d = cur[x.id]; if (!d) { out.missing++; continue; }
+    // основной номер карточки (мог быть исправлен вручную) в дополнительные не пишем; основной номер amoCRM, если он другой, — пишем
+    const own = normPhone(d.phoneNorm || d.phone), uniq = [];
+    [x.main].concat(x.phones).forEach(p => { const n = normPhone(p); if (n && n !== own && !uniq.some(q => normPhone(q) === n)) uniq.push(p); });
+    const row = { col: 'contacts', id: x.id, data: Object.assign({}, d, { phones: uniq }) }; rows.push(row);
+    if (JSON.stringify(uniq.map(normPhone)) === JSON.stringify((d.phones || []).map(normPhone))) out.same++; else { changed.push(row); out.updated++; }
+  }
+  if (changed.length) await bulk(changed);
+  out.index = await phoneIndex(rows);
+  return out;
 }
 // Контакты или компании без сделок: страница по 250 записей в порядке id.
 async function importPlain(kind, page, users) {
   const own = id => users.map[String(id)] || '', uname = id => users.names[String(id)] || '';
   const items = list(await amo(kind + '?limit=250&page=' + page + '&order[id]=asc' + (kind === 'contacts' ? '&with=companies' : '')), kind);
-  await bulk(items.map(c => kind === 'contacts' ? contactRow(c, own, uname) : companyRow(c, own, uname)));
+  const rows = items.map(c => kind === 'contacts' ? contactRow(c, own, uname) : companyRow(c, own, uname));
+  await bulk(rows); if (kind === 'contacts') await phoneIndex(rows);
   return { [kind]: items.length, done: items.length < 250 };
 }
 
@@ -212,7 +259,7 @@ async function importLeads(query, st, users) {
   // Звонкам из amoCRM проставляем контакт и ответственного по сделке
   const dealOf = {}; rows.filter(r => r.col === 'deals').forEach(r => { dealOf[r.id] = r.data; });
   rows.forEach(r => { if (r.col === 'chat' && dealOf[r.data.deal]) { r.data.contact = dealOf[r.data.deal].contact; r.data.owner = dealOf[r.data.deal].owner; r.data.name = ''; } });
-  await bulk(rows);
+  await bulk(rows); await phoneIndex(rows);
   return { leads: leads.length, contacts: contacts.length, companies: companies.length, notes: notes.length, tasks: tasks.length, done: leads.length < 100 };
 }
 
@@ -1044,6 +1091,13 @@ module.exports = async (req, res) => {
       const got = list(await amo('leads?limit=40&page=' + page + '&order[id]=asc&with=contacts&filter[created_at][from]=' + from), 'leads');
       if (!got.length) return res.json({ ok: true, page, got: 0, done: true });
       return res.json(Object.assign({ ok: true, page, got: got.length, done: got.length < 40 }, await importFresh(got, st, um, names)));
+    }
+    if (a === 'phones-sync') {
+      // Все телефоны контактов из amoCRM: несколько страниц по 250 за вызов (не дольше ~40 с); next — с какой страницы продолжать
+      const t0 = Date.now(), pages = []; let page = Math.max(1, Number(req.query.page) || 1);
+      for (let i = 0; i < 8 && Date.now() - t0 < 40000; i++, page++) { const x = await phonesPage(page); pages.push(x); if (x.done) break; }
+      const sum = k => pages.reduce((s, x) => s + (x[k] || 0), 0), last = pages[pages.length - 1];
+      return res.json({ ok: true, next: last.done ? 0 : page, done: !!last.done, pages: pages.length, got: sum('got'), multi: sum('multi'), updated: sum('updated'), same: sum('same'), missing: sum('missing'), index: sum('index') });
     }
     if (a === 'unsorted') return res.json(Object.assign({ ok: true }, await unsortedPage(String(req.query.after || ''), Math.min(10, Number(req.query.limit) || 6))));
     if (a === 'merge-deals') {

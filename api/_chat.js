@@ -18,6 +18,14 @@ async function findContact(channel, phone, chatId) {
   const r = await sb('/rest/v1/docs?col=eq.contacts&select=id,data&limit=10&or=(' + ors.join(',') + ')');
   // Ошибка базы — не «контакта нет»: иначе создался бы дубль. Вебхук ответит ошибкой, и сервис пришлёт событие ещё раз.
   if (!r.ok || !Array.isArray(r.body)) throw new Error('Поиск контакта не удался: ' + r.status);
+  // Второй, третий номер клиента (из amoCRM у контакта бывает несколько телефонов): справочник col='phone', id — номер
+  if (phone) {
+    const idx = await getDoc('phone', phone), more = (idx && Array.isArray(idx.contacts) ? idx.contacts : []).filter(id => id && !r.body.some(x => x.id === id));
+    if (more.length) {
+      const r2 = await sb('/rest/v1/docs?col=eq.contacts&select=id,data&id=in.(' + more.slice(0, 10).map(encodeURIComponent).join(',') + ')');
+      if (r2.ok && Array.isArray(r2.body)) r.body = r.body.concat(r2.body);
+    }
+  }
   if (r.body.length < 2) return r.body[0] ? { id: r.body[0].id, data: r.body[0].data } : null;
   // Несколько контактов с одним номером (дубли из amoCRM, ручные «Другие контакты»): берём тот, у кого есть открытая сделка,
   // самая свежая; если открытых нет ни у кого — тот, у кого есть хоть какая-то сделка (закрытая), самая свежая.

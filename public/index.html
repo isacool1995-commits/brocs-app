@@ -3977,19 +3977,29 @@ async function logNote(kind,text,extra){ const id=S.overlay.id; const d=JSON.par
   d.notes=(d.notes||[]).concat([Object.assign({kind,by:S.me,at:now(),text:text.slice(0,4000)},extra||{})]).slice(-300); d.updatedAt=now();
   const ok=await put('deals',id,d); if(ok) renderDealLive(true); return ok }
 
+// Контакт с таким номером уже есть — его id (сначала среди загруженных, потом поиском по базе), иначе ''.
+// Нужен, чтобы при вводе номера не заводить второй контакт: иначе у клиента несколько карточек и сообщения уходят не в ту сделку.
+async function contactIdByPhone(ph){ const pn=normPhone(ph); if(!pn) return '';
+  let hit=Object.keys(S.contacts).find(k=>S.contacts[k]&&normPhone(S.contacts[k].phoneNorm||S.contacts[k].phone)===pn);
+  if(!hit&&sb){ try{ const q=await sb.rpc('docs_search',{p_col:'contacts',p_q:pn}); const f=(q.data||[]).find(x=>x&&x.data&&normPhone(x.data.phoneNorm||x.data.phone)===pn); if(f){ hit=f.id; if(!S.contacts[f.id]) S.contacts[f.id]=f.data } }catch(e){} }
+  return hit||'' }
 async function saveDeal(){ const o=S.overlay; let title=$('#d-title').value.trim();
   // название необязательно: без него — по клиенту, контакту или телефону, иначе «Сделка от …»
   if(!title){ const cv=($('#d-contact')||{}).value, cov=($('#d-company')||{}).value; title=(cov&&cov!=='__new'&&(S.companies[cov]||{}).name)||(($('#d-nco-name')||{}).value||'').trim()||(cv&&cv!=='__new'&&cv!=='__find'&&(S.contacts[cv]||{}).name)||(($('#d-nc-name')||{}).value||'').trim()||(($('#d-cphone')||{}).value||(($('#d-nc-phone')||{}).value)||'').trim()||(o.isNew?'Сделка от '+new Date().toLocaleDateString('ru-RU'):((S.deals[o.id]||{}).title||'Сделка')); $('#d-title').value=title }
   const cf=readFields(); if(cf.miss.length){ toast('Заполните: '+cf.miss.join(', ')); return }
   let contact=$('#d-contact').value, company=$('#d-company').value; const chg=[]; // изменения полей — в ленту сделки
   if(company==='__new'){ const nm=$('#d-nco-name').value.trim(); if(!nm){ toast('Введите название новой компании'); return } company=newId(); await put('companies',company,{name:nm,owner:$('#d-owner').value||S.me,createdAt:now()}) }
-  if(contact==='__new'){ const nm=$('#d-nc-name').value.trim(); if(!nm){ toast('Введите имя нового контакта'); return } contact=newId(); await put('contacts',contact,{name:nm,phone:$('#d-nc-phone').value.trim(),phoneNorm:normPhone($('#d-nc-phone').value),company:company||'',owner:$('#d-owner').value,createdAt:now()}) }
+  if(contact==='__new'){ const nm=$('#d-nc-name').value.trim(); if(!nm){ toast('Введите имя нового контакта'); return }
+    const same=await contactIdByPhone($('#d-nc-phone').value);
+    if(same){ contact=same; toast('Номер уже есть у контакта «'+((S.contacts[same]||{}).name||'')+'» — привязали его, новый не создавали') }
+    else { contact=newId(); await put('contacts',contact,{name:nm,phone:$('#d-nc-phone').value.trim(),phoneNorm:normPhone($('#d-nc-phone').value),company:company||'',owner:$('#d-owner').value,createdAt:now()}) } }
   else { const ph=$('#d-cphone').value.trim();
     // Телефон из карточки сделки сохраняем в контакт. Если контакта нет, создаём его по названию бренда или сделки.
     const c0=S.contacts[contact]||{}, nm=(($('#d-cname')||{}).value||'').trim();
     if(contact&&!o.isNew&&contact===(S.deals[o.id]||{}).contact){ if(ph!==(c0.phone||'')) chg.push(['Телефон контакта',c0.phone,ph]); if(nm&&nm!==(c0.name||'')) chg.push(['Имя контакта',c0.name,nm]) }
     if(contact&&(ph!==(c0.phone||'')||(nm&&nm!==(c0.name||'')))){ if(!await put('contacts',contact,Object.assign({},c0,{phone:ph,phoneNorm:normPhone(ph)},nm?{name:nm}:{}))) return;
       const op=$('#d-contact')&&$('#d-contact').querySelector('option[value="'+CSS.escape(contact)+'"]'); if(op&&nm) op.textContent=nm }
+    else if(!contact&&ph&&(contact=await contactIdByPhone(ph))){}
     else if(!contact&&ph){ contact=newId(); await put('contacts',contact,{name:(S.companies[company]||{}).name||$('#d-nco-name').value.trim()||title,phone:ph,phoneNorm:normPhone(ph),company:company||'',owner:$('#d-owner').value,createdAt:now()}) } }
   // Другие контакты: новые создаём, у старых обновляем имя и номер
   const xc=[];
@@ -3999,9 +4009,7 @@ async function saveDeal(){ const o=S.overlay; let title=$('#d-title').value.trim
     // и сообщение WhatsApp может уйти в карточку без сделки (дубль сделки)
     // Найденную карточку не переименовываем: в ней имя и номер, под которыми клиент уже известен.
     let linked=false;
-    if(!cid&&normPhone(ph)){ const pn=normPhone(ph); let hit=Object.keys(S.contacts).find(k=>S.contacts[k]&&!S.contacts[k]._lite&&normPhone(S.contacts[k].phoneNorm||S.contacts[k].phone)===pn);
-      if(!hit){ try{ const q=await sb.rpc('docs_search',{p_col:'contacts',p_q:pn}); const f=(q.data||[]).find(x=>x&&x.data&&normPhone(x.data.phoneNorm||x.data.phone)===pn); if(f){ hit=f.id; if(!S.contacts[f.id]) S.contacts[f.id]=f.data } }catch(e){} }
-      if(hit){ cid=hit; r.dataset.cid=cid; linked=true } }
+    if(!cid&&normPhone(ph)){ const hit=await contactIdByPhone(ph); if(hit){ cid=hit; r.dataset.cid=cid; linked=true } }
     if(!cid){ cid=newId(); if(!await put('contacts',cid,{name:nm||ph,phone:ph,phoneNorm:normPhone(ph),company:company||'',owner:$('#d-owner').value,createdAt:now()})) return; r.dataset.cid=cid }
     else if(!linked){ const c0=S.contacts[cid]||{}; if(nm!==(c0.name||'')||ph!==(c0.phone||'')){ if(!await put('contacts',cid,Object.assign({},c0,{name:nm||c0.name||ph,phone:ph,phoneNorm:normPhone(ph)}))) return } }
     if(cid!==contact&&!xc.includes(cid)) xc.push(cid) }
