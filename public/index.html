@@ -1334,6 +1334,11 @@ table.perm select{font-weight:700;height:32px}
   .ctabs .cmode-cur{width:100%;justify-content:flex-start}
   .ctabs .cmode-cur .cm-s{display:inline!important;max-width:none!important}
 }
+/* Нерабочие дни */
+.hol-list{display:flex;flex-direction:column;gap:6px;padding:12px 16px}
+.hol-row{display:grid;grid-template-columns:minmax(180px,auto) 1fr auto auto;gap:14px;align-items:center;padding:8px 12px;border:1px solid var(--line);border-radius:10px}
+.hol-row span{color:var(--muted)}.hol-row small{color:var(--muted);font-weight:700}
+.hol-add{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:0 16px 16px}.hol-add label{display:flex;gap:6px;align-items:center;color:var(--muted);font-weight:700}.hol-add .inp{width:auto}
 /* Окно «Клиент отложил» */
 .pp-t{margin:0;color:var(--muted)}
 .pp-date{display:inline-flex;align-items:center;gap:6px;margin-left:6px;color:var(--muted);font-weight:600}.pp-date .inp{width:auto}
@@ -1367,8 +1372,11 @@ table.perm select{font-weight:700;height:32px}
 .fz-chips button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;font-weight:700;color:var(--fg);cursor:pointer}
 .fz-chips button b{color:var(--muted);margin-left:4px}
 .fz-chips button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}.fz-chips button[aria-pressed="true"] b{color:#fff}
-.fz-lscroll{max-height:620px;overflow:auto}.fz-lscroll thead th{position:sticky;top:0;z-index:1}
-.fz-k1 .v{color:#1FA463}.fz-k2 .v{color:var(--accent)}
+.fz-lscroll{max-height:620px;overflow:auto}.fz-lscroll .fz-tag{white-space:normal;max-width:240px}.fz-lscroll thead th{position:sticky;top:0;z-index:1}
+.fz-k1 .v{color:#1FA463}.fz-k3 .v .fz-n{color:#E07A12}
+.fz-tiles{grid-template-columns:repeat(5,minmax(0,1fr))!important}
+@media (max-width:1100px){.fz-tiles{grid-template-columns:repeat(3,minmax(0,1fr))!important}}
+@media (max-width:760px){.fz-tiles{grid-template-columns:repeat(2,minmax(0,1fr))!important}}.fz-k2 .v{color:var(--accent)}
 @media (max-width:900px){.fz-mstats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .fz-tabs button{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:8px 16px;font:inherit;font-weight:700;font-size:14px;cursor:pointer}
 .fz-tabs button:hover{border-color:var(--accent);color:var(--accent)}
@@ -1534,6 +1542,8 @@ function roleMenu(r){ const m=Array.isArray(r.menu)?r.menu.slice():['home','deal
   if(!r.dialerSet&&m.includes('deals')&&!m.includes('dialer')) m.push('dialer');
   // «Wazzup» тоже: виден всем, у кого есть «Сделки», пока руководитель не снимет галочку
   if(!r.wzSet&&m.includes('deals')&&!m.includes('wazzup')) m.push('wazzup'); return m }
+// «Клиенты» живут внутри «Аналитики», «Воронки» — внутри «Настроек»; отдельным пунктом меню — только если родительский раздел закрыт
+function viewHome(v){ const av=allowedViews(); if(v==='contacts'&&av.includes('reports')) return ['reports','clients']; if(v==='setup'&&av.includes('settings')) return ['settings','pipes']; return null }
 function allowedViews(){ if(isBoss()) return VIEWS.map(v=>v[0]); const m=roleMenu(myRole()); return VIEWS.map(v=>v[0]).filter(k=>!ADMIN_VIEWS.includes(k)&&(k==='home'||m.includes(k))) }
 const DEFAULT_STAGES=[
   {id:'s_new',name:'Новая заявка',color:'#5B7CE6'},
@@ -1985,6 +1995,7 @@ function offline(){ S.mode='local'; S.me='local'; S.members={local:{name:'Вы',
 // Адрес вида #deals?p=main&m=list&o=deal:a123 — после обновления страницы открываем то же место.
 function readHash(){ const raw=(location.hash||'').slice(1), h=raw.split('?')[0], q=new URLSearchParams(raw.split('?')[1]||'');
   if(h==='team'){ S.view='settings'; S.setTab='users'; return }
+  { const hm=viewHome(h); if(hm){ S.view=hm[0]; if(hm[0]==='reports') S.repTab=hm[1]; else S.setTab=hm[1]; return } }
   if(VIEWS.some(v=>v[0]===h)) S.view=h;
   if(q.get('p')) S.pipe=q.get('p');
   if(h==='tasks'){ if(TMODES.includes(q.get('m'))) S.taskMode=q.get('m') } else if(q.get('m')==='list'||q.get('m')==='board') S.dealsMode=q.get('m');
@@ -2009,6 +2020,7 @@ window.addEventListener('message',e=>{ if(e.origin!==location.origin||!e.data||!
   if(!S.deals[id]&&sb) loadDealFull(id).then(()=>{ if(S.deals[id]) openOverlay({kind:'deal',id}); else toast('Сделка недоступна') }); else openOverlay({kind:'deal',id}) });
 window.addEventListener('hashchange',()=>{ readHash(); if(S.pendingOpen&&S.overlay&&S.overlay.id===S.pendingOpen.id) S.pendingOpen=null; render(true) });
 function go(v){ document.body.classList.remove('m-menu'); if(S.overlay&&S.overlay.kind==='deal'){ S.overlay=null; $('#overlay').innerHTML='' } if(ovPushed&&!S.overlay){ ovPushed=false; try{ history.replaceState(null,'',location.href) }catch(e){} }
+  { const hm=viewHome(v); if(hm){ v=hm[0]; if(hm[0]==='reports') S.repTab=hm[1]; else S.setTab=hm[1] } }
   S.view=v; render(true); syncHash(); window.scrollTo(0,0) }
 
 // ---------- отрисовка ----------
@@ -2035,8 +2047,9 @@ function render(force){ dataChanged(); setTimeout(dialDraw,0); setTimeout(()=>dr
   const keepKey=S.view+'|'+S.pipe+'|'+S.taskMode, keep=bw0?{x:bw0.scrollLeft,cols:[...main.querySelectorAll('.col-b')].map(c=>c.scrollTop)}:null;
   const overdue=vis('tasks').filter(t=>t.owner===S.me&&bucket(t)==='overdue').length;
   const av=allowedViews(); if(S.mode==='live'&&!av.includes(S.view)) S.view=av[0]||'home';
+  { const hm=viewHome(S.view); if(hm){ S.view=hm[0]; if(hm[0]==='reports') S.repTab=hm[1]; else S.setTab=hm[1]; setTimeout(syncHash,0) } }
   const g=gen(); const bs=document.querySelector('.brand small'); if(bs) bs.textContent=g.account||'CRM команды'; document.title=(g.account?g.account+' · ':'')+'Брокс CRM';
-  $('#nav').innerHTML=VIEWS.filter(([k])=>av.includes(k)).map(([k,l])=>'<a href="#'+k+'" data-a="nav" data-v="'+k+'" title="'+l+'" aria-label="'+l+'"'+(S.view===k?' aria-current="page"':'')+'>'+icon(k)+'<span class="lbl">'+l+'</span>'+(k==='tasks'&&overdue?'<span class="cnt num">'+overdue+'</span>':'')+'</a>').join('');
+  $('#nav').innerHTML=VIEWS.filter(([k])=>av.includes(k)&&!viewHome(k)).map(([k,l])=>'<a href="#'+k+'" data-a="nav" data-v="'+k+'" title="'+l+'" aria-label="'+l+'"'+(S.view===k?' aria-current="page"':'')+'>'+icon(k)+'<span class="lbl">'+l+'</span>'+(k==='tasks'&&overdue?'<span class="cnt num">'+overdue+'</span>':'')+'</a>').join('');
   const n=team().length;
   $('#railfoot').innerHTML=(S.mode==='live'?'<span><i class="dot" style="background:var(--ok)"></i>Данные общие для команды</span>':S.mode==='local'?'<span><i class="dot" style="background:var(--warn)"></i>Пробный режим</span>':'<span><i class="dot" style="background:var(--muted)"></i>Подключение…</span>')+'<span>В команде: <b class="num">'+n+'</b></span>';
   $('#me').innerHTML=S.me?(S.mode==='live'?waBadge():'')+avatar(S.me)+'<span>'+esc(memberName(S.me))+'</span>'+(sb?'<button class="btn sm ghost" data-a="logout">Выйти</button>':''):'';
@@ -2783,13 +2796,14 @@ const repOpen=()=>{ if(!S.repOpen){ try{ S.repOpen=JSON.parse(localStorage.getIt
 const REP_TABS=[['funnel','Воронка продаж'],['sales','Анализ продаж'],['summary','Сводный отчёт'],['staff','Отчёт по сотрудникам'],['events','Список событий'],['calls','Звонки']];
 function vReports(){
   if(!allowedViews().includes('reports')) return '<div class="vh"><h1>Аналитика</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Доступ к аналитике открывает руководитель.')+'</div>';
-  const t=REP_TABS.some(x=>x[0]===S.repTab)?S.repTab:'funnel';
-  return '<div class="settings rep"><nav class="set-nav" aria-label="Разделы аналитики">'+REP_TABS.map(([k,l])=>'<button data-a="rep-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+
-    ({funnel:vRepFunnel,sales:vRepSales,summary:vRepSummary,staff:vRepStaff,events:vRepEvents,calls:vRepCalls}[t])()+'</div></div>' }
+  const tabs=REP_TABS.concat(allowedViews().includes('contacts')?[['clients','Клиенты']]:[]);
+  const t=tabs.some(x=>x[0]===S.repTab)?S.repTab:'funnel';
+  return '<div class="settings rep"><nav class="set-nav" aria-label="Разделы аналитики">'+tabs.map(([k,l])=>'<button data-a="rep-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+
+    ({funnel:vRepFunnel,clients:vContacts,sales:vRepSales,summary:vRepSummary,staff:vRepStaff,events:vRepEvents,calls:vRepCalls}[t])()+'</div></div>' }
 // ---------- Воронка продаж: до какого шага дошли клиенты по заявкам месяца ----------
 // Сервер отдаёт строку на сделку (шаг, даты шагов, звонки, сообщения, отказ, отложил, зависла), итоги и фильтры — здесь
 const FZ_STEPS=['Заявка','Дозвонились','Диалог','Тёплый','Горячий','Оплата'];
-const FZ_HINT=['Все заявки месяца','Взял трубку или ответил в переписке («Вторичный контакт»)','Придумать название, ожидаю ответ','Название проверено','Договор, заключительная проверка, жду оплату','Перенос в «Рег Отдел» или «Создаем логотип»'];
+const FZ_HINT=['Все заявки месяца','Взял трубку или ответил в переписке («Вторичный контакт»)','Придумать название, ожидаю ответ — или общались: разговор от 3 мин, по 5 сообщений','Название проверено','Договор, заключительная проверка, жду оплату','Перенос в «Рег Отдел» или «Создаем логотип»'];
 const FZ_COL=['#8AA4C8','#4C8BF5','#3F7AE0','#E0A800','#F08A24','#1FA463'];
 const fzKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
 const fzRange=k=>{ const [y,m]=k.split('-').map(Number); return {from:new Date(y,m-1,1),to:new Date(y,m,1)} };
@@ -2816,10 +2830,10 @@ const fzLink=(n,title,ids)=>n?'<button type="button" class="fz-n" data-a="fz-lis
 const fzSalesDept=()=>{ const e=Object.entries(S.depts||{}).find(([,d])=>/продаж/i.test(d.name||'')); return e?e[0]:'' };
 const fzSales=()=>{ const sd=fzSalesDept(); return Object.entries(S.members||{}).filter(([,m])=>m&&!m.blocked&&(!sd||m.dept===sd)).map(([id])=>id) };
 function fzRows(D){ const sales=new Set(fzSales()), o=S.fzOwner||'', src=S.fzSrc||''; return (D.rows||[]).filter(x=>!x.k&&sales.has(x.o)&&(!o||x.o===o)&&(!src||x.src===src)) }
-const fzStatus=x=>x.s>=5?'<span class="fz-tag ok">Оплата '+esc(fmtDate(x.pa||x.a[5]))+(x.n>1?' · '+x.n+'-я покупка':'')+'</span>':x.lost?'<span class="fz-tag no">Отказ: '+esc(x.lost)+'</span>':x.post?'<span class="fz-tag wait">Отложил'+(x.post.u?' до '+esc(fmtDate(x.post.u)):'')+'</span>':x.stuck?'<span class="fz-tag warn">Нет касаний с '+esc(fmtDate(x.last||x.c))+'</span>':'<span class="fz-tag">В работе</span>';
+const fzStatus=x=>x.s>=5?'<span class="fz-tag ok">Оплата '+esc(fmtDate(x.pa||x.a[5]))+(x.n>1?' · '+x.n+'-я покупка':'')+'</span>':x.lost?'<span class="fz-tag no">Отказ: '+esc(x.lost)+'</span>':x.post?'<span class="fz-tag wait">Отложил'+(x.post.u?' до '+esc(fmtDate(x.post.u)):'')+'</span>':x.still?'<span class="fz-tag warn">Общается, этап не меняли с '+esc(fmtDate(x.ls))+'</span>':x.stuck?'<span class="fz-tag warn">Нет касаний с '+esc(fmtDate(x.last||x.c))+'</span>':'<span class="fz-tag">В работе</span>';
 function fzListTable(rows,max){ max=max||500; rows=rows.slice().sort((a,b)=>a.c<b.c?1:-1);
   return '<div class="fz-scroll fz-lscroll"><table class="fz-t"><thead><tr><th>Дата заявки</th><th>Сделка</th><th>Клиент</th><th>Телефон</th><th>Менеджер</th><th>Дошёл до шага</th><th>Сейчас</th></tr></thead><tbody>'+
-    rows.slice(0,max).map(x=>'<tr><td class="fz-nw">'+esc(fmtDate(x.c,true))+'</td><td><a href="#" data-a="open-deal" data-id="'+esc(x.id)+'">'+esc(x.t||x.id)+'</a></td><td>'+esc(x.cn||'—')+'</td><td class="fz-nw">'+(x.ph?'<a href="tel:'+esc(x.ph)+'">'+esc(x.ph)+'</a>':'—')+'</td><td class="fz-nw">'+esc(whoName(x.o))+'</td><td class="fz-nw"><i class="fz-dot" style="background:'+FZ_COL[x.s]+'"></i>'+FZ_STEPS[x.s]+'</td><td>'+fzStatus(x)+'</td></tr>').join('')+
+    rows.slice(0,max).map(x=>'<tr><td class="fz-nw">'+esc(fmtDate(x.c,true))+'</td><td><a href="#" data-a="open-deal" data-id="'+esc(x.id)+'">'+esc(x.t||x.id)+'</a></td><td>'+esc(x.cn||'—')+'</td><td class="fz-nw">'+(x.ph?'<a href="tel:'+esc(x.ph)+'">'+esc(x.ph)+'</a>':'—')+'</td><td class="fz-nw">'+esc(whoName(x.o))+'</td><td class="fz-nw"><i class="fz-dot" style="background:'+FZ_COL[x.s]+'"></i>'+FZ_STEPS[x.s]+(x.ad&&x.s===2?' <small class="fz-z">по переписке</small>':'')+'</td><td>'+fzStatus(x)+'</td></tr>').join('')+
     '</tbody></table>'+(rows.length>max?'<p class="fz-note">Показаны первые '+max+' из '+rows.length+'</p>':'')+(rows.length?'':'<p class="fz-note">Сделок нет</p>')+'</div>' }
 function fzListPanel(pool){ const L=S.fzList; if(!L) return ''; const rows=L.ids.map(id=>pool.find(r=>r.id===id)).filter(Boolean);
   return '<section class="panel fz-list"><header><h2>'+esc(L.t)+' · '+rows.length+'</h2><button class="btn sm" data-a="fz-list-close">Закрыть</button></header>'+fzListTable(rows)+'</section>' }
@@ -2840,7 +2854,7 @@ function vRepFunnel(){ const now=fzKey(new Date()), k=S.fzMonth||now, months=[0,
   const PR=PD.rows?fzRows(PD):null, pool=all.concat(PD.rows||[]);
   const P=prev.rows?fzRows(prev):null, pN=P?P.length:null;
   const delta=(v,p)=>p==null||!p?'':(v>=p?'<span class="up">▲ '+Math.round((v-p)/p*100)+'%</span>':'<span class="dn">▼ '+Math.round((p-v)/p*100)+'%</span>')+' к '+esc(fzName(fzShift(k,-1),true).toLowerCase());
-  const paidTo=reach[5], days=fzAvg(paidTo.map(x=>fzDays(x.c,x.a[5]))), fr=fzMed(R.map(x=>x.fr)), stuck=R.filter(x=>x.stuck), junk=R.filter(fzJunk);
+  const paidTo=reach[5], days=fzAvg(paidTo.map(x=>fzDays(x.c,x.a[5]))), fr=fzMed(R.map(x=>x.fr)), stuck=R.filter(x=>x.stuck), junk=R.filter(fzJunk), still=R.filter(x=>x.still);
   const wait='<span class="fz-z">считаем…</span>';
   h+='<div class="tiles fz-tiles">'+
     '<div class="tile"><span class="k">Заявок за месяц</span><span class="v">'+fzLink(N,'Все заявки месяца',R.map(x=>x.id))+'</span><span class="s">'+delta(N,pN)+'</span></div>'+
@@ -2850,7 +2864,9 @@ function vRepFunnel(){ const now=fzKey(new Date()), k=S.fzMonth||now, months=[0,
     '<div class="tile"><span class="k">Сумма оплат за месяц</span><span class="v">'+(PR?rub(PR.reduce((a,x)=>a+(x.b||0),0)):wait)+'</span><span class="s">по бюджету сделок</span></div>'+
     '<div class="tile"><span class="k">От заявки до оплаты</span><span class="v">'+fzD(days)+'</span><span class="s">в среднем</span></div>'+
     '<div class="tile"><span class="k">Зависли</span><span class="v">'+fzLink(stuck.length,'Зависшие: нет касаний больше 3 дней',stuck.map(x=>x.id))+'</span><span class="s">нет касаний больше 3 дней</span></div>'+
-    '<div class="tile"><span class="k">Мусор</span><span class="v">'+fzLink(junk.length,'Нецелевые и дубли',junk.map(x=>x.id))+'</span><span class="s">нецелевые и дубли · '+fzPct(junk.length,N)+'</span></div></div>';
+    '<div class="tile"><span class="k">Мусор</span><span class="v">'+fzLink(junk.length,'Нецелевые и дубли',junk.map(x=>x.id))+'</span><span class="s">нецелевые и дубли · '+fzPct(junk.length,N)+'</span></div>'+
+    '<div class="tile"><span class="k">Первый ответ</span><span class="v">'+fzMin(fr)+'</span><span class="s">звонок или сообщение, медиана</span></div>'+
+    '<div class="tile fz-k3"><span class="k">Общается, но не двигает</span><span class="v">'+fzLink(still.length,'Общается, но не двигает: переписка за 3 дня, этап не меняли 8+ дней',still.map(x=>x.id))+'</span><span class="s">переписка идёт, этап не меняли 8+ дней</span></div></div>';
   const sec={};
   sec.path='<section class="panel"><header><h2>Путь клиента</h2><span class="fz-legend">дошли · от заявок · перешли дальше · дней от заявки</span></header><div class="fz-funnel">'+FZ_STEPS.map((nm,i)=>{ const n=reach[i].length, nx=i<5?reach[i+1].length:null;
     return '<div class="fz-step"><div class="fz-lbl"><b>'+(i+1)+'. '+nm+'</b><small>'+esc(FZ_HINT[i])+'</small></div><div class="fz-track"><span style="width:'+(N?Math.max(n/N*100,n?1.5:0):0)+'%;background:'+FZ_COL[i]+'"></span></div>'+
@@ -2861,17 +2877,17 @@ function vRepFunnel(){ const now=fzKey(new Date()), k=S.fzMonth||now, months=[0,
   const avg=(l,k2)=>l.length?(l.reduce((a,x)=>a+x[k2],0)/l.length).toFixed(1):'—';
   const pBy=o=>PR?PR.filter(x=>!o||x.o===o):null;
   if(S.fzMgr&&byO[S.fzMgr]){ const o=S.fzMgr, l=byO[o], nm=whoName(o), n=l.length, st=i=>l.filter(x=>x.s>=i), pm=pBy(o), sm=l.filter(inM), f=S.fzMgrF||'all';
-    const flt=[['all','Все заявки',l],['s1','Дозвонились',st(1)],['s2','Диалог',st(2)],['s3','Тёплые',st(3)],['s4','Горячие',st(4)],['s5','Оплатили',st(5)],['lost','Отказы',l.filter(x=>x.lost)],['post','Отложили',l.filter(x=>x.post)],['stuck','Зависли',l.filter(x=>x.stuck)]].concat(pm?[['paidm','Оплаты за месяц',pm]]:[]);
+    const flt=[['all','Все заявки',l],['s1','Дозвонились',st(1)],['s2','Диалог',st(2)],['s3','Тёплые',st(3)],['s4','Горячие',st(4)],['s5','Оплатили',st(5)],['lost','Отказы',l.filter(x=>x.lost)],['post','Отложили',l.filter(x=>x.post)],['stuck','Зависли',l.filter(x=>x.stuck)],['still','Общается, не двигает',l.filter(x=>x.still)]].concat(pm?[['paidm','Оплаты за месяц',pm]]:[]);
     const cur=flt.find(x=>x[0]===f)||flt[0];
     sec.mgr='<section class="panel fz-mgr"><header><button type="button" class="btn sm" data-a="fz-mgr" data-v="">← Все менеджеры</button><h2>'+esc(nm)+'</h2><span class="fz-legend">'+n+' заявок за '+esc(fzName(k,true).toLowerCase())+'</span></header>'+
       '<div class="fz-mstats"><div><b>'+fzPct(st(1).length,n)+'</b><span>дозвон</span></div><div><b>'+fzPct(sm.length,n)+'</b><span>конверсия заявок месяца</span></div><div><b>'+(pm?fzPct(pm.length,n):'…')+'</b><span>общая конверсия месяца</span></div><div><b>'+(pm?pm.length:'…')+'</b><span>оплат за месяц</span></div><div><b>'+avg(l,'calls')+' / '+avg(l,'msgs')+'</b><span>звонков / сообщений на клиента</span></div><div><b>'+fzMin(fzMed(l.map(x=>x.fr)))+'</b><span>первый ответ</span></div></div>'+
       '<div class="fz-chips">'+flt.map(([kk,lab,arr])=>'<button type="button" data-a="fz-mgrf" data-v="'+kk+'" aria-pressed="'+(cur[0]===kk)+'">'+lab+' <b>'+arr.length+'</b></button>').join('')+'</div>'+fzListTable(cur[2])+'</section>' }
-  else sec.mgr='<section class="panel"><header><h2>По менеджерам</h2><span class="fz-legend">нажмите на имя — откроется страница менеджера со списком его сделок</span></header><div class="fz-scroll"><table class="fz-t fz-m"><thead><tr><th>Менеджер</th><th class="r">Заявок</th><th class="r">Дозвонились</th><th class="r">Диалог</th><th class="r">Тёплые</th><th class="r">Горячие</th><th class="r">Конверсия<small>заявок месяца</small></th><th class="r">Оплат за месяц<small>общая конверсия</small></th><th class="r">Звонков<small>на клиента</small></th><th class="r">Сообщений<small>на клиента</small></th><th class="r">Первый ответ</th><th class="r">Зависли</th></tr></thead><tbody>'+
+  else sec.mgr='<section class="panel"><header><h2>По менеджерам</h2><span class="fz-legend">нажмите на имя — откроется страница менеджера со списком его сделок</span></header><div class="fz-scroll"><table class="fz-t fz-m"><thead><tr><th>Менеджер</th><th class="r">Заявок</th><th class="r">Дозвонились</th><th class="r">Диалог</th><th class="r">Тёплые</th><th class="r">Горячие</th><th class="r">Конверсия<small>заявок месяца</small></th><th class="r">Оплат за месяц<small>общая конверсия</small></th><th class="r">Звонков / сообщ.<small>на клиента</small></th><th class="r">Первый ответ</th><th class="r">Зависли</th><th class="r">Не двигает<small>воронку</small></th></tr></thead><tbody>'+
     mrows.map(([o,l])=>{ const st=i=>l.filter(x=>x.s>=i), nm=whoName(o), n=l.length, sm=l.filter(inM), pm=pBy(o);
       return '<tr><td><button type="button" class="fz-mn" data-a="fz-mgr" data-v="'+esc(o)+'">'+esc(nm)+' ›</button></td><td class="r">'+fzLink(n,nm+': все заявки',l.map(x=>x.id))+'</td>'+[1,2,3,4].map(i=>fzCell(st(i).length,n,nm+': '+FZ_STEPS[i],st(i).map(x=>x.id))).join('')+
         fzCell(sm.length,n,nm+': заявки месяца, оплаченные в этом же месяце',sm.map(x=>x.id))+(pm?fzCell(pm.length,n,nm+': все оплаты за месяц',pm.map(x=>x.id)):'<td class="r fz-z">…</td>')+
-        '<td class="r">'+avg(l,'calls')+'</td><td class="r">'+avg(l,'msgs')+'</td><td class="r">'+fzMin(fzMed(l.map(x=>x.fr)))+'</td>'+fzCell(l.filter(x=>x.stuck).length,null,nm+': зависшие',l.filter(x=>x.stuck).map(x=>x.id))+'</tr>' }).join('')+
-    '<tr class="fz-sum"><td><b>Весь отдел</b></td><td class="r"><b>'+N+'</b></td>'+[1,2,3,4].map(i=>'<td class="r"><b>'+reach[i].length+'</b><small>'+fzPct(reach[i].length,N)+'</small></td>').join('')+'<td class="r"><b>'+sameM.length+'</b><small>'+fzPct(sameM.length,N)+'</small></td><td class="r"><b>'+(PR?PR.length:'…')+'</b><small>'+(PR?fzPct(PR.length,N):'')+'</small></td><td class="r">'+avg(R,'calls')+'</td><td class="r">'+avg(R,'msgs')+'</td><td class="r">'+fzMin(fr)+'</td><td class="r">'+stuck.length+'</td></tr></tbody></table></div>'+
+        '<td class="r">'+avg(l,'calls')+' / '+avg(l,'msgs')+'</td><td class="r">'+fzMin(fzMed(l.map(x=>x.fr)))+'</td>'+fzCell(l.filter(x=>x.stuck).length,null,nm+': зависшие',l.filter(x=>x.stuck).map(x=>x.id))+fzCell(l.filter(x=>x.still).length,null,nm+': общается, но не двигает',l.filter(x=>x.still).map(x=>x.id))+'</tr>' }).join('')+
+    '<tr class="fz-sum"><td><b>Весь отдел</b></td><td class="r"><b>'+N+'</b></td>'+[1,2,3,4].map(i=>'<td class="r"><b>'+reach[i].length+'</b><small>'+fzPct(reach[i].length,N)+'</small></td>').join('')+'<td class="r"><b>'+sameM.length+'</b><small>'+fzPct(sameM.length,N)+'</small></td><td class="r"><b>'+(PR?PR.length:'…')+'</b><small>'+(PR?fzPct(PR.length,N):'')+'</small></td><td class="r">'+avg(R,'calls')+' / '+avg(R,'msgs')+'</td><td class="r">'+fzMin(fr)+'</td><td class="r">'+stuck.length+'</td><td class="r">'+still.length+'</td></tr></tbody></table></div>'+
     '<p class="fz-note"><b>Конверсия заявок месяца</b> — из заявок этого месяца оплатили в этом же месяце. <b>Общая конверсия</b> — все оплаты месяца (даже если заявка была год назад), делённые на заявки этого месяца.</p></section>';
   // конверсия по месяцам заявки (на сегодня)
   const hist=[0,-1,-2,-3].map(n=>fzShift(k,n)), hd=hist.map(m=>m===k?D:fzGet(m,true));
@@ -3165,7 +3181,7 @@ function drawMailBoxes(){ const boxes=S.boxes||[];
     '<div class="grid2"><label class="f">Сервер SMTP<input class="inp" id="mb-smtp" placeholder="smtp.mail.ru"></label><label class="f">Порт SMTP<input class="inp num" id="mb-smtp-port" type="number" value="465"></label></div></div>',
     '<button class="btn" data-a="close">Закрыть</button><button class="btn primary" data-a="mail-box-add">Проверить и подключить</button>') }
 // ---------- Настройки ----------
-const SET_TABS=[['general','Общие настройки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония'],['amo','Перенос из amoCRM'],['tpl','Шаблоны'],['ai','ИИ-помощник'],['integ','Интеграции']];
+const SET_TABS=[['general','Общие настройки'],['pipes','Воронки'],['users','Пользователи'],['security','Безопасность'],['messaging','Мессенджеры'],['pbx','Телефония'],['amo','Перенос из amoCRM'],['tpl','Шаблоны'],['ai','ИИ-помощник'],['integ','Интеграции']];
 // Связь с ProfitBot считаем рабочей, если от него пришло хотя бы одно событие (тест или сообщение).
 const msgCfg=()=>(S.config&&S.config.messaging)||{};
 // Wazzup и ProfitBot работают одновременно: Wazzup — каналы из кабинета Wazzup, ProfitBot — номера из «Настройки → Мессенджеры».
@@ -3572,7 +3588,9 @@ const TIMEZONES=[['Asia/Almaty','(GMT +05:00) Алматы, Астана'],['Asi
 function vSettings(){
   if(!isBoss()) return '<div class="vh"><h1>Настройки</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Настройки меняет администратор.')+'</div>';
   const t=SET_TABS.some(x=>x[0]===S.setTab)?S.setTab:'general';
-  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging,pbx:vSetPbx,amo:vSetAmo,tpl:vSetTpl,ai:vSetAi,integ:vSetInteg}[t])()+'</div></div>' }
+  return '<div class="settings"><nav class="set-nav" aria-label="Разделы настроек">'+SET_TABS.map(([k,l])=>'<button data-a="set-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+({general:vSetGeneral,pipes:vSetup,users:vSetUsers,security:vSetSecurity,messaging:vSetMessaging,pbx:vSetPbx,amo:vSetAmo,tpl:vSetTpl,ai:vSetAi,integ:vSetInteg}[t])()+'</div></div>' }
+const holidays=()=>{ const l=((S.config&&S.config.holidays)||{}).list; return Array.isArray(l)?l.slice().sort((a,b)=>a.from<b.from?-1:1):[] };
+const holLen=x=>Math.round((new Date((x.to||x.from)+'T00:00:00Z')-new Date(x.from+'T00:00:00Z'))/864e5)+1;
 function vSetGeneral(){ const g=gen();
   const sel=(k,opts,v)=>'<select class="inp" id="g-'+k+'" data-a="gen-set" data-k="'+k+'">'+opts.map(([a,b])=>'<option value="'+esc(a)+'"'+(String(v)===String(a)?' selected':'')+'>'+esc(b)+'</option>').join('')+'</select>';
   const row=(l,c)=>'<label class="set-row"><span>'+l+'</span>'+c+'</label>';
@@ -3584,6 +3602,11 @@ function vSetGeneral(){ const g=gen();
     row('Формат времени',sel('hour12',[['false','24 часа'],['true','12 часов (AM/PM)']],g.hour12))+
     row('Валюта',sel('currency',CURRENCIES.map(c=>[c[0],c[1]+', '+c[2]]),g.currency))+
     '</div><p class="set-hint">Так сейчас выглядят дата и сумма: <b>'+esc(fmtDate(now(),true))+'</b> · <b>'+esc(rub(150000))+'</b>. Настройки действуют для всей команды.</p></section>';
+  // Нерабочие дни: не считаются в «Сделка не двигается 8 дней», напоминания в эти дни не приходят
+  const hol=holidays();
+  h+='<section class="panel"><header><h2>Нерабочие дни и праздники</h2></header><p class="set-hint" style="margin:12px 16px 0">Эти дни не считаются в напоминании «Сделка не двигается 8 дней», и в них оно не приходит. Например, отдыхаете с 31 декабря по 8 января — добавьте этот период, и после праздников счёт продолжится, а не придёт сразу куча уведомлений.</p><div class="hol-list">'+
+    (hol.length?hol.map((x,i)=>'<div class="hol-row"><b>'+esc(fmtDate(x.from))+(x.to&&x.to!==x.from?' — '+esc(fmtDate(x.to)):'')+'</b><span>'+esc(x.name||'')+'</span><small>'+holLen(x)+' '+plural(holLen(x),'день','дня','дней')+'</small><button type="button" class="btn sm ghost danger" data-a="hol-del" data-i="'+i+'">Удалить</button></div>').join(''):'<p class="fz-z" style="margin:0">Нерабочих дней пока нет.</p>')+
+    '</div><div class="hol-add"><label>с <input type="date" class="inp" id="hol-from"></label><label>по <input type="date" class="inp" id="hol-to"></label><input class="inp" id="hol-name" placeholder="Например: Новый год" maxlength="40"><button type="button" class="btn primary" data-a="hol-add">+ Добавить</button></div></section>';
   const rs=roles().filter(r=>!r.manage), cols=VIEWS.filter(([k])=>!ADMIN_VIEWS.includes(k));
   h+='<section class="panel"><header><h2>Меню по ролям</h2></header><p class="set-hint" style="margin-top:12px">Отметьте, какие разделы видит каждый профиль доступа. Администратор видит всё, «Воронки» и «Настройки» доступны только ему.</p><div style="overflow-x:auto"><table class="perm menu-tbl"><thead><tr><th>Профиль</th>'+cols.map(c=>'<th>'+c[1]+'</th>').join('')+'</tr></thead><tbody>'+
     rs.map(r=>{ const m=roleMenu(r); return '<tr><td><b>'+esc(r.name)+'</b></td>'+cols.map(([k,l])=>'<td><input type="checkbox" id="mn-'+esc(r.id)+'-'+k+'" data-a="menu-set" data-r="'+esc(r.id)+'" data-v="'+k+'"'+(k==='home'||m.includes(k)?' checked':'')+(k==='home'?' disabled title="Рабочий стол виден всегда"':'')+' aria-label="'+esc(r.name)+': '+l+'"></td>').join('')+'</tr>' }).join('')+
@@ -4720,7 +4743,8 @@ function notifications(fk){ fk=fk||'all'; if(!S.me) return []; const ck='_ntf_'+
     const kind=c.type==='call'?'call':'msg'; if(fk!=='all'&&fk!==kind) continue;
     const k=c.deal||('c:'+(c.contact||id)), g=byDeal[k]||(byDeal[k]={last:c,ats:[]}); g.ats.push(c.at); if(c.at>g.last.at) g.last=c } }
   Object.values(byDeal).forEach(g=>{ const d=S.deals[g.last.deal]; out.push(Object.assign(chatNtf(g.last),{ats:g.ats,kind:g.last.type==='call'?'call':'msg',key:'d:'+(g.last.deal||''),unread:d?myUnread(d,g.last.deal):0})) });
-  vis('deals').forEach(d=>(d.updatedAt||'')>=since&&(d.notes||[]).forEach(n=>{ if(n.kind==='owner'&&n.to===S.me&&n.by!==S.me&&(n.at||'')>=since) out.push({at:n.at,icon:'👤',title:'Вам передали сделку',text:(d.title||'Без названия')+' · от '+memberName(n.by),deal:d.id,kind:'deal',key:'o:'+d.id+':'+n.at}) }));
+  vis('deals').forEach(d=>(d.updatedAt||'')>=since&&(d.notes||[]).forEach(n=>{ if(n.kind==='stall'&&n.to===S.me&&(n.at||'')>=since&&(fk==='all'||fk==='deal')) out.push({at:n.at,icon:'⏳',title:'Сделка не двигается',text:(d.title||'Без названия')+' · '+String(n.text||'').replace(/^Сделка не двигается /,''),deal:d.id,kind:'deal',key:'st:'+d.id+':'+n.at});
+    if(n.kind==='owner'&&n.to===S.me&&n.by!==S.me&&(n.at||'')>=since) out.push({at:n.at,icon:'👤',title:'Вам передали сделку',text:(d.title||'Без названия')+' · от '+memberName(n.by),deal:d.id,kind:'deal',key:'o:'+d.id+':'+n.at}) }));
   Object.values(S.imsg||{}).forEach(m=>{ if(m.to===S.me&&m.by!==S.me&&(m.at||'')>=since) out.push(Object.assign(imNtf(m),{kind:m.kind==='taskdone'?'task':'staff',key:'i:'+m.deal+':'+m.at})) });
   vis('tasks').forEach(t=>{ if(t.owner!==S.me||t.done) return;
     if(t.by&&t.by!==S.me&&(t.createdAt||'')>=since) out.push({at:t.createdAt,icon:'📋',title:'Новая задача от '+memberName(t.by),text:t.text,task:t.id,kind:'task',key:'tn:'+t.id});
@@ -5127,6 +5151,10 @@ const A={
   // окно задачи: пока сохраняется — повторное нажатие не создаёт вторую задачу
   'task-save':async el=>{ if(S.taskSaving) return; S.taskSaving=true; if(el) el.disabled=true; try{ await saveTask() }finally{ S.taskSaving=false; if(el&&el.isConnected) el.disabled=false } },
   'task-back':()=>backOrClose(),
+  'hol-add':async()=>{ const from=($('#hol-from')||{}).value, to=($('#hol-to')||{}).value||from, name=(($('#hol-name')||{}).value||'').trim();
+    if(!from){ toast('Выберите первый нерабочий день'); return } if(to<from){ toast('Дата «по» раньше даты «с»'); return }
+    if(await saveConfig('holidays',{list:holidays().concat([{from,to,name}])})){ toast('Нерабочие дни добавлены'); render(true) } },
+  'hol-del':async el=>{ const l=holidays(); l.splice(+el.dataset.i,1); if(await saveConfig('holidays',{list:l})){ toast('Удалено'); render(true) } },
   'pa-no':()=>{ const o=S.overlay, back=o&&o.back; toast('Сделка осталась в «'+pipeOf(dealPipe(S.deals[o.id]||{})).name+'»: перевод — только после оплаты'); if(back) openOverlay(back); else closeOverlay() },
   'pa-yes':async()=>{ const o=S.overlay, back=o.back, amount=Math.max(0,Math.round(+(($('#pa-sum')||{}).value)||0)); await moveDeal(o.id,o.stage,o.pid,null,{amount}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
   'pp-per':el=>{ const o=S.overlay; o.com=($('#pp-com')||{}).value||''; o.until=ymdIn(+el.dataset.v); drawPostpone() },

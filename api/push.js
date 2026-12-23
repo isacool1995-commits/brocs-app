@@ -42,9 +42,15 @@ async function tick() {
   }
   let ok = 0;
   for (const [to, p] of out) ok += await sendPush(to, p).catch(() => 0);
+  // «Сделка не двигается» — раз в день, после 10:00 по Алматы
+  let stall = null; const kz = new Date(now + 5 * 3600e3), day = kz.toISOString().slice(0, 10);
+  if (kz.getUTCHours() >= 10) { const st = (await getDoc('config', 'stall_run')) || {};
+    if (st.day !== day) { await putDoc('config', 'stall_run', { day, at: iso(now) });
+      try { stall = await require('./_stall').stallRun(sb, sendPush, putDoc, { now }); await putDoc('config', 'stall_run', { day, at: iso(now), result: stall }); }
+      catch (e) { stall = { error: e.message }; await putDoc('config', 'stall_run', { day, at: iso(now), error: e.message }); } } }
   Object.keys(sent).forEach(k => { if (now - sent[k] > 2 * 864e5) delete sent[k]; });
   if (out.length) await putDoc('pushlog', 'sent', { t: sent, at: iso(now) });
-  return { events: out.length, delivered: ok };
+  return { events: out.length, delivered: ok, stall };
 }
 
 module.exports = async (req, res) => {
@@ -58,6 +64,9 @@ module.exports = async (req, res) => {
       return res.json(Object.assign({ ok: true }, await tick()));
     }
     const user = await caller(req);
+    // Кому завтра придёт «Сделка не двигается» — проверка для руководителя, ничего не отправляет
+    if (a === 'stall-check') { const me = user && await getDoc('members', user.id); if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
+      const t = req.query.at ? Date.parse(req.query.at) : Date.now(); return res.json(await require('./_stall').stallRun(sb, sendPush, putDoc, { now: t, dry: true })); }
     if (!user) return res.status(401).json({ error: 'Сессия истекла. Войдите заново.' });
     const me = await getDoc('members', user.id);
     if (!me || me.blocked) return res.status(403).json({ error: 'Нет доступа.' });

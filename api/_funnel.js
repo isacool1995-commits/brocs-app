@@ -16,6 +16,7 @@ const STEP_OF = {
 const POSTPONE = 'отложил (архив)', KASPI = 'kaspi у мирлана';
 const PAID_PIPE = 'рег отдел';
 const DAY = 864e5;
+const ACT_TALK = 180, ACT_MSGS = 5; // порог «Диалога по активности»: секунд разговора в сумме / сообщений с каждой стороны
 
 // Одна сторона записи «Этап: …»: в записях из amoCRM при смене воронки рядом стоит её название — «Жду оплату («Brocs»)»
 function side(s) { const m = String(s || '').trim().match(/^(.*?)\s*\(«(.+)»\)$/); return m ? { st: norm(m[1]), pipe: norm(m[2]) } : { st: norm(s), pipe: '' }; }
@@ -98,6 +99,20 @@ function dealPath(id, d, chat, pipes, home, now, byName) {
     }
   }
   if (firstOut) for (const c of chat) if (c && c.dir === 'in' && c.ty !== 'call' && c.at > firstOut) { reach(1, c.at); break; }
+  // «Диалог» по активности: с клиентом реально общались (разговоры от 3 минут в сумме или по 5 сообщений с каждой стороны),
+  // даже если менеджер не перевёл сделку на этап
+  const byAt = chat.slice().sort((a, b) => a.at < b.at ? -1 : 1);
+  let talkSum = 0, nIn = 0, nOut = 0, actAt = '', lastAct = '';
+  for (const c of byAt) {
+    if (c.ty === 'call') talkSum += Number(c.talk) || 0; else if (c.dir === 'in') nIn++; else if (c.dir === 'out') nOut++;
+    if (!actAt && (talkSum >= ACT_TALK || (nIn >= ACT_MSGS && nOut >= ACT_MSGS))) actAt = c.at;
+    if (c.ty !== 'call' || (Number(c.talk) || 0) > 0 || c.dir === 'out') lastAct = c.at;
+  }
+  const stageDialog = !!at[2];
+  if (actAt) reach(2, actAt);
+  // когда последний раз меняли этап или воронку
+  let lastStage = created;
+  for (const n of notes) if (/^(Этап: |Воронка: |Сделка создана на этапе)/.test(String(n.text)) && n.at > lastStage) lastStage = n.at;
 
   let step = 0; for (let i = STEPS.length - 1; i > 0; i--) if (at[i]) { step = i; break; }
   // После оплаты сделку передают в «Рег Отдел» другому сотруднику — оплату считаем тому, кто вёл её до передачи
@@ -115,12 +130,14 @@ function dealPath(id, d, chat, pipes, home, now, byName) {
   const pp = d.postpone || null, waitUntil = pp && pp.until && pp.until > new Date(now).toISOString().slice(0, 10);
   const touch = lastOut || created;
   const stuck = open && !kaspi && !waitUntil && curName !== POSTPONE && now - new Date(touch).getTime() > 3 * DAY;
+  // Общается, но не двигает: переписка или звонки за 3 дня, а этап не меняли 8 дней и больше
+  const still = open && !kaspi && !waitUntil && curName !== POSTPONE && !!lastAct && now - new Date(lastAct).getTime() <= 3 * DAY && now - new Date(lastStage).getTime() >= 8 * DAY;
   return {
     id, t: String(d.title || '').slice(0, 80), o: seller, c: created, s: step, a: at,
     lost: closed ? reason : null, post: postponed ? { r: (pp && pp.reason) || 'Не указана', u: (pp && pp.until) || '', at: postponed } : null,
     k: kaspi, src: String(d.source || (Array.isArray(d.tags) && d.tags[0]) || (d.utm && d.utm.utm_source) || 'Не указан').slice(0, 40),
     calls, msgs, fr: first && created ? Math.max(0, Math.round((new Date(first) - new Date(created)) / 60000)) : null,
-    stuck, last: lastOut || '', pa: paidAt, pays: pays.map(p => ({ at: p.at, o: p.seller || d.owner || '', b: Number(p.amount) || 0 })), b: Number(d.budget) || 0, st: d.stage || '', open
+    stuck, still, ad: !!actAt && !stageDialog, ls: lastStage, la: lastAct, last: lastOut || '', pa: paidAt, pays: pays.map(p => ({ at: p.at, o: p.seller || d.owner || '', b: Number(p.amount) || 0 })), b: Number(d.budget) || 0, st: d.stage || '', open
   };
 }
 
@@ -152,20 +169,24 @@ async function funnel(src, { from, to, home = 'main', owner = '', lite = false, 
 
 // Источник данных на сервере: запросы к базе с секретным ключом
 function serverSrc(sb) {
-  const page = async (base) => { const out = []; let after = '';
-    for (let i = 0; i < 40; i++) { const r = await sb(base + '&order=id&limit=1000' + (after ? '&id=gt.' + encodeURIComponent(after) : ''));
-      if (!r.ok) throw new Error('База: ' + r.status + ' ' + JSON.stringify(r.body).slice(0, 120));
-      const b = Array.isArray(r.body) ? r.body : []; out.push(...b); if (b.length < 1000) break; after = b[b.length - 1].id; }
+  const get = async (what, path) => { const r = await sb(path); if (!r.ok) throw new Error(what + ': база ответила ' + r.status + ' ' + JSON.stringify(r.body).slice(0, 120)); return Array.isArray(r.body) ? r.body : []; };
+  // по id (первичный ключ) — постранично по id
+  const byId = async (what, base) => { const out = []; let after = '';
+    for (let i = 0; i < 40; i++) { const b = await get(what, base + '&order=id&limit=1000' + (after ? '&id=gt.' + encodeURIComponent(after) : '')); out.push(...b); if (b.length < 1000) break; after = b[b.length - 1].id; }
+    return out; };
+  // по выражению (дата заявки, сделка у сообщения) — без сортировки по id, иначе база перебирает всю таблицу по ключу
+  const byOffset = async (what, base, order) => { const out = [];
+    for (let off = 0; off < 40000; off += 1000) { const b = await get(what, base + '&order=' + order + '&limit=1000&offset=' + off); out.push(...b); if (b.length < 1000) break; }
     return out; };
   return {
-    pipes: () => page('/rest/v1/docs?col=eq.pipelines&select=id,data'),
-    members: () => page('/rest/v1/docs?col=eq.members&select=id,data'),
-    contacts: async ids => { const out = {}; for (let i = 0; i < ids.length; i += 150) { const rows = await page('/rest/v1/docs?col=eq.contacts&select=id,name:data->>name,phone:data->>phone&id=in.(' + ids.slice(i, i + 150).map(encodeURIComponent).join(',') + ')'); rows.forEach(r => { out[r.id] = r; }); } return out; },
-    paidDeals: (f, t, st) => page('/rest/v1/docs?col=eq.deals&select=id,data&updated_at=gte.' + encodeURIComponent(f) + '&or=(data->>pipeline.eq.p_reg,data->>stage.in.(' + ['won'].concat(st || []).map(encodeURIComponent).join(',') + '))'),
-    deals: (f, t) => page('/rest/v1/docs?col=eq.deals&select=id,data&data->>createdAt=gte.' + encodeURIComponent(f) + '&data->>createdAt=lt.' + encodeURIComponent(t)),
-    chat: async ids => { const out = {}, parts = []; for (let i = 0; i < ids.length; i += 60) parts.push(ids.slice(i, i + 60));
+    pipes: () => byId('Воронки', '/rest/v1/docs?col=eq.pipelines&select=id,data'),
+    members: () => byId('Сотрудники', '/rest/v1/docs?col=eq.members&select=id,data'),
+    contacts: async ids => { const out = {}; for (let i = 0; i < ids.length; i += 150) { const rows = await byId('Контакты', '/rest/v1/docs?col=eq.contacts&select=id,name:data->>name,phone:data->>phone&id=in.(' + ids.slice(i, i + 150).map(encodeURIComponent).join(',') + ')'); rows.forEach(r => { out[r.id] = r; }); } return out; },
+    paidDeals: (f, t, st) => byId('Оплаты месяца', '/rest/v1/docs?col=eq.deals&select=id,data&updated_at=gte.' + encodeURIComponent(f) + '&or=(data->>pipeline.eq.p_reg,data->>stage.in.(' + ['won'].concat(st || []).map(encodeURIComponent).join(',') + '))'),
+    deals: (f, t) => byOffset('Сделки месяца', '/rest/v1/docs?col=eq.deals&select=id,data&data->>createdAt=gte.' + encodeURIComponent(f) + '&data->>createdAt=lt.' + encodeURIComponent(t), 'data->>createdAt.asc'),
+    chat: async ids => { const out = {}, parts = []; for (let i = 0; i < ids.length; i += 20) parts.push(ids.slice(i, i + 20));
       let k = 0; const worker = async () => { while (k < parts.length) { const p = parts[k++];
-        const rows = await page('/rest/v1/docs?col=eq.chat&select=id,d:data->>deal,ty:data->>type,dir:data->>dir,at:data->>at,talk:data->call->>talk,sys:data->>sys&data->>deal=in.(' + p.map(encodeURIComponent).join(',') + ')');
+        const rows = await byOffset('Переписка', '/rest/v1/docs?col=eq.chat&select=id,d:data->>deal,ty:data->>type,dir:data->>dir,at:data->>at,talk:data->call->>talk,sys:data->>sys&data->>deal=in.(' + p.map(encodeURIComponent).join(',') + ')', 'data->>deal.asc');
         rows.forEach(r => { (out[r.d] = out[r.d] || []).push(r); }); } };
       await Promise.all(Array.from({ length: 6 }, worker)); return out; }
   };
