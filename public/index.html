@@ -998,7 +998,7 @@ body.rail-min .drawer.page{left:0}
 .composer .crow .lbl{display:inline-flex;align-items:center;gap:4px;padding-left:7px;padding-right:7px;font-weight:700;color:var(--muted);white-space:nowrap}
 .composer .crow .lbl.first{margin-left:auto}
 .cmode-cur .cm-s{font-weight:600;opacity:.85;max-width:330px;overflow:hidden;text-overflow:ellipsis}
-.cmode-cur.on.im{background:#EEE9FB;color:#5B3FC4}
+.cmode-cur.on.im{background:var(--surface);color:var(--fg);border-color:#5B3FC4}
 .cmode-pop .cm-i{display:flex;flex-direction:column;line-height:1.25}.cmode-pop .cm-i small{font-weight:500;color:var(--muted);font-size:12px}
 .cmode-pop .cm-ar{margin-left:auto;color:var(--muted)}
 .cmode-pop .cm-ic{width:22px;display:inline-flex;justify-content:center;flex:none}
@@ -1060,7 +1060,7 @@ body.rail-min .drawer.page{left:0}
 .cmode-dd{position:relative}
 .cmode-dd>summary{list-style:none}.cmode-dd>summary::-webkit-details-marker{display:none}
 .cmode-cur{display:inline-flex;align-items:center;gap:6px;font-weight:800;padding:6px 11px;border-radius:6px;color:var(--muted);cursor:pointer;border:1px solid var(--line);white-space:nowrap}
-.cmode-cur.on{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.cmode-cur.on{background:var(--surface);color:var(--fg);border:1.5px solid var(--fg)}
 .cmode-arr{font-size:11px;opacity:.8}
 .cmode-pop{position:absolute;z-index:30;bottom:calc(100% + 6px);left:0;min-width:190px;display:flex;flex-direction:column;padding:6px;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 30px rgba(0,0,0,.2)}
 .ctabs .cmode-pop button{display:flex;align-items:center;gap:8px;text-align:left;padding:9px 10px;border-radius:7px;color:var(--fg);font-weight:700}
@@ -1369,6 +1369,7 @@ table.perm select{font-weight:700;height:32px}
 .fz-v{text-align:right;font-size:17px}.fz-p{text-align:right;color:var(--muted);font-weight:700}.fz-next{color:var(--fg)}
 .fz-scroll{overflow-x:auto}
 .fz-tabs{display:flex;gap:8px;flex-wrap:wrap}
+.fz-period{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}.fz-period .fz-year{width:96px!important;flex:none;font-weight:800}.fz-mon button[disabled]{opacity:.35;cursor:default}
 .fz-mn{border:0;background:none;padding:0;font:inherit;font-weight:800;color:var(--accent);cursor:pointer;white-space:nowrap}.fz-mn:hover{text-decoration:underline}
 .fz-mgr>header{display:flex;align-items:center;gap:12px}.fz-mgr>header h2{margin:0}
 .fz-mstats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
@@ -1420,7 +1421,7 @@ table.perm select{font-weight:700;height:32px}
 :root[data-theme="dark"] .dhead{background:#0F141A}
 :root[data-theme="dark"] .cpick .pk-d:hover,:root[data-theme="dark"] .cpick .pk-m:hover,:root[data-theme="dark"] .cpick .pk-m.on,:root[data-theme="dark"] .cpick .pk-d.open{background:#2A2540}
 :root[data-theme="dark"] .cpick .pk-d.open,:root[data-theme="dark"] .cpick .pk-all{color:#B9A8FF}
-:root[data-theme="dark"] .cmode-cur.on.im{background:#2A2540;color:#C9BBFF}
+:root[data-theme="dark"] .cmode-cur.on.im{background:var(--surface);color:var(--fg);border-color:#9D86FF}
 :root[data-theme="dark"] .cpick .pk-b{background:#173424;color:#7FE0A0}
 :root[data-theme="dark"] .dwid-panel{background:var(--surface)}
 @media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .cpick .pk-d:hover,:root:not([data-theme="light"]) .cpick .pk-m:hover,:root:not([data-theme="light"]) .cpick .pk-m.on,:root:not([data-theme="light"]) .cpick .pk-d.open{background:#2A2540} :root:not([data-theme="light"]) .cpick .pk-d.open,:root:not([data-theme="light"]) .cpick .pk-all{color:#B9A8FF} :root:not([data-theme="light"]) .cmode-cur.on.im{background:#2A2540;color:#C9BBFF} :root:not([data-theme="light"]) .cpick .pk-b{background:#173424;color:#7FE0A0} :root:not([data-theme="light"]) .dwid-panel{background:var(--surface)} }
@@ -2846,9 +2847,13 @@ const fzCell=(n,t,title,ids)=>'<td class="r">'+fzLink(n,title,ids)+(t!=null?'<sm
 // Возраст заявки на момент оплаты: в каком месяце была заявка относительно месяца оплаты
 const FZ_AGE=[['Этот месяц',0,0],['Прошлый месяц',1,1],['2–3 месяца назад',2,3],['4–6 месяцев назад',4,6],['7–12 месяцев назад',7,12],['Больше года назад',13,9999]];
 const fzAge=(k,c)=>{ if(!c) return 5; const d=new Date(c), [y,m]=k.split('-').map(Number); const n=(y-d.getFullYear())*12+(m-1-d.getMonth()); return FZ_AGE.findIndex(([,a,b])=>n>=a&&n<=b) };
-function vRepFunnel(){ const now=fzKey(new Date()), k=S.fzMonth||now, months=[0,-1,-2,-3,-4,-5].map(n=>fzShift(now,n));
+const FZ_MON=['Янв','Фев','Март','Апр','Май','Июнь','Июль','Авг','Сент','Окт','Нояб','Дек'];
+function fzPeriodPick(k,now){ const [y]=k.split('-').map(Number), [ny]=now.split('-').map(Number), years=[]; for(let i=ny;i>=Math.min(2023,y);i--) years.push(i);
+  return '<div class="fz-period"><select class="inp fz-year" data-a="fz-year" aria-label="Год">'+years.map(v=>'<option value="'+v+'"'+(v===y?' selected':'')+'>'+v+'</option>').join('')+'</select><div class="seg fz-mon">'+
+    FZ_MON.map((l,i)=>{ const m=y+'-'+String(i+1).padStart(2,'0'); return '<button data-a="fz-month" data-v="'+m+'" aria-pressed="'+(m===k)+'"'+(m>now?' disabled':'')+'>'+l+'</button>' }).join('')+'</div></div>' }
+function vRepFunnel(){ const now=fzKey(new Date()), k=S.fzMonth||now;
   const c=fzGet(k), D=c.rows?c:null, prev=fzGet(fzShift(k,-1),true), PD=fzGet(k,'paid');
-  let h='<div class="vh"><h1>Воронка продаж</h1><div class="seg">'+months.slice().reverse().map(m=>'<button data-a="fz-month" data-v="'+m+'" aria-pressed="'+(m===k)+'">'+fzName(m,true)+'</button>').join('')+'</div></div>';
+  let h='<div class="vh"><h1>Воронка продаж</h1>'+fzPeriodPick(k,now)+'</div>';
   h+='<p class="fz-sub">Менеджеры отдела продаж, воронка «Brocs», <b>'+esc(fzName(k).toLowerCase())+'</b>. Нажмите на любую синюю цифру или имя менеджера — откроется список сделок.</p>';
   if(!D) return h+(c.err?'<p class="notice warn">'+esc(c.err)+'</p>':'<p class="notice">Считаем аналитику… Это занимает до минуты.</p>');
   const all=D.rows||[], sales=fzSales(), srcs=[...new Set(all.filter(x=>sales.includes(x.o)).map(x=>x.src))].sort();
@@ -5480,6 +5485,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='msg-owner'){ saveConfig('messaging',{newOwner:el.value}).then(ok=>{ if(ok) toast(el.value?'Новые сделки из мессенджеров: '+memberName(el.value):'Ответственный за новые сделки не назначается') }) }
   else if(a==='pbx-owner'){ saveConfig('pbx',{owner:el.value}).then(ok=>{ if(ok) toast(el.value?'Ответственный по умолчанию: '+memberName(el.value):'Ответственный по умолчанию не назначается') }) }
   else if(a==='ev-set'){ S[el.dataset.k]=el.value; render(true) }
+  else if(a==='fz-year'){ const y=el.value, cur=fzKey(new Date()), m=(S.fzMonth||cur).split('-')[1]; let k=y+'-'+m; if(k>cur) k=cur.startsWith(y)?cur:y+'-12'; S.fzMonth=k>cur?cur:k; S.fzList=null; S.fzMgr=null; render(true) }
   else if(a==='fz-owner'){ S.fzOwner=el.value; S.fzList=null; render(true) }
   else if(a==='fz-src'){ S.fzSrc=el.value; S.fzList=null; render(true) }
   else if(a==='rep-date'){ if(el.value){ if(el.dataset.k==='from') S.repFrom=el.value; else S.repTo=el.value } render(true) }
