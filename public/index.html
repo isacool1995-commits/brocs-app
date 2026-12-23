@@ -738,6 +738,11 @@ body.rail-min .drawer.page{left:0}
 .dhead .dtitle{color:#fff;font-family:'PT Sans',Arial,sans-serif;font-size:24px;font-weight:400;letter-spacing:0}
 .dhead .dtitle:hover,.dhead .dtitle:focus{border-color:rgba(255,255,255,.25);background:rgba(255,255,255,.06)}
 .dhead .dback{color:#cfd8e3}
+/* шапка сделки: стрелка «назад» отдельной строкой сверху, название — от левого края на всю ширину */
+.dhead{position:relative}
+.dhead .dtrow{display:block}
+.dhead .dtrow .dback{position:absolute;top:10px;left:10px;padding:4px 8px;font-size:20px;z-index:1}
+.dhead .dtrow .dtitle{width:calc(100% + 14px);margin:0 -7px}
 .dhead .dmeta{color:#8a9bab;margin-top:-4px;font-size:13px}
 .dhead .tags-row{margin:0}
 .dhead .stg-head{display:block;cursor:pointer;color:#fff;padding:2px 0}
