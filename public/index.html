@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icon-180.png">
-<meta name="theme-color" content="#0E7F74">
+<meta name="theme-color" content="#1F2B37">
+<script>try{var t=localStorage.getItem('broks.theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Брокс">
@@ -20,30 +21,30 @@
 <style>
 /* Layout: тёмная навигационная колонка слева, рабочая область справа; воронка прокручивается вбок внутри себя */
 :root{
-  --bg:#F2F4F6; --surface:#FFFFFF; --surface-2:#E9EDF1; --line:#D8DFE6;
-  --fg:#15212C; --muted:#5C6977; --accent:#0E7F74; --accent-fg:#FFFFFF; --accent-soft:#D7EFEC;
-  --rail:#132230; --rail-2:#1C3042; --rail-fg:#C9D5DF; --rail-hi:#FFFFFF;
+  --bg:#F4F5F7; --surface:#FFFFFF; --surface-2:#EEF1F4; --line:#DFE3E8;
+  --fg:#2B323A; --muted:#7D8790; --accent:#4C8BF5; --accent-fg:#FFFFFF; --accent-soft:#E6EFFE;
+  --rail:#1F2B37; --rail-2:#2C3B4A; --rail-fg:#B8C3CD; --rail-hi:#FFFFFF;
   --ok:#1C8E52; --ok-soft:#DAF1E3; --warn:#B07A0C; --warn-soft:#F7ECD2; --bad:#C63D33; --bad-soft:#F8DEDB;
   --shadow:0 1px 2px rgba(19,34,48,.06),0 4px 14px rgba(19,34,48,.06);
-  --chat:#E9EEEB; --out:#D3F1DF; --in:#FFFFFF; --notebg:#FFF4D2;
-  --font-ui:"Manrope",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --chat:#EDF1F5; --out:#DDF3E1; --in:#FFFFFF; --notebg:#FFF6D6;
+  --font-ui:"PT Sans",Arial,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --font-brand:"Unbounded","Manrope",system-ui,sans-serif;
   --r:10px;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#0D141B; --surface:#141E28; --surface-2:#1A2632; --line:#263443;
-  --fg:#E4EBF1; --muted:#90A0AF; --accent:#33B5A6; --accent-fg:#06201D; --accent-soft:#163A37;
-  --rail:#09111A; --rail-2:#14212E; --rail-fg:#A9B8C5; --rail-hi:#FFFFFF;
-  --ok:#47C485; --ok-soft:#173528; --warn:#E0AE45; --warn-soft:#3A2F15; --bad:#F0736A; --bad-soft:#3E1D1B;
-  --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25); color-scheme:dark;
-  --chat:#0F1820; --out:#16402F; --in:#1C2833; --notebg:#3A3118}}
+  --bg:#161B22; --surface:#1E242C; --surface-2:#262E38; --line:#333D49;
+  --fg:#E8EDF2; --muted:#9BA7B3; --accent:#5C9BFF; --accent-fg:#0B1626; --accent-soft:#1D2F4A;
+  --rail:#10151B; --rail-2:#1B232D; --rail-fg:#A8B4BF; --rail-hi:#FFFFFF;
+  --ok:#4CC274; --ok-soft:#173424; --warn:#E7B44A; --warn-soft:#3A2F15; --bad:#FF7A70; --bad-soft:#3E1D1B;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 6px 18px rgba(0,0,0,.3); color-scheme:dark;
+  --chat:#141920; --out:#1D3B2A; --in:#232B35; --notebg:#3A3218}}
 :root[data-theme="dark"]{
-  --bg:#0D141B; --surface:#141E28; --surface-2:#1A2632; --line:#263443;
-  --fg:#E4EBF1; --muted:#90A0AF; --accent:#33B5A6; --accent-fg:#06201D; --accent-soft:#163A37;
-  --rail:#09111A; --rail-2:#14212E; --rail-fg:#A9B8C5; --rail-hi:#FFFFFF;
-  --ok:#47C485; --ok-soft:#173528; --warn:#E0AE45; --warn-soft:#3A2F15; --bad:#F0736A; --bad-soft:#3E1D1B;
-  --shadow:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25); color-scheme:dark;
-  --chat:#0F1820; --out:#16402F; --in:#1C2833; --notebg:#3A3118}
+  --bg:#161B22; --surface:#1E242C; --surface-2:#262E38; --line:#333D49;
+  --fg:#E8EDF2; --muted:#9BA7B3; --accent:#5C9BFF; --accent-fg:#0B1626; --accent-soft:#1D2F4A;
+  --rail:#10151B; --rail-2:#1B232D; --rail-fg:#A8B4BF; --rail-hi:#FFFFFF;
+  --ok:#4CC274; --ok-soft:#173424; --warn:#E7B44A; --warn-soft:#3A2F15; --bad:#FF7A70; --bad-soft:#3E1D1B;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 6px 18px rgba(0,0,0,.3); color-scheme:dark;
+  --chat:#141920; --out:#1D3B2A; --in:#232B35; --notebg:#3A3218}
 
 *{box-sizing:border-box}
 body{margin:0}
@@ -59,7 +60,7 @@ body{margin:0}
 .lg-msg.ok{color:var(--ok)}
 [hidden]{display:none!important}
 html,body{height:100%}
-body{background:var(--bg);color:var(--fg);font-family:var(--font-ui);font-size:14px;line-height:1.45}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-ui);font-size:15px;line-height:1.5;letter-spacing:.1px}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -1005,7 +1006,7 @@ body.rail-min .drawer.page{left:0}
 .cpick .pk-ch{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:4px 8px 8px}
 .cpick .pk-o{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;border-radius:9px;border:1px solid transparent;margin-bottom:4px;background:transparent;cursor:pointer;color:var(--fg)}
 .cpick .pk-o:hover{background:var(--surface-2)}
-.cpick .pk-o.on{border-color:var(--accent);background:#F1F8F7}
+.cpick .pk-o.on{border-color:var(--accent);background:var(--accent-soft)}
 .cpick .pk-o .r{width:16px;height:16px;border-radius:50%;border:2px solid var(--line);flex:none}
 .cpick .pk-o.on .r{border:5px solid var(--accent)}
 .cpick .pk-o b{font-weight:700;display:block}.cpick .pk-o small{display:block;color:var(--muted);font-size:12px}
@@ -1265,6 +1266,16 @@ table.perm select{font-weight:700;height:32px}
   .inp,input,select,textarea{font-size:16px}
 }
 @media (prefers-reduced-motion: no-preference){.drawer{animation:slide .18s ease-out}@keyframes slide{from{transform:translateX(24px);opacity:.6}}}
+/* Ночная тема: участки с заданным цветом */
+:root[data-theme="dark"] .dhead{background:#0F141A}
+:root[data-theme="dark"] .cpick .pk-d:hover,:root[data-theme="dark"] .cpick .pk-m:hover,:root[data-theme="dark"] .cpick .pk-m.on,:root[data-theme="dark"] .cpick .pk-d.open{background:#2A2540}
+:root[data-theme="dark"] .cpick .pk-d.open,:root[data-theme="dark"] .cpick .pk-all{color:#B9A8FF}
+:root[data-theme="dark"] .cmode-cur.on.im{background:#2A2540;color:#C9BBFF}
+:root[data-theme="dark"] .cpick .pk-b{background:#173424;color:#7FE0A0}
+:root[data-theme="dark"] .dwid-panel{background:var(--surface)}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .cpick .pk-d:hover,:root:not([data-theme="light"]) .cpick .pk-m:hover,:root:not([data-theme="light"]) .cpick .pk-m.on,:root:not([data-theme="light"]) .cpick .pk-d.open{background:#2A2540} :root:not([data-theme="light"]) .cpick .pk-d.open,:root:not([data-theme="light"]) .cpick .pk-all{color:#B9A8FF} :root:not([data-theme="light"]) .cmode-cur.on.im{background:#2A2540;color:#C9BBFF} :root:not([data-theme="light"]) .cpick .pk-b{background:#173424;color:#7FE0A0} :root:not([data-theme="light"]) .dwid-panel{background:var(--surface)} }
+:root[data-theme="dark"] .feedwrap.wa-mode,:root[data-theme="dark"] .feedwrap.wa-mode .ftasks{background:#12171D}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]) .dhead{background:#0F141A} :root:not([data-theme="light"]) .feedwrap.wa-mode,:root:not([data-theme="light"]) .feedwrap.wa-mode .ftasks{background:#12171D} }
 /* Виджеты сделки: вместо третьей колонки — круглая кнопка в правом верхнем углу ленты, чат на всю ширину */
 .drawer.page .dbody{grid-template-columns:minmax(0,390px) minmax(0,1fr);position:relative}
 .drawer.page .dwid{display:flex;position:absolute;right:18px;top:12px;z-index:25;background:transparent;border:0;padding:0;overflow:visible;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
@@ -1287,6 +1298,7 @@ table.perm select{font-weight:700;height:32px}
     <button type="button" class="bell" id="aiNav" data-a="ai-toggle" title="ИИ-помощник" hidden><span aria-hidden="true">✨</span><span class="lbl">Помощник</span></button>
     <button type="button" class="bell sipbtn" id="sipBtn" data-a="sip-open" hidden></button>
     <button type="button" class="bell" id="bell" data-a="ntf-toggle" aria-expanded="false" hidden></button>
+    <button type="button" class="bell" id="themeBtn" data-a="theme-cycle" title="Тема: как в Windows → дневная → ночная"><span aria-hidden="true" id="themeIc">🌗</span><span class="lbl" id="themeLbl">Тема: как в Windows</span></button>
     <div class="rail-foot" id="railfoot"></div>
     <button type="button" class="rail-tgl" id="railTgl" data-a="rail-toggle" aria-label="Свернуть меню" title="Свернуть меню"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg><span class="lbl">Свернуть меню</span></button>
   </aside>
@@ -4038,6 +4050,12 @@ function lastWaFrom(dealId){ const ours=waNumbers(); if(ours.length<2) return ''
   return cs[0]?normPhone(cs[0].from):'' }
 // Зелёная кнопка поля сообщения: режим и кому пишем («WhatsApp · Диана · с +7 705…», «Сотруднику · Алина · Отдел регистрации»)
 const CH_LABEL={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'};
+// Тема: как в Windows (auto), дневная (light), ночная (dark) — у каждого сотрудника своя, хранится в браузере
+const THEME_NAMES={auto:'как в Windows',light:'дневная',dark:'ночная'};
+function themeGet(){ let t='auto'; try{ t=localStorage.getItem('broks.theme')||'auto' }catch(e){} return THEME_NAMES[t]?t:'auto' }
+function themeApply(){ const t=themeGet(), r=document.documentElement; if(t==='auto') r.removeAttribute('data-theme'); else r.setAttribute('data-theme',t);
+  const ic=document.getElementById('themeIc'), lb=document.getElementById('themeLbl'); if(ic) ic.textContent=t==='dark'?'🌙':t==='light'?'☀':'🌗'; if(lb) lb.textContent='Тема: '+THEME_NAMES[t] }
+themeApply();
 function cmodeMode(){ return ['wa','note','im','task','tpl'].find(k=>{ const p=$('#cp-'+k); return p&&!p.hidden })||'wa' }
 function cmodeRefresh(){ const o=S.overlay, cur=$('#cmodeCur'); if(!o||!cur||o.isNew) return; const d=S.deals[o.id]; if(!d) return; const m=cmodeMode();
   cur.classList.toggle('im',m==='im');
@@ -4957,6 +4975,7 @@ const A={
   'df-reset':()=>{ S.dfDraft=S.view==='tasks'?tfBlank(''):dfPresetVals('open'); dfDraw() },
   'tf-clear':()=>{ tfSet(tfBlank('')); render(true) },
   'df-clear':()=>{ dfSet(dfPresetVals('open')); S.q=''; $('#q').value=''; render(true) },
+  'theme-cycle':()=>{ const cur=themeGet(), next=cur==='auto'?'light':cur==='light'?'dark':'auto'; try{ localStorage.setItem('broks.theme',next) }catch(e){} themeApply(); toast('Тема: '+THEME_NAMES[next]) },
   'rail-toggle':()=>{ if(document.body.classList.contains('deal-open')&&innerWidth>760){ document.body.classList.toggle('rail-open'); return } setRailMin(!document.body.classList.contains('rail-min'),true) },
   'ntf-toggle':()=>ntfToggle(!S.ntfOpen),
   'ntf-close':()=>ntfToggle(false),
