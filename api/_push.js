@@ -46,6 +46,16 @@ async function sendPush(uids, payload) {
 async function notifyDeal(dealId, deal, payload) {
   try {
     const to = [...new Set([deal && deal.owner].concat(deal && Array.isArray(deal.parts) ? deal.parts : []).filter(Boolean))];
+    // Клиент написал или пропущенно позвонил в успешно реализованную сделку — сообщаем ещё и всему отделу ответственного:
+    // ответственный за старую сделку может быть не на месте или без включённых уведомлений.
+    if (deal && deal.stage === 'won' && deal.owner && payload && (payload.kind === 'msg' || payload.kind === 'call')) {
+      const ow = await sb('/rest/v1/docs?col=eq.members&select=data->>dept&id=eq.' + encodeURIComponent(deal.owner));
+      const dept = Array.isArray(ow.body) && ow.body[0] && ow.body[0].dept;
+      if (dept) {
+        const ms = await sb('/rest/v1/docs?col=eq.members&select=id,data->>blocked&data->>dept=eq.' + encodeURIComponent(dept));
+        (Array.isArray(ms.body) ? ms.body : []).forEach(m => { if (m.blocked !== 'true' && !to.includes(m.id)) to.push(m.id); });
+      }
+    }
     if (!to.length) return 0;
     return await sendPush(to,Object.assign({ url: '/#deals?o=deal:' + dealId, tag: 'deal-' + dealId }, payload));
   } catch (e) { return 0; }

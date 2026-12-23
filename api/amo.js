@@ -93,7 +93,7 @@ async function importStructure() {
   cf.forEach(f => {
     const ex = L.find(x => x.amoId === f.id) || L.find(x => norm(x.name) === norm(f.name) && !x.amoId);
     const type = TYPE[f.type] || 'text', options = (f.enums || []).map(e => String(e.value));
-    if (ex) { ex.amoId = f.id; if (HAS(type) && options.length) ex.options = Array.from(new Set([...(ex.options || []), ...options])); fieldMap[f.id] = ex.id; return; }
+    if (ex) { ex.amoId = f.id; if (HAS(type) && options.length) ex.options = Array.from(new Set([...(ex.options || []), ...options.map(alias)])); fieldMap[f.id] = ex.id; return; }
     const id = 'f_amo_' + f.id;
     L.push({ id, name: String(f.name).trim(), type, options: HAS(type) ? options : [], amoId: f.id, hidden: HIDDEN_FIELD.test(String(f.name).trim()) });
     fieldMap[f.id] = id;
@@ -106,6 +106,9 @@ async function importStructure() {
 }
 const HAS = t => t === 'select' || t === 'multiselect';
 
+// Одинаковые по смыслу варианты из amoCRM записываем одним (в amoCRM «Выбрал других», у нас «Выбрали других»)
+const VAL_ALIAS = { 'выбрал других': 'Выбрали других' };
+const alias = v => typeof v === 'string' && VAL_ALIAS[norm(v)] ? VAL_ALIAS[norm(v)] : v;
 function cfValues(entity, fieldMap) {
   const f = {}, extra = {};
   (entity.custom_fields_values || []).forEach(v => {
@@ -115,6 +118,7 @@ function cfValues(entity, fieldMap) {
     let val = v.field_type === 'multiselect' ? vals.map(String) : vals[0];
     if (/date|birthday/.test(v.field_type || '')) val = typeof val === 'number' ? iso(val).slice(0, 10) : String(val).slice(0, 10);
     if (v.field_type === 'checkbox') val = !!val;
+    val = Array.isArray(val) ? val.map(alias) : alias(val);
     if (id) f[id] = val; else extra[v.field_name] = Array.isArray(val) ? val.join(', ') : val;
   });
   return { f, extra };
@@ -344,7 +348,7 @@ async function importLeads(query, st, users) {
   leads.forEach(l => {
     const { f } = cfValues(l, st.fieldMap);
     const lr = l._embedded.loss_reason && l._embedded.loss_reason[0];
-    if (lr && lostField && !f[lostField]) f[lostField] = lr.name;
+    if (lr && lostField && !f[lostField]) f[lostField] = alias(lr.name);
     const mainC = (l._embedded.contacts || []).find(c => c.is_main) || (l._embedded.contacts || [])[0];
     const co = (l._embedded.companies || [])[0];
     const stage = st.stageMap[l.status_id] || (l.status_id === 142 ? WON : l.status_id === 143 ? LOST : '');
@@ -756,7 +760,7 @@ async function resyncPage(from, page, lim, force, fill) {
       if (ch) { out.filled++; changed = true; }
     } else if (l.updated_at * 1000 > new Date(h.data.updatedAt || h.updated_at).getTime() + 1000) {
       const { f } = cfValues(l, st.fieldMap);
-      const lr = l._embedded.loss_reason && l._embedded.loss_reason[0]; if (lr && lostField && !f[lostField]) f[lostField] = lr.name;
+      const lr = l._embedded.loss_reason && l._embedded.loss_reason[0]; if (lr && lostField && !f[lostField]) f[lostField] = alias(lr.name);
       const cs = l._embedded.contacts || [], mainC = cs.find(c => c.is_main) || cs[0], co = (l._embedded.companies || [])[0];
       const stage = st.stageMap[l.status_id] || (l.status_id === 142 ? WON : l.status_id === 143 ? LOST : 's' + l.status_id);
       const extra = cs.filter(c => c !== mainC).map(c => 'ac' + c.id), keep = (d.contacts || []).filter(c => !extra.includes(c) && c !== (mainC && 'ac' + mainC.id));
@@ -1189,6 +1193,26 @@ module.exports = async (req, res) => {
       const got = list(await amo('leads?limit=40&page=' + page + '&order[id]=asc&with=contacts&filter[created_at][from]=' + from), 'leads');
       if (!got.length) return res.json({ ok: true, page, got: 0, done: true });
       return res.json(Object.assign({ ok: true, page, got: got.length, done: got.length < 40 }, await importFresh(got, st, um, names)));
+    }
+    if (a === 'field-merge') {
+      // Заменить вариант поля сделки во всех сделках (from → to) и убрать from из списка вариантов; dry=1 — только посчитать
+      const field = String(req.query.field || ''), from = String(req.query.from || ''), to = String(req.query.to || ''), dry = req.query.dry === '1';
+      if (!/^f_[a-z0-9_]+$/i.test(field) || !from || !to) return res.status(400).json({ error: 'Нужны field, from, to' });
+      const rows = []; let after = '', seen = 0;
+      for (;;) {
+        const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&order=id&limit=1000' + (after ? '&id=gt.' + encodeURIComponent(after) : '') + '&data->f->>' + field + '=eq.' + encodeURIComponent(from));
+        if (!r.ok) throw new Error('База: ' + r.status);
+        const b = Array.isArray(r.body) ? r.body : []; seen += b.length;
+        b.forEach(x => rows.push({ col: 'deals', id: x.id, data: Object.assign({}, x.data, { f: Object.assign({}, x.data.f, { [field]: to }) }) }));
+        if (b.length < 1000) break; after = b[b.length - 1].id;
+      }
+      const cfg = (await getDoc('config', 'dealfields')) || {}, list = Array.isArray(cfg.list) ? cfg.list : [], fd = list.find(x => x.id === field);
+      const hadOpt = !!(fd && Array.isArray(fd.options) && fd.options.includes(from));
+      if (!dry) {
+        if (rows.length) await bulk(rows);
+        if (hadOpt) { fd.options = fd.options.filter(o => o !== from); if (!fd.options.includes(to)) fd.options.push(to); await putDoc('config', 'dealfields', Object.assign({}, cfg, { list })); }
+      }
+      return res.json({ ok: true, dry, deals: seen, option: hadOpt });
     }
     if (a === 'events-deal') {
       const id = String(req.query.deal || '').replace(/^a/, ''); if (!/^\d+$/.test(id)) return res.status(400).json({ error: 'Нужен номер сделки amoCRM' });

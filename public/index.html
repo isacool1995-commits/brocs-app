@@ -1286,6 +1286,48 @@ table.perm select{font-weight:700;height:32px}
 .cpick .pk-m .av{width:22px;height:22px;font-size:10px}
 .cpick .pk-all{padding:6px 12px 7px 32px;font-size:12px}
 .cmode-pop .cm-i{font-size:13px}.cmode-pop .cm-i small{font-size:11.5px}
+/* Телефон: меню выезжает сбоку по ☰ (вместо полосы внизу), окна выбора — лист снизу, кнопки под полем — столбиком */
+.m-burger,.m-back{display:none}
+@media (max-width:640px){
+  .m-burger{display:inline-grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg);font-size:20px;cursor:pointer}
+  .rail{position:fixed!important;top:0!important;bottom:0!important;left:0!important;right:auto!important;width:min(280px,82vw)!important;height:100dvh!important;z-index:70!important;flex-direction:column!important;align-items:stretch!important;gap:14px!important;padding:16px 12px calc(16px + env(safe-area-inset-bottom,0px))!important;overflow-y:auto!important;overflow-x:hidden!important;transform:translateX(-105%);transition:transform .22s ease;box-shadow:8px 0 30px rgba(0,0,0,.3)!important}
+  body.m-menu .rail{transform:none}
+  .m-back{display:block;position:fixed;inset:0;z-index:65;background:rgba(10,16,24,.45);opacity:0;pointer-events:none;transition:opacity .22s}
+  body.m-menu .m-back{opacity:1;pointer-events:auto}
+  .rail .brand{display:flex!important;padding:0 4px!important}.rail .brand>span{display:flex!important;flex-direction:column}
+  .rail .nav{flex-direction:column!important;flex:none!important;gap:2px!important}
+  .rail .nav a,.rail .bell{flex:none!important;width:auto!important;min-width:0!important;flex-direction:row!important;justify-content:flex-start!important;gap:11px!important;padding:10px 12px!important;font-size:15px!important}
+  .rail .nav a span.lbl,.rail .bell .lbl{display:inline!important;font-size:15px!important}
+  .rail .nav a[aria-current="page"]{box-shadow:inset 3px 0 0 var(--accent)!important}
+  .rail .rail-foot{display:block!important}
+  .content{padding-bottom:calc(20px + env(safe-area-inset-bottom,0px))!important}
+  .ai-fab{bottom:calc(16px + env(safe-area-inset-bottom,0px))!important}
+  .toast{bottom:calc(16px + env(safe-area-inset-bottom,0px))!important}
+  #callBar,.ntf-pop,.dropbar{bottom:calc(16px + env(safe-area-inset-bottom,0px))!important}
+  /* окна выбора номеров и сотрудников — лист снизу экрана, одна колонка */
+  .cpick{position:fixed!important;left:0!important;right:0!important;bottom:0!important;top:auto!important;width:auto!important;max-height:72dvh;border-radius:14px 14px 0 0!important;z-index:95!important;padding-bottom:env(safe-area-inset-bottom,0px)}
+  .cpick .pk-cols{grid-template-columns:1fr!important;width:auto!important}
+  .cpick .pk-col+.pk-col{border-left:0!important;border-top:1px solid var(--line)}
+  .cpick.staff{width:auto!important}
+  .cpick{max-height:60dvh!important;font-size:13px}
+  .cpick .pk-col{padding:4px 6px!important}
+  .cpick .pk-ch{padding:4px 6px 3px!important;font-size:10.5px!important}
+  .cpick .pk-o{padding:5px 8px!important;margin-bottom:1px!important;gap:8px!important;font-size:13px!important}
+  .cpick .pk-o b{display:inline!important}.cpick .pk-o small{display:inline!important;margin-left:6px;font-size:11.5px!important}
+  .cpick .pk-o .r{width:14px!important;height:14px!important}
+  .cpick .pk-chips{padding:2px 6px 6px!important}
+  .cpick .pk-f{padding:6px 12px!important;font-size:12px!important}
+  /* кнопки под полем сообщения: сверху «режим» и «Отправить», ниже инструменты столбиком */
+  .composer{grid-template-columns:minmax(0,1fr)!important}
+  .composer>.ctabs{grid-row:3!important;grid-column:1!important}
+  .composer>.cpane>.crow:not([id]){grid-column:1!important;grid-row:4!important}
+  .composer .crow.wa-row,.composer .cpane>.crow:not([id]){display:grid!important;grid-template-columns:1fr!important;gap:2px!important}
+  .composer .crow.wa-row>.btn.wa,.composer .cpane>.crow:not([id])>.btn.primary{width:100%;justify-content:center;height:38px;margin-bottom:4px}
+  .composer .crow .lbl,.composer .crow .lbl.first{margin-left:0!important;justify-content:flex-start;width:100%;height:32px;padding-left:8px!important}
+  .composer .crow .lx{display:inline!important}.composer .crow .lxs{display:none!important}
+  .ctabs .cmode-cur{width:100%;justify-content:flex-start}
+  .ctabs .cmode-cur .cm-s{display:inline!important;max-width:none!important}
+}
 /* Ночная тема: участки с заданным цветом */
 :root[data-theme="dark"] .dhead{background:#0F141A}
 :root[data-theme="dark"] .cpick .pk-d:hover,:root[data-theme="dark"] .cpick .pk-m:hover,:root[data-theme="dark"] .cpick .pk-m.on,:root[data-theme="dark"] .cpick .pk-d.open{background:#2A2540}
@@ -1326,8 +1368,10 @@ table.perm select{font-weight:700;height:32px}
     <div class="rail-foot" id="railfoot"></div>
     <button type="button" class="rail-tgl" id="railTgl" data-a="rail-toggle" aria-label="Свернуть меню" title="Свернуть меню"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg><span class="lbl">Свернуть меню</span></button>
   </aside>
+  <div class="m-back" data-a="m-menu" aria-hidden="true"></div>
   <div class="main">
     <div class="top">
+      <button type="button" class="m-burger" data-a="m-menu" aria-label="Меню" title="Меню">☰</button>
       <div class="search">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="q" type="search" placeholder="Поиск по сделкам, контактам, задачам" aria-label="Поиск" autocomplete="off">
@@ -1889,7 +1933,7 @@ async function restoreOpen(){ const p=S.pendingOpen; if(!p) return;
 window.addEventListener('message',e=>{ if(e.origin!==location.origin||!e.data||!e.data.brocsOpenDeal||!S.me) return; const id=String(e.data.brocsOpenDeal);
   if(!S.deals[id]&&sb) loadDealFull(id).then(()=>{ if(S.deals[id]) openOverlay({kind:'deal',id}); else toast('Сделка недоступна') }); else openOverlay({kind:'deal',id}) });
 window.addEventListener('hashchange',()=>{ readHash(); if(S.pendingOpen&&S.overlay&&S.overlay.id===S.pendingOpen.id) S.pendingOpen=null; render(true) });
-function go(v){ if(S.overlay&&S.overlay.kind==='deal'){ S.overlay=null; $('#overlay').innerHTML='' } if(ovPushed&&!S.overlay){ ovPushed=false; try{ history.replaceState(null,'',location.href) }catch(e){} }
+function go(v){ document.body.classList.remove('m-menu'); if(S.overlay&&S.overlay.kind==='deal'){ S.overlay=null; $('#overlay').innerHTML='' } if(ovPushed&&!S.overlay){ ovPushed=false; try{ history.replaceState(null,'',location.href) }catch(e){} }
   S.view=v; render(true); syncHash(); window.scrollTo(0,0) }
 
 // ---------- отрисовка ----------
@@ -4400,7 +4444,10 @@ function ntfSetRead(keys){ const r=ntfRead(), t=now(); keys.forEach(k=>{ if(k) r
 // Не прочитано ли уведомление
 // Непрочитанные — у каждого свои: у ответственного и участников свой счётчик в сделке (un_<id>, его увеличивает сервер),
 // у остальных (и в старых сделках, где своего счётчика ещё нет) — общий unread, пока сам не открыл сделку после последнего сообщения
-function myUnread(d,id){ if(!d) return 0; const k='un_'+S.me; if(k in d) return Number(d[k])||0; if(!myDeal(d)) return 0;
+// Успешно реализованная сделка сотрудника моего отдела: о сообщениях клиента в ней сообщаем всему отделу
+function deptWon(d){ if(!d||d.stage!=='won'||!d.owner) return false; const me=S.members[S.me], ow=S.members[d.owner]; return !!(me&&me.dept&&ow&&ow.dept===me.dept) }
+const ntfDeal=d=>myDeal(d)||deptWon(d);
+function myUnread(d,id){ if(!d) return 0; const k='un_'+S.me; if(k in d) return Number(d[k])||0; if(!ntfDeal(d)) return 0;
   const n=Number(d.unread)||0; if(!n) return 0; const r=ntfRead()['d:'+(id||d.id)]; return r&&r>=String(d.lastMsgAt||'')?0:n }
 const dealMine=d=>!!d&&(d.owner===S.me||(Array.isArray(d.parts)&&d.parts.includes(S.me)));
 // Прочитал сделку: у себя в браузере и свой счётчик в базе. Чужие счётчики и общий не трогаем.
@@ -4437,7 +4484,7 @@ const ntfKindsLabel=()=>{ const ks=ntfKinds(); return !ks.length||ks.length>=NTF
 function notifications(fk){ fk=fk||'all'; if(!S.me) return []; const ck='_ntf_'+fk; if(VIS[ck]) return VIS[ck]; const out=[], since=new Date(Date.now()-NTF_DAYS*864e5).toISOString(), nowIso=now();
   // Сообщения и пропущенные звонки клиента — одной строкой на сделку: последнее событие и время всех (для счётчика новых)
   const byDeal={};
-  for(const id in S.chat){ const c=S.chat[id]; if(c.dir==='in'&&c.at&&c.at>=since&&(c.type!=='call'||(c.call||{}).missed)&&myDeal(S.deals[c.deal])){
+  for(const id in S.chat){ const c=S.chat[id]; if(c.dir==='in'&&c.at&&c.at>=since&&(c.type!=='call'||(c.call||{}).missed)&&ntfDeal(S.deals[c.deal])){
     const kind=c.type==='call'?'call':'msg'; if(fk!=='all'&&fk!==kind) continue;
     const k=c.deal||('c:'+(c.contact||id)), g=byDeal[k]||(byDeal[k]={last:c,ats:[]}); g.ats.push(c.at); if(c.at>g.last.at) g.last=c } }
   Object.values(byDeal).forEach(g=>{ const d=S.deals[g.last.deal]; out.push(Object.assign(chatNtf(g.last),{ats:g.ats,kind:g.last.type==='call'?'call':'msg',key:'d:'+(g.last.deal||''),unread:d?myUnread(d,g.last.deal):0})) });
@@ -4531,7 +4578,7 @@ function ringNtf(v){ if(!v.phone||Date.now()-new Date(v.at)>60000||(SIP.state===
 function ntfLive(n){ const v=n.data||{}; if(n.col==='chat'&&v.type==='call') callEnded({uuid:(v.call||{}).uuid,phone:(v.call||{}).phone});
   if(n.col==='config'&&n.id==='pbx_ring') ringNtf(v);
   else if(n.col==='config'&&n.id==='pbx_end') callEnded(v);
-  else if(n.col==='chat'&&v.dir==='in'&&(v.type!=='call'||(v.call||{}).missed)&&myDeal(S.deals[v.deal])) ntfPopup(chatNtf(v));
+  else if(n.col==='chat'&&v.dir==='in'&&(v.type!=='call'||(v.call||{}).missed)&&ntfDeal(S.deals[v.deal])) ntfPopup(chatNtf(v));
   else if(n.col==='imsg'&&v.to===S.me&&v.by!==S.me) ntfPopup(imNtf(v));
   else if(n.col==='tasks'&&v.owner===S.me&&v.by&&v.by!==S.me) ntfPopup({at:v.createdAt||now(),icon:'📋',title:'Новая задача от '+memberName(v.by),text:v.text,task:n.id,kind:'task'});
   else if(n.col==='deals'){ const last=(v.notes||[]).slice(-1)[0], k=n.id+'|'+(last&&last.at); S.ntfShown=S.ntfShown||{};
@@ -5000,6 +5047,7 @@ const A={
   'tf-clear':()=>{ tfSet(tfBlank('')); render(true) },
   'df-clear':()=>{ dfSet(dfPresetVals('open')); S.q=''; $('#q').value=''; render(true) },
   'theme-cycle':()=>{ const cur=themeGet(), next=cur==='auto'?'light':cur==='light'?'dark':'auto'; try{ localStorage.setItem('broks.theme',next) }catch(e){} themeApply(); toast('Тема: '+THEME_NAMES[next]) },
+  'm-menu':()=>{ document.body.classList.toggle('m-menu') },
   'rail-toggle':()=>{ if(document.body.classList.contains('deal-open')&&innerWidth>760){ document.body.classList.toggle('rail-open'); return } setRailMin(!document.body.classList.contains('rail-min'),true) },
   'ntf-toggle':()=>ntfToggle(!S.ntfOpen),
   'ntf-close':()=>ntfToggle(false),
