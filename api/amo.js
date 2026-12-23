@@ -940,6 +940,7 @@ async function syncOpenPage(after, lim) {
   return out;
 }
 
+let FUNNEL_CACHE = null;
 module.exports = async (req, res) => {
   // Звено цепочки переноса закреплённого: проверяем подпись вместо входа сотрудника.
   if (req.query && req.query.a === 'pins-chain') {
@@ -975,6 +976,23 @@ module.exports = async (req, res) => {
       const n = await savePins(id, pins), m = chats.length ? await saveChats(id, chats) : 0;
       return res.json({ ok: true, pins: n, msgs: m });
     } catch (e) { return res.json({ ok: false, error: e.message }); }
+  }
+  // Аналитика воронки по заявкам периода: руководитель и те, кому открыта аналитика, видят всех, остальные — только свои сделки
+  if (req.query && req.query.a === 'funnel') {
+    if (!me || me.blocked) return res.status(403).json({ error: 'Нет доступа.' });
+    const from = String(req.query.from || ''), to = String(req.query.to || ''), home = String(req.query.pipe || 'main');
+    if (!/^\d{4}-\d\d-\d\dT/.test(from) || !/^\d{4}-\d\d-\d\dT/.test(to) || to <= from) return res.status(400).json({ error: 'Неверный период' });
+    if (new Date(to) - new Date(from) > 93 * 864e5) return res.status(400).json({ error: 'Выберите период до 3 месяцев' });
+    const tok = String(req.headers.authorization || '').replace(/^Bearer /, '');
+    const all = isAdmin(me) || await fetch(URL_ + '/rest/v1/rpc/can_reports', { method: 'POST', headers: { apikey: ANON, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.json()).then(v => v === true).catch(() => false);
+    let owner = all ? String(req.query.owner || '') : user.id;
+    const key = [from, to, home, owner, req.query.lite === '1', req.query.paid === '1'].join('|'); FUNNEL_CACHE = FUNNEL_CACHE || new Map();
+    const hit = FUNNEL_CACHE.get(key); if (hit && Date.now() - hit.at < 180000 && req.query.fresh !== '1') return res.json(Object.assign({ all, cached: true }, hit.v));
+    try {
+      const F = require('./_funnel'); const v = await F.funnel(F.serverSrc(sb), { from, to, home, owner, lite: req.query.lite === '1', paid: req.query.paid === '1' });
+      FUNNEL_CACHE.set(key, { at: Date.now(), v }); if (FUNNEL_CACHE.size > 40) FUNNEL_CACHE.delete(FUNNEL_CACHE.keys().next().value);
+      return res.json(Object.assign({ all }, v));
+    } catch (e) { return res.status(500).json({ error: e.message }); }
   }
   if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
   if (!TOKEN) return res.status(400).json({ error: 'Нет доступа к amoCRM: добавьте AMO_TOKEN в настройках Vercel.' });

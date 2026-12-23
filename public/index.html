@@ -773,6 +773,12 @@ body.rail-min .drawer.page{left:0}
 .ms-opt input{width:16px;height:16px;accent-color:var(--accent);flex:none}
 .fe-row{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:10px}
 .fe-head{display:flex;gap:6px;align-items:center}
+.fe-row:not(.open){padding:6px 10px;gap:0}
+.fe-row.open{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.fe-title{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px;border:0;background:none;padding:6px 4px;font:inherit;text-align:left;cursor:pointer;color:var(--fg)}
+.fe-title b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fe-title small{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.fe-title:hover b{color:var(--accent)}.fe-chev{color:var(--muted)}
+.fe-qh{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--muted);white-space:nowrap;padding:0 6px;cursor:pointer}
 .lf-bar{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .lf-item{display:flex;flex-direction:column;gap:4px;font-size:11.5px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 .lf-item .inp{width:auto;min-width:150px;max-width:240px;text-transform:none;letter-spacing:0;color:var(--fg);font-weight:600}
@@ -1328,6 +1334,75 @@ table.perm select{font-weight:700;height:32px}
   .ctabs .cmode-cur{width:100%;justify-content:flex-start}
   .ctabs .cmode-cur .cm-s{display:inline!important;max-width:none!important}
 }
+/* Окно «Клиент отложил» */
+.pp-t{margin:0;color:var(--muted)}
+.pp-date{display:inline-flex;align-items:center;gap:6px;margin-left:6px;color:var(--muted);font-weight:600}.pp-date .inp{width:auto}
+.pp-why{display:flex;flex-wrap:wrap;gap:6px}
+.pp-note{margin:0;font-size:13px;color:var(--muted)}
+.pa-q{margin:0;line-height:1.5}
+/* Аналитика: воронка продаж */
+.fz{display:flex;flex-direction:column;gap:14px}
+.fz .vh{margin:0}
+.fz-sub{margin:-6px 0 0;color:var(--muted)}
+.fz-filters{display:flex;gap:14px;flex-wrap:wrap;align-items:center}.fz-filters label{display:flex;gap:8px;align-items:center;font-weight:700;color:var(--muted)}.fz-filters .inp{min-width:190px}
+.fz-me{font-weight:700;color:var(--muted)}
+.fz-tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
+.fz-tiles .up{color:#1FA463;font-weight:800}.fz-tiles .dn{color:#D64545;font-weight:800}
+.fz-n{border:0;background:none;padding:0;font:inherit;font-weight:800;color:var(--accent);cursor:pointer}.fz-n:hover{text-decoration:underline}
+.fz-z{color:var(--muted)}
+.fz-legend{font-size:12.5px;color:var(--muted)}
+.fz-funnel{display:flex;flex-direction:column;gap:6px;padding:12px 16px 16px}
+.fz-step{display:grid;grid-template-columns:minmax(170px,260px) minmax(0,1fr) 64px 56px 64px 70px;gap:12px;align-items:center;padding:6px 0;border-bottom:1px dashed var(--line)}
+.fz-step:last-child{border-bottom:0}
+.fz-lbl{display:flex;flex-direction:column;min-width:0}.fz-lbl small{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fz-track{height:22px;background:var(--surface-2);border-radius:6px;overflow:hidden}.fz-track span{display:block;height:100%;border-radius:6px}
+.fz-v{text-align:right;font-size:17px}.fz-p{text-align:right;color:var(--muted);font-weight:700}.fz-next{color:var(--fg)}
+.fz-scroll{overflow-x:auto}
+.fz-tabs{display:flex;gap:8px;flex-wrap:wrap}
+.fz-mn{border:0;background:none;padding:0;font:inherit;font-weight:800;color:var(--accent);cursor:pointer;white-space:nowrap}.fz-mn:hover{text-decoration:underline}
+.fz-mgr>header{display:flex;align-items:center;gap:12px}.fz-mgr>header h2{margin:0}
+.fz-mstats{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;background:var(--line);border-bottom:1px solid var(--line)}
+.fz-mstats div{background:var(--surface);padding:12px 16px;display:flex;flex-direction:column;gap:2px}.fz-mstats b{font-size:20px}.fz-mstats span{font-size:12px;color:var(--muted)}
+.fz-chips{display:flex;flex-wrap:wrap;gap:6px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.fz-chips button{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font:inherit;font-size:13px;font-weight:700;color:var(--fg);cursor:pointer}
+.fz-chips button b{color:var(--muted);margin-left:4px}
+.fz-chips button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:#fff}.fz-chips button[aria-pressed="true"] b{color:#fff}
+.fz-lscroll{max-height:620px;overflow:auto}.fz-lscroll thead th{position:sticky;top:0;z-index:1}
+.fz-k1 .v{color:#1FA463}.fz-k2 .v{color:var(--accent)}
+@media (max-width:900px){.fz-mstats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fz-tabs button{border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:999px;padding:8px 16px;font:inherit;font-weight:700;font-size:14px;cursor:pointer}
+.fz-tabs button:hover{border-color:var(--accent);color:var(--accent)}
+.fz-tabs button[aria-selected="true"]{background:var(--accent);border-color:var(--accent);color:#fff}
+.fz-t{width:100%;border-collapse:collapse;font-size:14px}
+.fz-t th{font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:800;text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);background:var(--surface-2);white-space:nowrap;vertical-align:bottom}
+.fz-t th small{display:block;text-transform:none;letter-spacing:0;font-weight:600}
+.fz-t td{padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.fz-t tr:last-child td{border-bottom:0}
+.fz-t tbody tr:hover td{background:var(--surface-2)}
+.fz-t .r{text-align:right}
+.fz-t td small{display:block;font-size:11.5px;color:var(--muted);font-weight:600}
+.fz-t .fz-sum td{background:var(--surface-2);border-top:2px solid var(--line)}
+.fz-c td.fz-h{border-left:2px solid var(--surface)}
+.fz-nw{white-space:nowrap}
+.fz-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.fz-tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:2px 8px;background:var(--surface-2);color:var(--muted);white-space:nowrap}
+.fz-tag.ok{background:#E3F6EC;color:#1C8E52}.fz-tag.no{background:#FDECEC;color:#C43D3D}.fz-tag.wait{background:#FFF4D6;color:#9A6B00}.fz-tag.warn{background:#FFEBDD;color:#B45A12}
+.fz-reasons{display:flex;flex-direction:column;padding:6px 16px 10px}
+.fz-r{display:grid;grid-template-columns:minmax(150px,1.1fr) minmax(80px,1fr) 64px;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.fz-r:last-child{border-bottom:0}
+.fz-rn{font-weight:700;min-width:0}.fz-rn small{display:block;font-weight:500;color:var(--muted);font-size:12px}
+.fz-rb{height:10px;background:var(--surface-2);border-radius:5px;overflow:hidden}.fz-rb span{display:block;height:100%;border-radius:5px}
+.fz-rv{text-align:right}.fz-rv small{display:block;color:var(--muted);font-size:11.5px;font-weight:600}
+.fz-tbl td,.fz-tbl th{white-space:nowrap}
+.fz-mini{display:inline-flex;width:140px;height:10px;border-radius:5px;overflow:hidden;background:var(--surface-2);vertical-align:middle;margin-right:8px}.fz-mini i{display:block;height:100%}
+.fz-note{margin:0;padding:10px 16px;color:var(--muted);font-size:13px;border-top:1px solid var(--line)}
+.fz-two{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px;align-items:start}
+.fz-list header{display:flex;justify-content:space-between;align-items:center}
+.fz-li{display:flex;flex-direction:column;max-height:420px;overflow:auto}
+.fz-li a{display:flex;justify-content:space-between;gap:14px;padding:8px 16px;border-top:1px solid var(--line);color:inherit;text-decoration:none}.fz-li a:hover{background:var(--surface-2)}
+.fz-li a span{color:var(--muted);font-size:13px;white-space:nowrap}
+@media (max-width:1100px){.fz-two{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:760px){.fz-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.fz-step{grid-template-columns:minmax(0,1fr) 54px 48px;}.fz-step .fz-track,.fz-step .fz-p:nth-last-child(-n+2){display:none}.fz-li a{flex-direction:column;gap:2px}}
 /* Ночная тема: участки с заданным цветом */
 :root[data-theme="dark"] .dhead{background:#0F141A}
 :root[data-theme="dark"] .cpick .pk-d:hover,:root[data-theme="dark"] .cpick .pk-m:hover,:root[data-theme="dark"] .cpick .pk-m.on,:root[data-theme="dark"] .cpick .pk-d.open{background:#2A2540}
@@ -2037,13 +2112,17 @@ function readFields(){ const out={}, miss=[];
 function drawFieldsEditor(){ const o=S.overlay; if(!o.list) o.list=JSON.parse(JSON.stringify(dealFields()));
   const L=o.list;
   modal('Поля сделки',
-    '<p class="set-hint" style="margin:0">Порядок меняйте, зажав ⠿ слева от поля и перетащив его (колесо мыши прокручивает список). «Скрытое» поле в карточке сделки спрятано под кнопкой «Показать скрытые поля». Эти поля видны в карточке каждой сделки. Название, бюджет, этап, ответственный, клиент и контакт есть всегда. Изменения применятся ко всей команде после «Сохранить».</p>'+
-    (L.length?L.map((f,i)=>'<div class="fe-row" data-fe="'+i+'">'+
-      '<div class="fe-head"><span class="fe-grip" draggable="true" data-fe="'+i+'" title="Зажмите и перетащите" aria-label="Перетащить поле">⠿</span><span class="num" style="color:var(--muted)">'+(i+1)+'</span><input class="inp" id="fe-name-'+i+'" value="'+esc(f.name)+'" maxlength="60" aria-label="Название поля" data-a="fe-sync"><button type="button" class="btn sm ghost" data-a="fe-up" data-i="'+i+'"'+(i?'':' disabled')+' aria-label="Выше">↑</button><button type="button" class="btn sm ghost" data-a="fe-down" data-i="'+i+'"'+(i<L.length-1?'':' disabled')+' aria-label="Ниже">↓</button><button type="button" class="btn sm ghost danger" data-a="fe-del" data-i="'+i+'">Удалить</button></div>'+
-      '<div class="grid2"><label class="f">Тип<select class="inp" id="fe-type-'+i+'" data-a="fe-type" data-i="'+i+'">'+FIELD_TYPES.map(t=>'<option value="'+t[0]+'"'+(t[0]===f.type?' selected':'')+'>'+t[1]+'</option>').join('')+'</select></label>'+
+    '<p class="set-hint" style="margin:0">Нажмите на поле, чтобы открыть тип и варианты. Порядок меняйте, зажав ⠿ слева от поля и перетащив его. «Скрытое» поле в карточке сделки спрятано под кнопкой «Показать скрытые поля». Эти поля видны в карточке каждой сделки. Название, бюджет, этап, ответственный, клиент и контакт есть всегда. Изменения применятся ко всей команде после «Сохранить».</p>'+
+    (L.length?L.map((f,i)=>{ const op=o.open===i, tl=(FIELD_TYPES.find(t=>t[0]===f.type)||[])[1]||f.type;
+      return '<div class="fe-row'+(op?' open':'')+'" data-fe="'+i+'">'+
+      '<div class="fe-head"><span class="fe-grip" draggable="true" data-fe="'+i+'" title="Зажмите и перетащите" aria-label="Перетащить поле">⠿</span><span class="num" style="color:var(--muted)">'+(i+1)+'</span>'+
+      (op?'<input class="inp" id="fe-name-'+i+'" value="'+esc(f.name)+'" maxlength="60" aria-label="Название поля" data-a="fe-sync"><button type="button" class="btn sm ghost" data-a="fe-open" data-i="'+i+'" title="Свернуть">▴</button>'
+        :'<button type="button" class="fe-title" data-a="fe-open" data-i="'+i+'" aria-expanded="false"><b>'+esc(f.name||'Без названия')+'</b><small>'+esc(tl)+(HAS_OPTS(f.type)?' · '+((f.options||[]).length)+' вариантов':'')+(f.required?' · обязательное':'')+'</small><span class="fe-chev">▾</span></button>'+
+          '<label class="fe-qh" title="Спрятать под «Показать скрытые поля»"><input type="checkbox" id="fe-hid-'+i+'"'+(f.hidden?' checked':'')+'> Скрытое</label>')+'<button type="button" class="btn sm ghost" data-a="fe-up" data-i="'+i+'"'+(i?'':' disabled')+' aria-label="Выше">↑</button><button type="button" class="btn sm ghost" data-a="fe-down" data-i="'+i+'"'+(i<L.length-1?'':' disabled')+' aria-label="Ниже">↓</button><button type="button" class="btn sm ghost danger" data-a="fe-del" data-i="'+i+'">Удалить</button></div>'+
+      (op?'<div class="grid2"><label class="f">Тип<select class="inp" id="fe-type-'+i+'" data-a="fe-type" data-i="'+i+'">'+FIELD_TYPES.map(t=>'<option value="'+t[0]+'"'+(t[0]===f.type?' selected':'')+'>'+t[1]+'</option>').join('')+'</select></label>'+
       '<div style="display:flex;gap:14px;align-self:end;flex-wrap:wrap"><label class="chk-l" style="height:36px"><input type="checkbox" id="fe-req-'+i+'"'+(f.required?' checked':'')+'> Обязательное</label><label class="chk-l" style="height:36px" title="Поле спрятано под кнопкой «Показать скрытые поля» в карточке сделки"><input type="checkbox" id="fe-hid-'+i+'"'+(f.hidden?' checked':'')+'> Скрытое</label></div></div>'+
-      (HAS_OPTS(f.type)?'<label class="f">Варианты (каждый с новой строки)<textarea class="inp" id="fe-opts-'+i+'" rows="4">'+esc((f.options||[]).join('\n'))+'</textarea></label>':'')+
-      '</div>').join(''):'<p style="margin:0;color:var(--muted)">Полей пока нет.</p>')+
+      (HAS_OPTS(f.type)?'<label class="f">Варианты (каждый с новой строки)<textarea class="inp" id="fe-opts-'+i+'" rows="6">'+esc((f.options||[]).join('\n'))+'</textarea></label>':'')+
+      '':'')+'</div>' }).join(''):'<p style="margin:0;color:var(--muted)">Полей пока нет.</p>')+
     '<div class="crow"><button type="button" class="btn" data-a="fe-add">+ Добавить поле</button><button type="button" class="btn ghost" data-a="stagereq-open">Обязательные по этапам →</button></div>',
     (o.back?'<button class="btn" data-a="task-back">Назад к сделке</button>':'<button class="btn" data-a="close">Отмена</button>')+'<button class="btn primary" data-a="fe-save">Сохранить</button>') }
 // ---------- Обязательные поля по этапам ----------
@@ -2701,12 +2780,133 @@ function repRange(){ const t=dayStart(), m1=new Date(t.getFullYear(),t.getMonth(
   return {a:ymd(a),b:ymd(b),from:a,to:new Date(b.getFullYear(),b.getMonth(),b.getDate()+1)} }
 const repOpen=()=>{ if(!S.repOpen){ try{ S.repOpen=JSON.parse(localStorage.getItem('broks.repOpen')||'[]') }catch(e){ S.repOpen=[] } } return S.repOpen };
 // ---------- Аналитика: подразделы как в amoCRM ----------
-const REP_TABS=[['sales','Анализ продаж'],['summary','Сводный отчёт'],['staff','Отчёт по сотрудникам'],['events','Список событий'],['calls','Звонки']];
+const REP_TABS=[['funnel','Воронка продаж'],['sales','Анализ продаж'],['summary','Сводный отчёт'],['staff','Отчёт по сотрудникам'],['events','Список событий'],['calls','Звонки']];
 function vReports(){
   if(!allowedViews().includes('reports')) return '<div class="vh"><h1>Аналитика</h1></div><div class="panel">'+emptyBox('Раздел недоступен','Доступ к аналитике открывает руководитель.')+'</div>';
-  const t=REP_TABS.some(x=>x[0]===S.repTab)?S.repTab:'sales';
+  const t=REP_TABS.some(x=>x[0]===S.repTab)?S.repTab:'funnel';
   return '<div class="settings rep"><nav class="set-nav" aria-label="Разделы аналитики">'+REP_TABS.map(([k,l])=>'<button data-a="rep-tab" data-v="'+k+'" aria-current="'+(t===k)+'">'+l+'</button>').join('')+'</nav><div class="set-body">'+
-    ({sales:vRepSales,summary:vRepSummary,staff:vRepStaff,events:vRepEvents,calls:vRepCalls}[t])()+'</div></div>' }
+    ({funnel:vRepFunnel,sales:vRepSales,summary:vRepSummary,staff:vRepStaff,events:vRepEvents,calls:vRepCalls}[t])()+'</div></div>' }
+// ---------- Воронка продаж: до какого шага дошли клиенты по заявкам месяца ----------
+// Сервер отдаёт строку на сделку (шаг, даты шагов, звонки, сообщения, отказ, отложил, зависла), итоги и фильтры — здесь
+const FZ_STEPS=['Заявка','Дозвонились','Диалог','Тёплый','Горячий','Оплата'];
+const FZ_HINT=['Все заявки месяца','Взял трубку или ответил в переписке («Вторичный контакт»)','Придумать название, ожидаю ответ','Название проверено','Договор, заключительная проверка, жду оплату','Перенос в «Рег Отдел» или «Создаем логотип»'];
+const FZ_COL=['#8AA4C8','#4C8BF5','#3F7AE0','#E0A800','#F08A24','#1FA463'];
+const fzKey=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+const fzRange=k=>{ const [y,m]=k.split('-').map(Number); return {from:new Date(y,m-1,1),to:new Date(y,m,1)} };
+const fzShift=(k,n)=>{ const [y,m]=k.split('-').map(Number); return fzKey(new Date(y,m-1+n,1)) };
+const fzName=(k,short)=>{ const [y,m]=k.split('-').map(Number); const t=new Date(y,m-1,1).toLocaleDateString('ru-RU',short?{month:'short'}:{month:'long',year:'numeric'}); return t.charAt(0).toUpperCase()+t.slice(1).replace('.','') };
+// mode: '' — заявки месяца с перепиской; true/'lite' — заявки без переписки; 'paid' — оплаты, пришедшие в месяце (заявка любого времени)
+function fzGet(k,mode){ const lite=mode===true||mode==='lite', paid=mode==='paid'; S.fzCache=S.fzCache||{}; const id=k+(paid?'|p':lite?'|l':''), c=S.fzCache[id];
+  if(c&&(c.loading||c.rows||(c.err&&Date.now()-c.at<30000))) return c;
+  const e=S.fzCache[id]={loading:true}, r=fzRange(k);
+  sb.auth.getSession().then(({data:{session}})=>fetch('/api/amo?a=funnel&from='+encodeURIComponent(r.from.toISOString())+'&to='+encodeURIComponent(r.to.toISOString())+(paid?'&paid=1':lite?'&lite=1':''),{headers:{Authorization:'Bearer '+(session?session.access_token:'')}}))
+    .then(x=>x.json()).then(j=>{ S.fzCache[id]=j.error?{err:j.error,at:Date.now()}:j; if(S.view==='reports') render() })
+    .catch(er=>{ S.fzCache[id]={err:er.message,at:Date.now()}; if(S.view==='reports') render() });
+  return e }
+const fzPct=(n,t)=>t?Math.round(n/t*100)+'%':'—';
+const fzDays=(a,b)=>a&&b?(new Date(b)-new Date(a))/864e5:null;
+const fzAvg=l=>{ l=l.filter(x=>x!=null&&isFinite(x)); return l.length?l.reduce((a,b)=>a+b,0)/l.length:null };
+const fzMed=l=>{ l=l.filter(x=>x!=null&&isFinite(x)).sort((a,b)=>a-b); return l.length?l[Math.floor(l.length/2)]:null };
+const fzMin=m=>m==null?'—':m<60?Math.round(m)+' мин':m<1440?(m/60).toFixed(1).replace('.0','')+' ч':(m/1440).toFixed(1).replace('.0','')+' дн';
+const fzD=d=>d==null?'—':d<1?'<1 дн':d.toFixed(1).replace('.0','')+' дн';
+const FZ_JUNK=['нецелевой','дубль'];
+const fzJunk=x=>x.lost&&FZ_JUNK.includes(String(x.lost).toLowerCase());
+const fzLink=(n,title,ids)=>n?'<button type="button" class="fz-n" data-a="fz-list" data-t="'+esc(title)+'" data-ids="'+esc(ids.join(','))+'">'+n+'</button>':'<span class="fz-z">0</span>';
+// Отдел продаж: аналитика считает только его менеджеров (отдел регистрации и остальные не входят)
+const fzSalesDept=()=>{ const e=Object.entries(S.depts||{}).find(([,d])=>/продаж/i.test(d.name||'')); return e?e[0]:'' };
+const fzSales=()=>{ const sd=fzSalesDept(); return Object.entries(S.members||{}).filter(([,m])=>m&&!m.blocked&&(!sd||m.dept===sd)).map(([id])=>id) };
+function fzRows(D){ const sales=new Set(fzSales()), o=S.fzOwner||'', src=S.fzSrc||''; return (D.rows||[]).filter(x=>!x.k&&sales.has(x.o)&&(!o||x.o===o)&&(!src||x.src===src)) }
+const fzStatus=x=>x.s>=5?'<span class="fz-tag ok">Оплата '+esc(fmtDate(x.pa||x.a[5]))+(x.n>1?' · '+x.n+'-я покупка':'')+'</span>':x.lost?'<span class="fz-tag no">Отказ: '+esc(x.lost)+'</span>':x.post?'<span class="fz-tag wait">Отложил'+(x.post.u?' до '+esc(fmtDate(x.post.u)):'')+'</span>':x.stuck?'<span class="fz-tag warn">Нет касаний с '+esc(fmtDate(x.last||x.c))+'</span>':'<span class="fz-tag">В работе</span>';
+function fzListTable(rows,max){ max=max||500; rows=rows.slice().sort((a,b)=>a.c<b.c?1:-1);
+  return '<div class="fz-scroll fz-lscroll"><table class="fz-t"><thead><tr><th>Дата заявки</th><th>Сделка</th><th>Клиент</th><th>Телефон</th><th>Менеджер</th><th>Дошёл до шага</th><th>Сейчас</th></tr></thead><tbody>'+
+    rows.slice(0,max).map(x=>'<tr><td class="fz-nw">'+esc(fmtDate(x.c,true))+'</td><td><a href="#" data-a="open-deal" data-id="'+esc(x.id)+'">'+esc(x.t||x.id)+'</a></td><td>'+esc(x.cn||'—')+'</td><td class="fz-nw">'+(x.ph?'<a href="tel:'+esc(x.ph)+'">'+esc(x.ph)+'</a>':'—')+'</td><td class="fz-nw">'+esc(whoName(x.o))+'</td><td class="fz-nw"><i class="fz-dot" style="background:'+FZ_COL[x.s]+'"></i>'+FZ_STEPS[x.s]+'</td><td>'+fzStatus(x)+'</td></tr>').join('')+
+    '</tbody></table>'+(rows.length>max?'<p class="fz-note">Показаны первые '+max+' из '+rows.length+'</p>':'')+(rows.length?'':'<p class="fz-note">Сделок нет</p>')+'</div>' }
+function fzListPanel(pool){ const L=S.fzList; if(!L) return ''; const rows=L.ids.map(id=>pool.find(r=>r.id===id)).filter(Boolean);
+  return '<section class="panel fz-list"><header><h2>'+esc(L.t)+' · '+rows.length+'</h2><button class="btn sm" data-a="fz-list-close">Закрыть</button></header>'+fzListTable(rows)+'</section>' }
+const fzCell=(n,t,title,ids)=>'<td class="r">'+fzLink(n,title,ids)+(t!=null?'<small>'+fzPct(n,t)+'</small>':'')+'</td>';
+// Возраст заявки на момент оплаты: в каком месяце была заявка относительно месяца оплаты
+const FZ_AGE=[['Этот месяц',0,0],['Прошлый месяц',1,1],['2–3 месяца назад',2,3],['4–6 месяцев назад',4,6],['7–12 месяцев назад',7,12],['Больше года назад',13,9999]];
+const fzAge=(k,c)=>{ if(!c) return 5; const d=new Date(c), [y,m]=k.split('-').map(Number); const n=(y-d.getFullYear())*12+(m-1-d.getMonth()); return FZ_AGE.findIndex(([,a,b])=>n>=a&&n<=b) };
+function vRepFunnel(){ const now=fzKey(new Date()), k=S.fzMonth||now, months=[0,-1,-2,-3,-4,-5].map(n=>fzShift(now,n));
+  const c=fzGet(k), D=c.rows?c:null, prev=fzGet(fzShift(k,-1),true), PD=fzGet(k,'paid');
+  let h='<div class="vh"><h1>Воронка продаж</h1><div class="seg">'+months.slice().reverse().map(m=>'<button data-a="fz-month" data-v="'+m+'" aria-pressed="'+(m===k)+'">'+fzName(m,true)+'</button>').join('')+'</div></div>';
+  h+='<p class="fz-sub">Менеджеры отдела продаж, воронка «Brocs», <b>'+esc(fzName(k).toLowerCase())+'</b>. Нажмите на любую синюю цифру или имя менеджера — откроется список сделок.</p>';
+  if(!D) return h+(c.err?'<p class="notice warn">'+esc(c.err)+'</p>':'<p class="notice">Считаем аналитику… Это занимает до минуты.</p>');
+  const all=D.rows||[], sales=fzSales(), srcs=[...new Set(all.filter(x=>sales.includes(x.o)).map(x=>x.src))].sort();
+  h+='<div class="fz-filters">'+(D.all?'<label>Менеджер <select class="inp" data-a="fz-owner"><option value="">Весь отдел продаж</option>'+sales.slice().sort((a,b)=>whoName(a).localeCompare(whoName(b),'ru')).map(o=>'<option value="'+esc(o)+'"'+(S.fzOwner===o?' selected':'')+'>'+esc(whoName(o))+'</option>').join('')+'</select></label>':'<span class="fz-me">Только ваши сделки</span>')+
+    '<label>Источник <select class="inp" data-a="fz-src"><option value="">Все</option>'+srcs.map(x=>'<option'+(S.fzSrc===x?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></label></div>';
+  const r0=fzRange(k), inM=x=>!!x.pa&&new Date(x.pa)>=r0.from&&new Date(x.pa)<r0.to;
+  const R=fzRows(D), N=R.length, reach=FZ_STEPS.map((_,i)=>R.filter(x=>x.s>=i)), sameM=R.filter(inM);
+  const PR=PD.rows?fzRows(PD):null, pool=all.concat(PD.rows||[]);
+  const P=prev.rows?fzRows(prev):null, pN=P?P.length:null;
+  const delta=(v,p)=>p==null||!p?'':(v>=p?'<span class="up">▲ '+Math.round((v-p)/p*100)+'%</span>':'<span class="dn">▼ '+Math.round((p-v)/p*100)+'%</span>')+' к '+esc(fzName(fzShift(k,-1),true).toLowerCase());
+  const paidTo=reach[5], days=fzAvg(paidTo.map(x=>fzDays(x.c,x.a[5]))), fr=fzMed(R.map(x=>x.fr)), stuck=R.filter(x=>x.stuck), junk=R.filter(fzJunk);
+  const wait='<span class="fz-z">считаем…</span>';
+  h+='<div class="tiles fz-tiles">'+
+    '<div class="tile"><span class="k">Заявок за месяц</span><span class="v">'+fzLink(N,'Все заявки месяца',R.map(x=>x.id))+'</span><span class="s">'+delta(N,pN)+'</span></div>'+
+    '<div class="tile"><span class="k">Дозвон</span><span class="v">'+fzPct(reach[1].length,N)+'</span><span class="s">'+reach[1].length+' из '+N+' заявок</span></div>'+
+    '<div class="tile fz-k1"><span class="k">Конверсия заявок месяца</span><span class="v">'+fzPct(sameM.length,N)+'</span><span class="s">'+fzLink(sameM.length,'Заявки месяца, оплаченные в этом же месяце',sameM.map(x=>x.id))+' из '+N+' заявок оплатили в этом же месяце</span></div>'+
+    '<div class="tile fz-k2"><span class="k">Общая конверсия месяца</span><span class="v">'+(PR?fzPct(PR.length,N):wait)+'</span><span class="s">'+(PR?fzLink(PR.length,'Все оплаты месяца',PR.map(x=>x.id))+' оплат за месяц (заявки любого времени) / '+N+' заявок':'все оплаты месяца / заявки месяца')+'</span></div>'+
+    '<div class="tile"><span class="k">Сумма оплат за месяц</span><span class="v">'+(PR?rub(PR.reduce((a,x)=>a+(x.b||0),0)):wait)+'</span><span class="s">по бюджету сделок</span></div>'+
+    '<div class="tile"><span class="k">От заявки до оплаты</span><span class="v">'+fzD(days)+'</span><span class="s">в среднем</span></div>'+
+    '<div class="tile"><span class="k">Зависли</span><span class="v">'+fzLink(stuck.length,'Зависшие: нет касаний больше 3 дней',stuck.map(x=>x.id))+'</span><span class="s">нет касаний больше 3 дней</span></div>'+
+    '<div class="tile"><span class="k">Мусор</span><span class="v">'+fzLink(junk.length,'Нецелевые и дубли',junk.map(x=>x.id))+'</span><span class="s">нецелевые и дубли · '+fzPct(junk.length,N)+'</span></div></div>';
+  const sec={};
+  sec.path='<section class="panel"><header><h2>Путь клиента</h2><span class="fz-legend">дошли · от заявок · перешли дальше · дней от заявки</span></header><div class="fz-funnel">'+FZ_STEPS.map((nm,i)=>{ const n=reach[i].length, nx=i<5?reach[i+1].length:null;
+    return '<div class="fz-step"><div class="fz-lbl"><b>'+(i+1)+'. '+nm+'</b><small>'+esc(FZ_HINT[i])+'</small></div><div class="fz-track"><span style="width:'+(N?Math.max(n/N*100,n?1.5:0):0)+'%;background:'+FZ_COL[i]+'"></span></div>'+
+      '<div class="fz-v">'+fzLink(n,'Дошли до шага «'+nm+'»',reach[i].map(x=>x.id))+'</div><div class="fz-p">'+fzPct(n,N)+'</div><div class="fz-p fz-next">'+(nx!=null?'→ '+fzPct(nx,n):'')+'</div><div class="fz-p">'+(i?fzD(fzAvg(reach[i].map(x=>fzDays(x.c,x.a[i])))):'')+'</div></div>' }).join('')+'</div></section>';
+  // по менеджерам: общая таблица; нажатие на имя — страница менеджера
+  const byO={}; R.forEach(x=>{ (byO[x.o]=byO[x.o]||[]).push(x) }); sales.forEach(o=>{ if(!byO[o]&&(!S.fzOwner||S.fzOwner===o)) byO[o]=[] });
+  const mrows=Object.entries(byO).sort((a,b)=>b[1].length-a[1].length);
+  const avg=(l,k2)=>l.length?(l.reduce((a,x)=>a+x[k2],0)/l.length).toFixed(1):'—';
+  const pBy=o=>PR?PR.filter(x=>!o||x.o===o):null;
+  if(S.fzMgr&&byO[S.fzMgr]){ const o=S.fzMgr, l=byO[o], nm=whoName(o), n=l.length, st=i=>l.filter(x=>x.s>=i), pm=pBy(o), sm=l.filter(inM), f=S.fzMgrF||'all';
+    const flt=[['all','Все заявки',l],['s1','Дозвонились',st(1)],['s2','Диалог',st(2)],['s3','Тёплые',st(3)],['s4','Горячие',st(4)],['s5','Оплатили',st(5)],['lost','Отказы',l.filter(x=>x.lost)],['post','Отложили',l.filter(x=>x.post)],['stuck','Зависли',l.filter(x=>x.stuck)]].concat(pm?[['paidm','Оплаты за месяц',pm]]:[]);
+    const cur=flt.find(x=>x[0]===f)||flt[0];
+    sec.mgr='<section class="panel fz-mgr"><header><button type="button" class="btn sm" data-a="fz-mgr" data-v="">← Все менеджеры</button><h2>'+esc(nm)+'</h2><span class="fz-legend">'+n+' заявок за '+esc(fzName(k,true).toLowerCase())+'</span></header>'+
+      '<div class="fz-mstats"><div><b>'+fzPct(st(1).length,n)+'</b><span>дозвон</span></div><div><b>'+fzPct(sm.length,n)+'</b><span>конверсия заявок месяца</span></div><div><b>'+(pm?fzPct(pm.length,n):'…')+'</b><span>общая конверсия месяца</span></div><div><b>'+(pm?pm.length:'…')+'</b><span>оплат за месяц</span></div><div><b>'+avg(l,'calls')+' / '+avg(l,'msgs')+'</b><span>звонков / сообщений на клиента</span></div><div><b>'+fzMin(fzMed(l.map(x=>x.fr)))+'</b><span>первый ответ</span></div></div>'+
+      '<div class="fz-chips">'+flt.map(([kk,lab,arr])=>'<button type="button" data-a="fz-mgrf" data-v="'+kk+'" aria-pressed="'+(cur[0]===kk)+'">'+lab+' <b>'+arr.length+'</b></button>').join('')+'</div>'+fzListTable(cur[2])+'</section>' }
+  else sec.mgr='<section class="panel"><header><h2>По менеджерам</h2><span class="fz-legend">нажмите на имя — откроется страница менеджера со списком его сделок</span></header><div class="fz-scroll"><table class="fz-t fz-m"><thead><tr><th>Менеджер</th><th class="r">Заявок</th><th class="r">Дозвонились</th><th class="r">Диалог</th><th class="r">Тёплые</th><th class="r">Горячие</th><th class="r">Конверсия<small>заявок месяца</small></th><th class="r">Оплат за месяц<small>общая конверсия</small></th><th class="r">Звонков<small>на клиента</small></th><th class="r">Сообщений<small>на клиента</small></th><th class="r">Первый ответ</th><th class="r">Зависли</th></tr></thead><tbody>'+
+    mrows.map(([o,l])=>{ const st=i=>l.filter(x=>x.s>=i), nm=whoName(o), n=l.length, sm=l.filter(inM), pm=pBy(o);
+      return '<tr><td><button type="button" class="fz-mn" data-a="fz-mgr" data-v="'+esc(o)+'">'+esc(nm)+' ›</button></td><td class="r">'+fzLink(n,nm+': все заявки',l.map(x=>x.id))+'</td>'+[1,2,3,4].map(i=>fzCell(st(i).length,n,nm+': '+FZ_STEPS[i],st(i).map(x=>x.id))).join('')+
+        fzCell(sm.length,n,nm+': заявки месяца, оплаченные в этом же месяце',sm.map(x=>x.id))+(pm?fzCell(pm.length,n,nm+': все оплаты за месяц',pm.map(x=>x.id)):'<td class="r fz-z">…</td>')+
+        '<td class="r">'+avg(l,'calls')+'</td><td class="r">'+avg(l,'msgs')+'</td><td class="r">'+fzMin(fzMed(l.map(x=>x.fr)))+'</td>'+fzCell(l.filter(x=>x.stuck).length,null,nm+': зависшие',l.filter(x=>x.stuck).map(x=>x.id))+'</tr>' }).join('')+
+    '<tr class="fz-sum"><td><b>Весь отдел</b></td><td class="r"><b>'+N+'</b></td>'+[1,2,3,4].map(i=>'<td class="r"><b>'+reach[i].length+'</b><small>'+fzPct(reach[i].length,N)+'</small></td>').join('')+'<td class="r"><b>'+sameM.length+'</b><small>'+fzPct(sameM.length,N)+'</small></td><td class="r"><b>'+(PR?PR.length:'…')+'</b><small>'+(PR?fzPct(PR.length,N):'')+'</small></td><td class="r">'+avg(R,'calls')+'</td><td class="r">'+avg(R,'msgs')+'</td><td class="r">'+fzMin(fr)+'</td><td class="r">'+stuck.length+'</td></tr></tbody></table></div>'+
+    '<p class="fz-note"><b>Конверсия заявок месяца</b> — из заявок этого месяца оплатили в этом же месяце. <b>Общая конверсия</b> — все оплаты месяца (даже если заявка была год назад), делённые на заявки этого месяца.</p></section>';
+  // конверсия по месяцам заявки (на сегодня)
+  const hist=[0,-1,-2,-3].map(n=>fzShift(k,n)), hd=hist.map(m=>m===k?D:fzGet(m,true));
+  const heat=p=>p==null?'':'background:rgba(31,164,99,'+Math.min(.55,.06+p*1.6).toFixed(2)+')';
+  const owners=[''].concat(mrows.map(x=>x[0]));
+  sec.conv='<section class="panel"><header><h2>Конверсия по месяцам заявки</h2><span class="fz-legend">заявки месяца → оплатили в том же месяце · и сколько оплатили на сегодня</span></header><div class="fz-scroll"><table class="fz-t fz-c"><thead><tr><th>Менеджер</th>'+hist.map(m=>'<th class="r">'+esc(fzName(m,true))+'</th>').join('')+'</tr></thead><tbody>'+
+    owners.map(o=>'<tr><td>'+(o?esc(whoName(o)):'<b>Весь отдел</b>')+'</td>'+hd.map((x,i)=>{ if(!x||!x.rows) return '<td class="r fz-z">…</td>'; const rg=fzRange(hist[i]), l=fzRows(x).filter(r=>!o||r.o===o), same=l.filter(r=>r.pa&&new Date(r.pa)>=rg.from&&new Date(r.pa)<rg.to).length, p=l.filter(r=>r.s>=5).length;
+      return l.length?'<td class="r fz-h" style="'+heat(same/l.length)+'"><b>'+fzPct(same,l.length)+'</b><small>'+same+' из '+l.length+' в том же месяце</small><small>на сегодня: '+p+' ('+fzPct(p,l.length)+')</small></td>':'<td class="r fz-z">—</td>' }).join('')+'</tr>').join('')+'</tbody></table></div></section>';
+  // оплаты месяца: из заявок какого времени
+  sec.pays='<section class="panel"><header><h2>Оплаты за '+esc(fzName(k).toLowerCase())+'</h2><span class="fz-legend">все оплаты месяца и когда была заявка</span></header>'+(!PR?'<p class="notice" style="margin:12px 16px">Считаем оплаты месяца…</p>':'<div class="fz-scroll"><table class="fz-t fz-c"><thead><tr><th>Менеджер</th><th class="r">Всего оплат</th><th class="r">Общая<br>конверсия</th>'+FZ_AGE.map(([l])=>'<th class="r">заявка:<br>'+esc(l.toLowerCase())+'</th>').join('')+'</tr></thead><tbody>'+
+    owners.map(o=>{ const l=PR.filter(r=>!o||r.o===o), nm=o?whoName(o):'Весь отдел', nL=R.filter(r=>!o||r.o===o).length, by=FZ_AGE.map((_,i)=>l.filter(r=>fzAge(k,r.c)===i));
+      return '<tr><td>'+(o?esc(nm):'<b>'+nm+'</b>')+'</td><td class="r"><b>'+fzLink(l.length,nm+': оплаты за '+fzName(k).toLowerCase(),l.map(x=>x.id))+'</b></td><td class="r"><b>'+fzPct(l.length,nL)+'</b><small>из '+nL+' заявок</small></td>'+by.map((x,i)=>'<td class="r">'+fzLink(x.length,nm+': оплаты, заявка — '+FZ_AGE[i][0].toLowerCase(),x.map(r=>r.id))+(l.length&&x.length?'<small>'+fzPct(x.length,l.length)+'</small>':'')+'</td>').join('')+'</tr>' }).join('')+
+    '</tbody></table></div><p class="fz-note">Оплата засчитывается в тот день, когда сделку перевели в «Рег Отдел», «Создаем логотип» или «Успешно реализовано». Сделки без записи о переводе (старые из amoCRM) появятся после переноса истории.</p>')+'</section>';
+  // причины отказа — список с полосками
+  const lost=R.filter(x=>x.lost), lr={}; lost.forEach(x=>{ (lr[x.lost]=lr[x.lost]||[]).push(x) });
+  const lrs=Object.entries(lr).sort((a,b)=>b[1].length-a[1].length), lmax=lrs.length?lrs[0][1].length:1;
+  sec.lost='<div class="fz-two"><section class="panel"><header><h2>Причины отказа</h2><span class="fz-legend">'+lost.length+' отказов · '+fzPct(lost.length,N)+' заявок</span></header><div class="fz-reasons">'+
+    (lrs.map(([r,l])=>{ const bs=FZ_STEPS.map((_,i)=>l.filter(x=>x.s===i).length), top=bs.indexOf(Math.max(...bs)), junkR=FZ_JUNK.includes(r.toLowerCase());
+      return '<div class="fz-r"><div class="fz-rn">'+esc(r)+(junkR?' <span class="fz-tag">мусор</span>':'')+'<small>чаще на шаге «'+esc(FZ_STEPS[top])+'»</small></div><div class="fz-rb"><span style="width:'+(l.length/lmax*100)+'%;background:'+(junkR?'#9AA9BC':'#E25B5B')+'"></span></div><div class="fz-rv">'+fzLink(l.length,'Отказ: '+r,l.map(x=>x.id))+'<small>'+fzPct(l.length,lost.length)+'</small></div></div>' }).join('')||'<p class="fz-z">Отказов нет</p>')+'</div></section>';
+  const post=R.filter(x=>x.post), pr={}; post.forEach(x=>{ (pr[x.post.r]=pr[x.post.r]||[]).push(x) });
+  const today=new Date().toISOString().slice(0,10), over=post.filter(x=>x.open&&x.post.u&&x.post.u<today&&(!x.last||x.last.slice(0,10)<x.post.u));
+  const prs=Object.entries(pr).sort((a,b)=>b[1].length-a[1].length), pmax=prs.length?prs[0][1].length:1;
+  sec.lost+='<section class="panel"><header><h2>Отложили</h2><span class="fz-legend">'+post.length+' клиентов · потом оплатили '+post.filter(x=>x.s>=5).length+'</span></header><div class="fz-reasons">'+
+    (prs.map(([r,l])=>'<div class="fz-r"><div class="fz-rn">'+esc(r)+'<small>потом оплатили: '+l.filter(x=>x.s>=5).length+'</small></div><div class="fz-rb"><span style="width:'+(l.length/pmax*100)+'%;background:#E0A800"></span></div><div class="fz-rv">'+fzLink(l.length,'Отложили: '+r,l.map(x=>x.id))+'</div></div>').join('')||'<p class="fz-z">Никто не отложил</p>')+
+    '</div><p class="fz-note">Дата прошла, а менеджер не связался: '+fzLink(over.length,'Отложенные с прошедшей датой',over.map(x=>x.id))+'</p></section></div>';
+  const bs={}; R.forEach(x=>{ (bs[x.src]=bs[x.src]||[]).push(x) });
+  sec.src='<section class="panel"><header><h2>Источники заявок</h2></header><div class="fz-scroll"><table class="fz-t"><thead><tr><th>Источник</th><th class="r">Заявок</th><th class="r">Дозвонились</th><th class="r">Тёплые</th><th class="r">Оплатили<small>на сегодня</small></th><th class="r">Мусор</th></tr></thead><tbody>'+
+    Object.entries(bs).sort((a,b)=>b[1].length-a[1].length).map(([sn,l])=>{ const n=l.length, g=i=>l.filter(x=>x.s>=i);
+      return '<tr><td><b>'+esc(sn)+'</b></td><td class="r">'+fzLink(n,'Источник: '+sn,l.map(x=>x.id))+'</td>'+fzCell(g(1).length,n,sn+': дозвонились',g(1).map(x=>x.id))+fzCell(g(3).length,n,sn+': тёплые',g(3).map(x=>x.id))+fzCell(g(5).length,n,sn+': оплатили',g(5).map(x=>x.id))+fzCell(l.filter(fzJunk).length,n,sn+': мусор',l.filter(fzJunk).map(x=>x.id))+'</tr>' }).join('')+'</tbody></table></div></section>';
+  const tab=FZ_TABS.some(x=>x[0]===S.fzTab)?S.fzTab:'path';
+  h+='<div class="fz-tabs" role="tablist">'+FZ_TABS.map(([k2,l])=>'<button type="button" role="tab" data-a="fz-tab" data-v="'+k2+'" aria-selected="'+(tab===k2)+'">'+l+'</button>').join('')+'</div>';
+  h+=fzListPanel(pool)+sec[tab];
+  return '<div class="fz">'+h+'</div>' }
+const FZ_TABS=[['path','Путь клиента'],['mgr','По менеджерам'],['conv','Конверсия по месяцам'],['pays','Оплаты месяца'],['lost','Отказы и отложенные'],['src','Источники']];
+
 // Заголовок подраздела с выбором периода (общий для всех подразделов, кроме списка событий)
 function repHead(title,extra){ const rg=repRange();
   return '<div class="vh"><h1>'+esc(title)+'</h1><div class="seg">'+[['month','Месяц'],['quarter','Квартал'],['year','Год'],['all','Всё время'],['custom','Период']].map(([k,l])=>'<button data-a="period" data-v="'+k+'" aria-pressed="'+(S.period===k)+'">'+l+'</button>').join('')+'</div>'+
@@ -3547,7 +3747,7 @@ window.addEventListener('popstate',e=>{ if(ovSkipPop){ ovSkipPop=false; if(!S.ov
   // «Вперёд» на запись открытой карточки: открываем её снова, новую запись в истории не добавляем
   const o=new URLSearchParams(location.hash.split('?')[1]||'').get('o');
   if(e.state&&e.state.ov&&!S.overlay&&o&&/^(deal|contact|company|task):/.test(o)){ const i=o.indexOf(':'); ovPushed=true; S.pendingOpen={kind:o.slice(0,i),id:o.slice(i+1)}; restoreOpen() } });
-function openOverlay(o){ if(!S.overlay&&!ovPushed&&!S.pendingOpen){ if(history.state&&history.state.ov) ovPushed=true; else try{ history.pushState({ov:1},'',location.href); ovPushed=true }catch(e){} } S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,merge:drawMerge,auto:drawAuto,bot:drawBot,botpick:drawBotPick,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
+function openOverlay(o){ if(!S.overlay&&!ovPushed&&!S.pendingOpen){ if(history.state&&history.state.ov) ovPushed=true; else try{ history.pushState({ov:1},'',location.href); ovPushed=true }catch(e){} } S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,postpone:drawPostpone,paidask:drawPaidAsk,merge:drawMerge,auto:drawAuto,bot:drawBot,botpick:drawBotPick,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
 function applyLock(o){ const root=$('#overlay'); applyPerms(root); const ent={deal:'deals',task:'tasks',contact:'contacts',company:'companies'}[o.kind];
   if(!ent||o.isNew||S.overlay!==o) return; const rec=S[ent][o.id]; if(!rec) return; const ed=can(ent,'edit',rec), dl=can(ent,'del',rec);
   root.querySelectorAll('[data-a="deal-del"],[data-a="task-del"],[data-a="contact-del"],[data-a="company-del"]').forEach(b=>{ b.hidden=!dl });
@@ -4257,13 +4457,44 @@ async function ownerSave(id,to){ const prev=S.deals[id]; if(!prev||!to||prev.own
   keepMeAsPart(prev,d);
   // задачи остаются на прежних исполнителях: передать задачу можно только вручную, в самой задаче
   if(await put('deals',id,d)){ S.deals[id]=d; dataChanged(); toast(txt); renderDealLive(true) } else { const s=$('#d-owner'); if(s) s.value=prev.owner||'' } }
-async function moveDeal(id,stage,pid){ const prev=S.deals[id]; if(!prev) return; pid=pid||dealPipe(prev); if(prev.stage===stage&&dealPipe(prev)===pid) return; if(!can('deals','edit',prev)){ toast('Нет прав на изменение этой сделки'); render(true); return }
+// ---------- «Клиент отложил»: при переводе в «Отложил» менеджер выбирает срок и причину ----------
+const PP_REASONS=['Нет денег сейчас, ждёт поступления','Советуется с партнёром или руководством','Ещё не открыл ИП или ТОО','Ещё нет названия или логотипа','Сравнивает с другими компаниями','Уехал или занят','Сезон: вернётся после праздников','Другое'];
+const PP_PERIODS=[[3,'3 дня'],[7,'Неделя'],[14,'2 недели'],[30,'Месяц'],[90,'3 месяца']];
+const ppReasons=()=>{ const l=((S.config&&S.config.postpone)||{}).reasons; return Array.isArray(l)&&l.length?l:PP_REASONS };
+const isPostponeStage=stage=>/^отложил/i.test(String((stageOf(stage)||{}).name||'').trim());
+const ymdIn=n=>{ const d=new Date(); d.setDate(d.getDate()+n); return ymd(d) };
+function drawPostpone(){ const o=S.overlay, d=S.deals[o.id]; if(!d){ closeOverlay(); return }
+  modal('Клиент отложил',
+    '<p class="pp-t">«'+esc(d.title)+'» → <b>'+esc(stageOf(o.stage).name)+'</b></p>'+
+    '<div class="f"><span>На сколько отложил</span><div class="chips">'+PP_PERIODS.map(([n,l])=>'<button type="button" class="btn sm'+(o.until===ymdIn(n)?' primary':'')+'" data-a="pp-per" data-v="'+n+'">'+l+'</button>').join('')+
+      '<label class="pp-date">или до <input type="date" class="inp" id="pp-until" min="'+esc(ymdIn(1))+'" value="'+esc(o.until||'')+'" data-a="pp-date"></label></div></div>'+
+    '<div class="f"><span>Почему отложил</span><div class="pp-why">'+ppReasons().map(r=>'<button type="button" class="btn sm'+(o.why===r?' primary':'')+'" data-a="pp-why" data-v="'+esc(r)+'">'+esc(r)+'</button>').join('')+'</div></div>'+
+    '<label class="f">Комментарий'+(o.why==='Другое'?'':' <span style="color:var(--muted);font-weight:400">(необязательно)</span>')+'<textarea class="inp" id="pp-com" rows="2" placeholder="Например: ждёт зарплату 10-го">'+esc(o.com||'')+'</textarea></label>'+
+    '<p class="pp-note">В этот день менеджеру поставится задача «Связаться». До этой даты сделка не считается зависшей.</p>',
+    (o.back?'<button class="btn" data-a="task-back">Назад к сделке</button>':'<button class="btn" data-a="close">Отмена</button>')+'<button class="btn primary" data-a="pp-save">Сохранить и отложить</button>') }
+// ---------- Продажа: при переводе в «Рег Отдел» менеджер подтверждает, что клиент оплатил ----------
+const isRegPipe=pid=>/рег/i.test(String((pipeOf(pid)||{}).name||''))&&(pipeOf(pid)||{}).id===pid;
+function drawPaidAsk(){ const o=S.overlay, d=S.deals[o.id]; if(!d){ closeOverlay(); return }
+  const n=(Array.isArray(d.payments)?d.payments.length:0);
+  modal('Клиент оплатил?',
+    '<p class="pp-t">«'+esc(d.title)+'» → <b>'+esc(pipeOf(o.pid).name)+' · '+esc(stageOf(o.stage).name)+'</b></p>'+
+    '<p class="pa-q">Перевести в «'+esc(pipeOf(o.pid).name)+'» можно только после оплаты. Продажа засчитается менеджеру <b>'+esc(memberName(d.owner||S.me))+'</b>'+(n?' — это будет <b>'+(n+1)+'-я покупка</b> клиента':'')+'.</p>'+
+    '<label class="f">Сумма оплаты, '+curSym()+'<input class="inp num" id="pa-sum" type="number" min="0" step="1" value="'+esc(d.budget||'')+'"></label>',
+    '<button class="btn" data-a="pa-no">Нет, не оплатил</button><button class="btn primary" data-a="pa-yes">Да, оплатил — перевести</button>') }
+async function moveDeal(id,stage,pid,pp,pay){ const prev=S.deals[id]; if(!prev) return; pid=pid||dealPipe(prev); if(prev.stage===stage&&dealPipe(prev)===pid) return; if(!can('deals','edit',prev)){ toast('Нет прав на изменение этой сделки'); render(true); return }
+  if(!pay&&isRegPipe(pid)&&!isRegPipe(dealPipe(prev))){ render(true); const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id}:null; openOverlay({kind:'paidask',id,stage,pid,back}); return }
+  if(!pp&&isPostponeStage(stage)){ render(true); const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id}:null; openOverlay({kind:'postpone',id,stage,pid,back}); return }
   const miss=missingFor(prev,pid,stage);
   if(miss.length){ toast('Нельзя перевести на «'+stageOf(stage).name+'»: заполните '+miss.map(reqLabel).join(', ')); render(true);
-    const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id}:null; openOverlay({kind:'reqfill',id,stage,pid,miss,back}); return }
+    const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id}:(S.overlay&&S.overlay.back)||null; openOverlay({kind:'reqfill',id,stage,pid,miss,back,pay,pp}); return }
   const d=JSON.parse(JSON.stringify(prev)); d.updatedAt=now(); const movedPipe=dealPipe(prev)!==pid; if(movedPipe){ d.pipeline=pid; d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Воронка: '+pipeOf(dealPipe(prev)).name+' → '+pipeOf(pid).name}]) } applyStage(d,stage,prev);
+  if(pay){ const seller=prev.owner||S.me; d.payments=(Array.isArray(prev.payments)?prev.payments:[]).concat([{at:now(),seller,by:S.me,amount:pay.amount||0,from:dealPipe(prev)}]);
+    d.notes=d.notes.concat([{sys:true,by:S.me,at:now(),kind:'pay',text:'Клиент оплатил · продажа: '+memberName(seller)+(pay.amount?' · '+rub(pay.amount):'')+(d.payments.length>1?' · '+d.payments.length+'-я покупка':'')}]) }
+  if(pp){ d.postpone=pp; d.notes=d.notes.concat([{sys:true,by:S.me,at:now(),text:'Клиент отложил до '+fmtDate(pp.until)+' · '+pp.reason+(pp.comment?' · '+pp.comment:'')}]) }
   if(movedPipe&&!(stage===WON||stage===LOST||stage===COLD)){ if(await put('deals',id,d)){ toast('Сделка переведена: '+pipeOf(pid).name+' → '+stageOf(stage).name); if(S.overlay&&S.overlay.kind==='deal'&&S.overlay.id===id) openOverlay({kind:'deal',id}) } return }
-  if(await put('deals',id,d)&&(stage===WON||stage===LOST||stage===COLD)) toast(stage===WON?'Сделка закрыта успешно':stage===COLD?'Сделка перенесена в холодные':'Сделка закрыта с отказом') }
+  const saved=await put('deals',id,d);
+  if(saved&&pp){ const due=new Date(pp.until+'T10:00:00'); await put('tasks',newId(),{text:'Клиент отложил: '+pp.reason+(pp.comment?' — '+pp.comment:''),type:'Связаться',due:due.toISOString(),owner:d.owner||S.me,deal:id,done:false,createdAt:now(),by:S.me}); toast('Отложено до '+fmtDate(pp.until)+', задача «Связаться» поставлена'); return }
+  if(saved&&(stage===WON||stage===LOST||stage===COLD)) toast(stage===WON?'Сделка закрыта успешно':stage===COLD?'Сделка перенесена в холодные':'Сделка закрыта с отказом') }
 
 function drawTask(){ const o=S.overlay; const t=o.isNew?{text:'',type:'Звонок',due:(()=>{const d=new Date();d.setHours(d.getHours()+1,0,0,0);return d.toISOString()})(),owner:S.me,deal:o.deal||''}:S.tasks[o.id];
   if(!t){ closeOverlay(); return }
@@ -4896,6 +5127,15 @@ const A={
   // окно задачи: пока сохраняется — повторное нажатие не создаёт вторую задачу
   'task-save':async el=>{ if(S.taskSaving) return; S.taskSaving=true; if(el) el.disabled=true; try{ await saveTask() }finally{ S.taskSaving=false; if(el&&el.isConnected) el.disabled=false } },
   'task-back':()=>backOrClose(),
+  'pa-no':()=>{ const o=S.overlay, back=o&&o.back; toast('Сделка осталась в «'+pipeOf(dealPipe(S.deals[o.id]||{})).name+'»: перевод — только после оплаты'); if(back) openOverlay(back); else closeOverlay() },
+  'pa-yes':async()=>{ const o=S.overlay, back=o.back, amount=Math.max(0,Math.round(+(($('#pa-sum')||{}).value)||0)); await moveDeal(o.id,o.stage,o.pid,null,{amount}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
+  'pp-per':el=>{ const o=S.overlay; o.com=($('#pp-com')||{}).value||''; o.until=ymdIn(+el.dataset.v); drawPostpone() },
+  'pp-why':el=>{ const o=S.overlay; o.com=($('#pp-com')||{}).value||''; o.until=($('#pp-until')||{}).value||o.until; o.why=el.dataset.v; drawPostpone() },
+  'pp-save':async()=>{ const o=S.overlay; const until=($('#pp-until')||{}).value||o.until||'', com=(($('#pp-com')||{}).value||'').trim();
+    if(!until||until<=ymd(new Date())){ toast('Выберите, до какого дня клиент отложил'); return }
+    if(!o.why){ toast('Выберите, почему клиент отложил'); return }
+    if(o.why==='Другое'&&!com){ toast('Напишите коротко причину в комментарии'); return }
+    const back=o.back, id=o.id; await moveDeal(id,o.stage,o.pid,{until,reason:o.why,comment:com,at:now(),by:S.me}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
   'task-del':()=>{ const id=S.overlay.id; confirmBox('Удалить задачу?','Удалить',async()=>{ if(await del('tasks',id)){ toast('Задача удалена'); backOrClose() } }) },
   'new-contact':()=>openOverlay({kind:'contact',isNew:true}),
   'open-contact':el=>openOverlay({kind:'contact',id:el.dataset.id}),
@@ -4944,7 +5184,8 @@ const A={
     try{ const j=await apiMail('del-box',{id}); S.boxes=j.boxes; if(S.overlay&&S.overlay.kind==='mailboxes') drawMailBoxes(); render(); toast('Ящик отключён') }catch(e){ toast(e.message) } },'') },
   'fields-edit':()=>{ if(!isBoss()) return; const o=S.overlay; const back=o&&o.kind==='deal'&&!o.isNew?{kind:'deal',id:o.id}:null;
     if(o&&o.isNew){ toast('Сначала сохраните сделку, затем настройте поля'); return } openOverlay({kind:'fields',back}) },
-  'fe-add':()=>{ feCollect(); S.overlay.list.push({id:'f_'+newId(),name:'Новое поле',type:'text'}); drawFieldsEditor(); const n=$('#fe-name-'+(S.overlay.list.length-1)); if(n){ n.focus(); n.select() } },
+  'fe-open':el=>{ feCollect(); const o=S.overlay, i=+el.dataset.i; o.open=o.open===i?null:i; drawFieldsEditor(); const row=document.querySelector('.fe-row[data-fe="'+i+'"]'); if(row) row.scrollIntoView({block:'nearest'}) },
+  'fe-add':()=>{ feCollect(); S.overlay.list.push({id:'f_'+newId(),name:'Новое поле',type:'text'}); S.overlay.open=S.overlay.list.length-1; drawFieldsEditor(); const n=$('#fe-name-'+(S.overlay.list.length-1)); if(n){ n.focus(); n.select() } },
   'fe-del':el=>{ feCollect(); S.overlay.list.splice(+el.dataset.i,1); drawFieldsEditor() },
   'fe-up':el=>{ feCollect(); const L=S.overlay.list, i=+el.dataset.i; if(i>0){ [L[i-1],L[i]]=[L[i],L[i-1]] } drawFieldsEditor() },
   'fe-down':el=>{ feCollect(); const L=S.overlay.list, i=+el.dataset.i; if(i<L.length-1){ [L[i+1],L[i]]=[L[i],L[i+1]] } drawFieldsEditor() },
@@ -4961,6 +5202,9 @@ const A={
     if(o.pid&&o.pid!==dealPipe(d)) d.pipeline=o.pid;
     const still=missingFor(d,o.pid||dealPipe(d),o.stage); if(still.length){ toast('Ещё не заполнено: '+still.map(reqLabel).join(', ')); return }
     d.updatedAt=now(); applyStage(d,o.stage,prev);
+    if(o.pay){ const seller=prev.owner||S.me; d.payments=(Array.isArray(prev.payments)?prev.payments:[]).concat([{at:now(),seller,by:S.me,amount:o.pay.amount||0,from:dealPipe(prev)}]);
+      d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),kind:'pay',text:'Клиент оплатил · продажа: '+memberName(seller)+(o.pay.amount?' · '+rub(o.pay.amount):'')+(d.payments.length>1?' · '+d.payments.length+'-я покупка':'')}]) }
+    if(o.pp){ d.postpone=o.pp; d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Клиент отложил до '+fmtDate(o.pp.until)+' · '+o.pp.reason+(o.pp.comment?' · '+o.pp.comment:'')}]) }
     if(await put('deals',o.id,d)){ toast('Сделка переведена на «'+stageOf(o.stage).name+'»'); backOrClose() } },
   'fe-save':async()=>{ feCollect(); const L=S.overlay.list;
     const bad=L.find(f=>!f.name); if(bad){ toast('У каждого поля должно быть название'); return }
@@ -5010,6 +5254,12 @@ const A={
   'task-day':el=>{ const [y,mo,da]=el.dataset.v.split('-').map(Number); S.taskDate=new Date(y,mo-1,da).getTime(); S.taskMode='day'; try{ localStorage.setItem('broks.tm','day') }catch(e){} syncHash(); render(true) },
   'contact-tab':el=>{ S.contactTab=el.dataset.v; render(true) },
   period:el=>{ S.period=el.dataset.v; render(true) },
+  'fz-month':el=>{ S.fzMonth=el.dataset.v; S.fzList=null; render(true) },
+  'fz-list':el=>{ S.fzList={t:el.dataset.t,ids:(el.dataset.ids||'').split(',').filter(Boolean)}; render(true); const p=document.querySelector('.fz-list'); if(p) p.scrollIntoView({block:'start',behavior:'smooth'}) },
+  'fz-tab':el=>{ S.fzTab=el.dataset.v; S.fzList=null; S.fzMgr=null; render(true) },
+  'fz-mgr':el=>{ S.fzMgr=el.dataset.v||null; S.fzMgrF='all'; S.fzList=null; S.fzTab='mgr'; render(true) },
+  'fz-mgrf':el=>{ S.fzMgrF=el.dataset.v; render(true) },
+  'fz-list-close':()=>{ S.fzList=null; render(true) },
   'rep-tab':el=>{ S.repTab=el.dataset.v; S.repPerson=null; render(true); syncHash() },
   'rep-person':el=>{ S.repPerson=el.dataset.id||null; S.repTab='staff'; render(true) },
   'rep-person-ev':el=>{ S.evWho=el.dataset.id; S.repTab='events'; S.repPerson=null; render(true); syncHash() },
@@ -5197,6 +5447,8 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='msg-owner'){ saveConfig('messaging',{newOwner:el.value}).then(ok=>{ if(ok) toast(el.value?'Новые сделки из мессенджеров: '+memberName(el.value):'Ответственный за новые сделки не назначается') }) }
   else if(a==='pbx-owner'){ saveConfig('pbx',{owner:el.value}).then(ok=>{ if(ok) toast(el.value?'Ответственный по умолчанию: '+memberName(el.value):'Ответственный по умолчанию не назначается') }) }
   else if(a==='ev-set'){ S[el.dataset.k]=el.value; render(true) }
+  else if(a==='fz-owner'){ S.fzOwner=el.value; S.fzList=null; render(true) }
+  else if(a==='fz-src'){ S.fzSrc=el.value; S.fzList=null; render(true) }
   else if(a==='rep-date'){ if(el.value){ if(el.dataset.k==='from') S.repFrom=el.value; else S.repTo=el.value } render(true) }
   else if(a==='integ-set'){ const k=el.dataset.k, id=el.dataset.id;
     const patch=k==='on'?{off:!el.checked}:k==='taskMin'?{taskMin:Number(el.value)||0}:k==='pipeline'?{pipeline:el.value,stage:''}:{[k]:el.value};
