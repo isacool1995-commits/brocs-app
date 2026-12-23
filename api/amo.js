@@ -1190,6 +1190,14 @@ module.exports = async (req, res) => {
       const id = String(req.query.deal || '').replace(/^a/, ''); if (!/^\d+$/.test(id)) return res.status(400).json({ error: 'Нужен номер сделки amoCRM' });
       return res.json(Object.assign({ ok: true }, await evDeal(id)));
     }
+    if (a === 'timeline-peek') {
+      // Разбор ленты одной сделки amoCRM (только чтение): какие виды записей есть, по 2 образца каждого, и события v4 без фильтра видов
+      const id = String(req.query.deal || '').replace(/^a/, ''); if (!/^\d+$/.test(id)) return res.status(400).json({ error: 'Нужен номер сделки amoCRM' });
+      const items = await timelineAll(id), types = {};
+      items.forEach(x => { const k = String(x.type) + (x.data && x.data.event_type ? ':' + x.data.event_type : ''); (types[k] = types[k] || { n: 0, sample: [] }).n++; if (types[k].sample.length < 2) types[k].sample.push(JSON.stringify(x).slice(0, 700)); });
+      const ev = list(await amo('events?limit=100&filter[entity][]=lead&filter[entity_id][]=' + id), 'events');
+      return res.json({ ok: true, timeline: items.length, types, events: ev.length, evTypes: ev.reduce((m, e) => (m[e.type] = (m[e.type] || 0) + 1, m), {}), evOldest: ev.length ? iso(Math.min(...ev.map(e => e.created_at))) : '' });
+    }
     if (a === 'events-run') return res.json(Object.assign({ ok: true }, await evRun(req.query.fresh === '1')));
     if (a === 'phones-sync') {
       // Все телефоны контактов из amoCRM: несколько страниц по 250 за вызов (не дольше ~40 с); next — с какой страницы продолжать

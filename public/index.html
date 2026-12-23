@@ -968,6 +968,71 @@ body.rail-min .drawer.page{left:0}
 .fi.task .t{font-weight:700}
 .composer{background:var(--surface);border-top:1px solid var(--line);padding:10px 16px 14px;display:flex;flex-direction:column;gap:8px;position:relative}
 .composer .cmp-ta{height:var(--cmpH,180px);min-height:38px;max-height:80vh;resize:vertical;line-height:1.45}
+/* Поле сообщения: сверху само поле, под ним одна строка — режим (WhatsApp ▾), письмо и все кнопки панели */
+.composer{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:6px;row-gap:6px;align-items:center;container-type:inline-size}
+.composer>.ctabs{grid-column:1;grid-row:3;gap:2px}
+.composer>.cpane:not([hidden]){display:contents}
+.composer>.cpane>*{grid-column:1/-1;grid-row:2}
+.composer>.cpane>.crow[id$="File"]{grid-row:1}
+.composer>.cpane>.crow[id$="File"]:empty{display:none}
+.composer>.cpane>.crow:not([id]){grid-column:2;grid-row:3;min-width:0}
+.composer>.cpane>.set-hint{grid-row:4}
+.ctabs [data-v="tpl"]{display:none}
+.ctabs .cmode-cur{padding:5px 9px}
+.ctabs .ctab-mail{padding:5px 8px;font-size:15px}
+.composer .wa-row{gap:4px}
+/* кому и откуда пишем — выбирается в окне зелёной кнопки; старые списки остаются для логики отправки, но не видны */
+.composer #waToSel,.composer #waFromSel,.composer #chatChannel,.composer #waTo,.composer .wa-row [data-a="grp-open"],.composer #imTo{display:none!important}
+.composer .crow .lbl{display:inline-flex;align-items:center;gap:4px;padding-left:7px;padding-right:7px;font-weight:700;color:var(--muted);white-space:nowrap}
+.composer .crow .lbl.first{margin-left:auto}
+.cmode-cur .cm-s{font-weight:600;opacity:.85;max-width:330px;overflow:hidden;text-overflow:ellipsis}
+.cmode-cur.on.im{background:#EEE9FB;color:#5B3FC4}
+.cmode-pop .cm-i{display:flex;flex-direction:column;line-height:1.25}.cmode-pop .cm-i small{font-weight:500;color:var(--muted);font-size:12px}
+.cmode-pop .cm-ar{margin-left:auto;color:var(--muted)}
+.cmode-pop .cm-ic{width:22px;display:inline-flex;justify-content:center;flex:none}
+@container (max-width:820px){ .composer .crow.wa-row{flex-wrap:wrap;row-gap:6px} .composer .wa-row .lbl.first{margin-left:0} }
+.cpick{position:absolute;left:16px;bottom:54px;z-index:40;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 40px rgba(19,34,48,.22);overflow:hidden;max-height:min(70vh,560px);display:flex;flex-direction:column}
+.cpick .pk-h{background:var(--accent);color:#fff;font-size:11.5px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;padding:8px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.cpick .pk-h.v{background:#5B3FC4}
+.cpick .pk-h button{border:1px solid rgba(255,255,255,.6);border-radius:5px;padding:1px 8px;font-size:10.5px;color:#fff;background:transparent;font-weight:800;letter-spacing:.05em;text-transform:uppercase;cursor:pointer}
+.cpick .pk-body{overflow:auto}
+.cpick .pk-cols{display:grid;grid-template-columns:1fr 1fr;width:min(640px,calc(100cqw - 32px))}
+.cpick .pk-col{padding:8px;min-width:0}.cpick .pk-col+.pk-col{border-left:1px solid var(--line)}
+.cpick .pk-ch{font-size:11.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:4px 8px 8px}
+.cpick .pk-o{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:8px 10px;border-radius:9px;border:1px solid transparent;margin-bottom:4px;background:transparent;cursor:pointer;color:var(--fg)}
+.cpick .pk-o:hover{background:var(--surface-2)}
+.cpick .pk-o.on{border-color:var(--accent);background:#F1F8F7}
+.cpick .pk-o .r{width:16px;height:16px;border-radius:50%;border:2px solid var(--line);flex:none}
+.cpick .pk-o.on .r{border:5px solid var(--accent)}
+.cpick .pk-o b{font-weight:700;display:block}.cpick .pk-o small{display:block;color:var(--muted);font-size:12px}
+.cpick .pk-b{margin-left:auto;font-size:11px;font-weight:800;border-radius:6px;padding:2px 7px;background:#E7F8EE;color:#1C8E52;white-space:nowrap}
+.cpick .pk-b.g{background:var(--surface-2);color:var(--muted)}
+.cpick .pk-chips{display:flex;gap:6px;flex-wrap:wrap;padding:4px 8px 8px}
+.cpick .pk-chip{border:1px solid var(--line);border-radius:999px;padding:3px 11px;font-size:12px;font-weight:700;color:var(--muted);background:transparent;cursor:pointer}
+.cpick .pk-chip.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.cpick .pk-f{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 14px;border-top:1px solid var(--line);background:var(--surface-2);font-size:13px;color:var(--muted)}
+.cpick .pk-f b{color:var(--fg)}
+.cpick .pk-empty{padding:10px;color:var(--muted);font-size:13px}
+.cpick .pk-link{border:0;background:transparent;color:var(--accent);font-weight:700;cursor:pointer;padding:6px 8px}
+.cpick.staff{width:min(360px,calc(100cqw - 32px))}
+.cpick .pk-d{display:flex;align-items:center;gap:10px;width:100%;padding:11px 14px;border:0;border-bottom:1px solid var(--line);background:transparent;font-weight:800;font-size:14.5px;cursor:pointer;color:var(--fg);text-align:left}
+.cpick .pk-d:hover{background:#F7F5FD}.cpick .pk-d.open{background:#F3F0FC;color:#5B3FC4}
+.cpick .pk-d .tw{width:14px;color:var(--muted)}.cpick .pk-d.open .tw{color:#5B3FC4}
+.cpick .pk-d .cnt{margin-left:auto;background:var(--surface-2);color:var(--muted);border-radius:999px;padding:1px 9px;font-size:12px}
+.cpick .pk-m{display:flex;align-items:center;gap:10px;width:100%;padding:8px 14px 8px 38px;border:0;border-bottom:1px solid var(--line);background:transparent;cursor:pointer;color:var(--fg);text-align:left;font-size:14px}
+.cpick .pk-m:hover,.cpick .pk-m.on{background:#F3F0FC}
+.cpick .pk-m .av{width:26px;height:26px;border-radius:50%;background:var(--surface-2);display:grid;place-items:center;font-size:11px;font-weight:800;color:var(--muted);flex:none}
+.cpick .pk-m.on .av{background:#5B3FC4;color:#fff}
+.cpick .pk-m small{color:var(--muted);font-size:12px}
+.cpick .pk-all{display:block;width:100%;text-align:left;padding:8px 14px 10px 38px;border:0;border-bottom:1px solid var(--line);background:transparent;font-size:12.5px;font-weight:700;color:#5B3FC4;cursor:pointer}
+.crow.wa-row{flex-wrap:nowrap;min-width:0}
+.wa-row>*{flex:none}
+.wa-row .waTo{flex:1 1 auto;min-width:40px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wa-row select.inp{flex:0 1 auto;min-width:90px;max-width:230px;text-overflow:ellipsis}
+.wa-row #chatChannel{flex:none;min-width:0}
+
+.wa-row .btn.ico{padding-left:7px;padding-right:7px;font-size:15px}
+@media (max-width:760px){ .crow.wa-row{flex-wrap:wrap} .wa-row .waTo{flex-basis:100%} }
 .cmp-split{position:absolute;left:0;right:0;top:-5px;height:10px;cursor:row-resize;z-index:2;display:flex;justify-content:center;align-items:center;touch-action:none}
 .cmp-split::before{content:'';width:46px;height:4px;border-radius:2px;background:var(--line)}
 .cmp-split:hover::before,.cmp-split.drag::before{background:var(--accent)}
@@ -3482,7 +3547,8 @@ function drawTplEdit(){ const o=S.overlay, l=((S.config&&S.config.templates)||{}
 // Что писать: одна кнопка с выбором (как «Чат для Контакт» в amoCRM); точка у WhatsApp — состояние подключения
 // После постановки задачи поле возвращается на WhatsApp
 function cmodeWa(){ const t=document.querySelector('.ctabs [data-a="ctab"][data-v="wa"]'); if(t) t.click() }
-const CMODE={wa:'<i class="dot" id="waDot"></i>WhatsApp',note:'📝 Примечание',im:'💬 Сотруднику',task:'📋 Задача'};
+const CMODE_MENU={wa:['','WhatsApp','клиенту · выбрать номера'],note:['📝','Примечание','видит вся команда'],im:['💬','Сотруднику','внутренний чат сделки'],task:['📋','Задача','поставить задачу по сделке']};
+const CMODE={wa:'<i class="dot" id="waDot"></i><span class="cm-t">WhatsApp</span>',note:'📝<span class="cm-t"> Примечание</span>',im:'💬<span class="cm-t"> Сотруднику</span>',task:'📋<span class="cm-t"> Задача</span>'};
 function applyTpl(t){ const o=S.overlay; if(!o||o.isNew) return; const tab=document.querySelector('.ctabs [data-v="wa"]'); if(tab) tab.click();
   const w=$('#waText'); w.value=fillTpl(t.text||'',S.deals[o.id]); o.waFile=t.file||null; o.waMore=[]; drawWaFile(); updateWa(); w.focus() }
 // Файлы к сообщению: первый — o.waFile, следующие — o.waMore (уходят отдельными сообщениями после первого)
@@ -3534,13 +3600,13 @@ function drawDeal(){ const o=S.overlay; if(!o.isNew&&S.deals[o.id]&&!(S.full&&S.
   const coOpts='<option value="">Клиент не выбран</option>'+vis('companies').sort((a,b)=>(a.name||'').localeCompare(b.name||'','ru')).map(c=>'<option value="'+esc(c.id)+'"'+(d.company===c.id?' selected':'')+'>'+esc(c.name)+(c.city?' · '+esc(c.city):'')+'</option>').join('')+'<option value="__new">+ Новый клиент…</option>';
   const composer=o.isNew?'<div class="composer"><p style="margin:0;color:var(--muted)">Переписка, примечания и задачи появятся после создания сделки.</p></div>':
    '<div class="composer" style="--cmpH:'+(+localStorage.getItem('broks.cmpH2')||180)+'px"><div class="cmp-split" role="separator" aria-orientation="horizontal" title="Потяните вверх или вниз, чтобы увеличить или уменьшить поле"></div>'+
-    '<div class="ctabs" role="tablist"><details class="cmode-dd"><summary class="cmode-cur on" id="cmodeCur" title="Выбрать: WhatsApp, примечание, сотруднику или задача">'+CMODE.wa+'<span class="cmode-arr">▾</span></summary><div class="cmode-pop">'+Object.keys(CMODE).map(k=>'<button type="button" data-a="cmode" data-v="'+k+'">'+(k==='wa'?'<i class="dot"></i>WhatsApp':CMODE[k])+'</button>').join('')+'</div></details>'+
-    '<button role="tab" class="ctab-h" hidden data-a="ctab" data-v="wa" aria-selected="true">WhatsApp</button><button role="tab" class="ctab-h" hidden data-a="ctab" data-v="note" aria-selected="false">Примечание</button><button role="tab" class="ctab-h" hidden data-a="ctab" data-v="im" aria-selected="false">Сотруднику</button><button role="tab" class="ctab-h" hidden data-a="ctab" data-v="task" aria-selected="false">Задача</button><button role="tab" data-a="ctab" data-v="tpl" aria-selected="false">Шаблоны</button>'+(allowedViews().includes('mail')?'<button type="button" data-a="deal-mail" title="Написать письмо клиенту">✉ Письмо</button>':'')+'</div>'+
+    '<div class="ctabs" role="tablist"><details class="cmode-dd"><summary class="cmode-cur on" id="cmodeCur" title="Выбрать: WhatsApp, примечание, сотруднику или задача">'+CMODE.wa+'<span class="cmode-arr">▾</span></summary><div class="cmode-pop">'+Object.keys(CMODE).map(k=>'<button type="button" data-a="cmode" data-v="'+k+'">'+(k==='wa'?'<span class="cm-ic"><i class="dot"></i></span>':'<span class="cm-ic">'+CMODE_MENU[k][0]+'</span>')+'<span class="cm-i">'+CMODE_MENU[k][1]+'<small>'+CMODE_MENU[k][2]+'</small></span>'+(k==='wa'||k==='im'?'<span class="cm-ar">›</span>':'')+'</button>').join('')+'</div></details>'+
+    '<button role="tab" class="ctab-h" hidden data-a="ctab" data-v="wa" aria-selected="true">WhatsApp</button><button role="tab" class="ctab-h" hidden data-a="ctab" data-v="note" aria-selected="false">Примечание</button><button role="tab" class="ctab-h" hidden data-a="ctab" data-v="im" aria-selected="false">Сотруднику</button><button role="tab" class="ctab-h" hidden data-a="ctab" data-v="task" aria-selected="false">Задача</button><button role="tab" data-a="ctab" data-v="tpl" aria-selected="false">Шаблоны</button>'+(allowedViews().includes('mail')?'<button type="button" class="ctab-mail" data-a="deal-mail" title="Написать письмо клиенту">✉ Письмо</button>':'')+'</div>'+
     '<div id="cp-wa" class="cpane"><div class="crow" id="waFile"></div>'+
      '<textarea class="inp cmp-ta" id="waText" rows="4" placeholder="Сообщение клиенту…"></textarea>'+
-     '<div class="crow"><button type="button" class="btn sm wa" data-a="chat-send">Отправить</button><span class="waTo" id="waTo"></span>'+(dealContacts(d).length+dealGroups(d).length>1?'<select class="inp" id="waToSel" data-a="wa-to" style="width:auto;height:30px;max-width:260px" aria-label="Кому писать">'+dealContacts(d).map(id=>{ const c=S.contacts[id]||{}; return '<option value="'+esc(id)+'"'+(id===(dealContacts(d).concat(dealGroups(d)).includes(o.waTo)?o.waTo:d.contact)?' selected':'')+'>Кому: '+esc(c.name||'Контакт')+(c.phone?' · '+esc(c.phone):'')+'</option>' }).join('')+dealGroups(d).map(g=>'<option value="'+esc(g)+'"'+(g===o.waTo?' selected':'')+'>Кому: 👥 '+esc(groupName(d,g))+'</option>').join('')+'</select>':'')+'<button type="button" class="btn sm ghost" data-a="grp-open" title="Привязать группу WhatsApp к сделке">👥 Группа</button>'+(waNumbers().length>1?'<select class="inp" id="waFromSel" data-a="wa-from" style="width:auto;height:30px" aria-label="С какого номера WhatsApp">'+waNumbers().map(n=>'<option value="'+esc(n)+'"'+(n===o.waFrom?' selected':'')+'>С номера '+esc(fmtPhone(n))+' · '+waViaName(n)+'</option>').join('')+'</select>':'')+'<select class="inp" id="chatChannel" style="width:auto;height:30px" aria-label="Мессенджер">'+[['whatsapp','WhatsApp'],['telegram','Telegram'],['max','MAX']].map(([k,l])=>'<option value="'+k+'"'+(k===lastChannel(o.id)?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
-     (wzOn()?'<button type="button" class="btn sm ghost" data-a="wz-history" title="Вся переписка с клиентом из Wazzup">💬 Вся переписка</button>':'')+
-     '<button type="button" class="btn sm ghost" data-a="tpl-open" title="Все шаблоны сообщений">📋 Шаблоны</button><button type="button" class="btn sm ghost" data-a="emo" data-t="waText" title="Эмодзи" aria-label="Эмодзи">😊</button><button type="button" class="btn sm ghost wa-rec" data-a="wa-rec" title="Записать голосовое сообщение">🎤</button><button type="button" class="btn sm ghost" data-a="wa-attach" title="Прикрепить файл (до 10 МБ)" aria-label="Прикрепить файл">📎 Прикрепить</button><input type="file" id="waAttach" multiple hidden></div></div>'+
+     '<div class="crow wa-row"><button type="button" class="btn sm wa" data-a="chat-send">Отправить</button><span class="waTo" id="waTo"></span>'+(dealContacts(d).length+dealGroups(d).length>1?'<select class="inp" id="waToSel" data-a="wa-to" style="width:auto;height:30px;max-width:260px" aria-label="Кому писать">'+dealContacts(d).map(id=>{ const c=S.contacts[id]||{}; return '<option value="'+esc(id)+'"'+(id===(dealContacts(d).concat(dealGroups(d)).includes(o.waTo)?o.waTo:d.contact)?' selected':'')+'>'+esc(c.name||'Контакт')+(c.phone?' · '+esc(c.phone):'')+'</option>' }).join('')+dealGroups(d).map(g=>'<option value="'+esc(g)+'"'+(g===o.waTo?' selected':'')+'>👥 '+esc(groupName(d,g))+'</option>').join('')+'</select>':'')+'<button type="button" class="btn sm ghost ico" data-a="grp-open" title="Группа WhatsApp: привязать к сделке" aria-label="Группа WhatsApp">👥</button>'+(waNumbers().length>1?'<select class="inp" id="waFromSel" data-a="wa-from" style="width:auto;height:30px" aria-label="С какого номера WhatsApp" title="С какого номера отправить">'+waNumbers().map(n=>'<option value="'+esc(n)+'"'+(n===o.waFrom?' selected':'')+'>'+esc(fmtPhone(n))+' · '+waViaName(n)+'</option>').join('')+'</select>':'')+'<select class="inp" id="chatChannel" style="width:auto;height:30px" aria-label="Мессенджер">'+[['whatsapp','WhatsApp'],['telegram','Telegram'],['max','MAX']].map(([k,l])=>'<option value="'+k+'"'+(k===lastChannel(o.id)?' selected':'')+'>'+l+'</option>').join('')+'</select>'+
+     (wzOn()?'<button type="button" class="btn sm ghost lbl first" data-a="wz-history" title="Вся переписка с клиентом из Wazzup">💬 Вся переписка</button>':'')+
+     '<button type="button" class="btn sm ghost lbl'+(wzOn()?'':' first')+'" data-a="tpl-open" title="Шаблоны сообщений">📋 Шаблоны</button><button type="button" class="btn sm ghost lbl" data-a="emo" data-t="waText" title="Эмодзи">😊 Эмодзи</button><button type="button" class="btn sm ghost lbl wa-rec" data-a="wa-rec" title="Записать голосовое сообщение">🎤 Голосовое</button><button type="button" class="btn sm ghost lbl" data-a="wa-attach" title="Прикрепить файл (до 10 МБ)">📎 Файл</button><input type="file" id="waAttach" multiple hidden></div></div>'+
     '<div id="cp-tpl" class="cpane" hidden><div class="tpl-list">'+msgTemplates().map(t=>'<button type="button" class="tpl-item" data-a="tpl" data-id="'+esc(t.id)+'" title="'+esc(String(t.text||'').slice(0,300))+'"><b>'+esc(t.name)+'</b><span>'+esc(String(t.text||'').replace(/\s+/g,' ').slice(0,160))+'</span>'+(t.file?'<em>'+fileIcon(t.file)+' '+esc(t.file.name)+'</em>':'')+'</button>').join('')+'</div>'+(isBoss()?'<span class="set-hint" style="margin:0">Свои шаблоны с файлами добавляются в «Настройки → Шаблоны».</span>':'')+'</div>'+
     '<div id="cp-im" class="cpane" hidden><div class="crow" id="imFile"></div><textarea class="inp cmp-ta" id="imText" rows="4" placeholder="Сообщение коллеге по этой сделке. Клиент его не видит."></textarea><div class="crow"><select class="inp" id="imTo" style="width:auto;height:30px;max-width:260px" aria-label="Кому"><option value="">Кому написать…</option>'+team().filter(m=>m.id!==S.me).sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru')).map(m=>'<option value="'+esc(m.id)+'"'+(m.id===(o.imTo||(d.owner!==S.me?d.owner:''))?' selected':'')+'>'+esc(memberName(m.id))+(m.id===d.owner?' · ответственный':'')+'</option>').join('')+'</select><button type="button" class="btn sm primary" data-a="im-send">Отправить сотруднику</button><span class="waTo"></span>'+attBtns('im')+'</div></div>'+
     '<div id="cp-note" class="cpane" hidden><div class="crow" id="noteFile"></div><textarea class="inp cmp-ta" id="noteText" rows="4" placeholder="Что обсудили с клиентом? Примечание видит вся команда."></textarea><div class="crow"><button type="button" class="btn sm primary" data-a="note-add">Добавить примечание</button><span class="waTo"></span>'+attBtns('note')+'</div></div>'+
@@ -3709,7 +3775,7 @@ async function waUploadFile(f){ if(f.size>10*1024*1024) throw new Error('Фай�
   const path=S.me+'/'+Date.now().toString(36)+'_'+safeName(f.name); const {error}=await sb.storage.from('outgoing').upload(path,f,{contentType:f.type||'application/octet-stream',upsert:false});
   if(error) throw new Error('Файл не загрузился: '+error.message); return {url:sb.storage.from('outgoing').getPublicUrl(path).data.publicUrl,name:f.name||'Файл',type:f.type||'application/octet-stream'} }
 // Вложения примечания и сообщения сотруднику: o.att[note|im] = {f:{url,name,type}, prev, more:[файлы после первого]}
-function attBtns(p){ return '<button type="button" class="btn sm ghost" data-a="emo" data-t="'+p+'Text" title="Эмодзи" aria-label="Эмодзи">😊</button><button type="button" class="btn sm ghost wa-rec" data-a="wa-rec" data-p="'+p+'" title="Записать голосовое">🎤</button><button type="button" class="btn sm ghost" data-a="x-attach" data-p="'+p+'" title="Прикрепить файл (до 10 МБ)" aria-label="Прикрепить файл">📎 Прикрепить</button><input type="file" id="'+p+'Attach" data-p="'+p+'" multiple hidden>' }
+function attBtns(p){ return '<button type="button" class="btn sm ghost lbl first" data-a="emo" data-t="'+p+'Text" title="Эмодзи">😊 Эмодзи</button><button type="button" class="btn sm ghost lbl wa-rec" data-a="wa-rec" data-p="'+p+'" title="Записать голосовое">🎤 Голосовое</button><button type="button" class="btn sm ghost lbl" data-a="x-attach" data-p="'+p+'" title="Прикрепить файл (до 10 МБ)">📎 Файл</button><input type="file" id="'+p+'Attach" data-p="'+p+'" multiple hidden>' }
 function attGet(p){ const o=S.overlay; return o&&o.att&&o.att[p]?o.att[p].f:null }
 function attSet(p,f,prev){ const o=S.overlay; if(!o) return; o.att=o.att||{}; const old=o.att[p]; if(old&&old.prev) URL.revokeObjectURL(old.prev); o.att[p]=f?{f,prev:prev||''}:null; attDraw(p) }
 function attAdd(p,f){ const o=S.overlay; if(!o) return; const a=o.att&&o.att[p]; if(!a) return attSet(p,f); (a.more=a.more||[]).push(f); attDraw(p) }
@@ -3956,13 +4022,53 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
 function lastWaFrom(dealId){ const ours=waNumbers(); if(ours.length<2) return '';
   const cs=dealChat(dealId).filter(c=>(c.channel||'whatsapp')==='whatsapp'&&c.from&&c.type!=='call'&&c.type!=='imsg'&&ours.includes(normPhone(c.from))).sort((a,b)=>(b.at||'').localeCompare(a.at||''));
   return cs[0]?normPhone(cs[0].from):'' }
+// Зелёная кнопка поля сообщения: режим и кому пишем («WhatsApp · Диана · с +7 705…», «Сотруднику · Алина · Отдел регистрации»)
+const CH_LABEL={whatsapp:'WhatsApp',telegram:'Telegram',max:'MAX'};
+function cmodeMode(){ return ['wa','note','im','task','tpl'].find(k=>{ const p=$('#cp-'+k); return p&&!p.hidden })||'wa' }
+function cmodeRefresh(){ const o=S.overlay, cur=$('#cmodeCur'); if(!o||!cur||o.isNew) return; const d=S.deals[o.id]; if(!d) return; const m=cmodeMode();
+  cur.classList.toggle('im',m==='im');
+  if(m==='wa'){ const tg=waTarget(d), ch=($('#chatChannel')||{}).value||'whatsapp', ws=waStatus();
+    cur.innerHTML='<i class="dot" id="waDot" style="background:var(--'+ws.cls+')" title="'+esc(ws.text)+'"></i><span class="cm-t">'+(CH_LABEL[ch]||'WhatsApp')+'</span><span class="cm-s"> · '+esc(tg.name)+(o.waFrom&&ch==='whatsapp'&&!tg.group?' · с '+esc(fmtPhone(o.waFrom)):'')+'</span><span class="cmode-arr">▾</span>'; return }
+  if(m==='im'){ const id=o.imTo||($('#imTo')||{}).value||'', mm=S.members[id]||{}, dn=(departments().find(x=>x.id===mm.dept)||{}).name||'';
+    cur.innerHTML='💬<span class="cm-t"> Сотруднику</span><span class="cm-s">'+(o.imToList&&o.imToList.length?' · '+esc(o.imToLabel||''):id?' · '+esc(memberName(id))+(dn?' · '+esc(dn):''):' · выберите, кому')+'</span><span class="cmode-arr">▾</span>'; return }
+  if(CMODE[m]) cur.innerHTML=CMODE[m]+'<span class="cmode-arr">▾</span>' }
+// Второй шаг: окно «Выбор» (WhatsApp — с какого номера и кому) или сотрудники по отделам
+function pickStaff(){ const ms=team().filter(m=>m.id!==S.me), deps=departments(), known=new Set(deps.map(x=>x.id));
+  return deps.map(x=>({id:x.id,name:x.name,ms:ms.filter(m=>m.dept===x.id)})).concat([{id:'_none',name:'Без отдела',ms:ms.filter(m=>!known.has(m.dept))}]).filter(g=>g.ms.length)
+    .map(g=>Object.assign(g,{ms:g.ms.sort((a,b)=>memberName(a.id).localeCompare(memberName(b.id),'ru'))})) }
+function pickClose(){ const p=$('#cpick'); if(p) p.remove(); if(S.overlay) S.overlay.pick='' }
+function pickOpen(kind){ const o=S.overlay, c=document.querySelector('#overlay .composer'); if(!o||!c) return; o.pick=kind;
+  if(kind==='im'&&o.pkDept==null){ const mm=S.members[o.imTo||'']; o.pkDept=mm&&mm.dept?mm.dept:'' }
+  let p=$('#cpick'); if(!p){ p=document.createElement('div'); p.id='cpick'; c.appendChild(p) } pickRender() }
+function pickRender(){ const o=S.overlay, p=$('#cpick'); if(!o||!p) return; const d=S.deals[o.id]; if(!d){ pickClose(); return }
+  if(o.pick==='wa'){ const nums=waNumbers(), ch=($('#chatChannel')||{}).value||'whatsapp', from=o.waFrom||nums[0]||'', tg=waTarget(d);
+    const opt=(a,v,on,title,sub,badge,bc)=>'<button type="button" class="pk-o'+(on?' on':'')+'" data-a="'+a+'" data-v="'+esc(v)+'"><i class="r"></i><span><b>'+title+'</b>'+(sub?'<small>'+sub+'</small>':'')+'</span>'+(badge?'<span class="pk-b'+(bc?' '+bc:'')+'">'+badge+'</span>':'')+'</button>';
+    const left=ch!=='whatsapp'?'<div class="pk-empty">Для '+esc(CH_LABEL[ch])+' номер отправки не выбирается.</div>':nums.length?nums.map(n=>opt('pk-from',n,n===from,esc(fmtPhone(n)),'',waViaName(n))).join(''):'<div class="pk-empty">Номера WhatsApp не подключены. «Настройки → Мессенджеры».</div>';
+    const people=waPhones(d).map(x=>opt('pk-to',x.id,!tg.group&&x.id===tg.id,esc(x.name),esc(fmtPhone(x.phone)),esc(CH_LABEL[ch]))).join('');
+    const groups=ch==='whatsapp'?dealGroups(d).map(g=>opt('pk-to',g,tg.group&&g===tg.id,'👥 '+esc(groupName(d,g)),'группа WhatsApp','группа','g')).join(''):'';
+    p.className='cpick';
+    p.innerHTML='<div class="pk-h">Выбор · '+esc(CH_LABEL[ch])+'</div><div class="pk-body"><div class="pk-cols"><div class="pk-col"><div class="pk-ch">С какого номера</div>'+left+'</div>'+
+      '<div class="pk-col"><div class="pk-ch">На какой номер (кому)</div>'+(people||groups?people+groups:'<div class="pk-empty">У контактов сделки нет телефона. Впишите его в «Телефон контакта».</div>')+
+      (ch==='whatsapp'?'<button type="button" class="pk-link" data-a="grp-open">+ Привязать группу WhatsApp</button>':'')+
+      '<div class="pk-ch" style="padding-top:10px">Мессенджер</div><div class="pk-chips">'+Object.keys(CH_LABEL).map(k=>'<button type="button" class="pk-chip'+(k===ch?' on':'')+'" data-a="pk-ch" data-v="'+k+'">'+CH_LABEL[k]+'</button>').join('')+'</div></div></div></div>'+
+      '<div class="pk-f"><span>Пишем: '+(ch==='whatsapp'&&from&&!tg.group?'с <b class="num">'+esc(fmtPhone(from))+'</b> → ':'')+'<b>'+esc(tg.name)+'</b>'+(tg.phone?' <span class="num">'+esc(fmtPhone(tg.phone))+'</span>':'')+'</span><button type="button" class="btn sm wa" data-a="pk-close">Готово</button></div>'; return }
+  if(o.pick==='im'){ const gs=pickStaff(), cur=o.imToList&&o.imToList.length?'':(o.imTo||'');
+    p.className='cpick staff';
+    p.innerHTML='<div class="pk-h v">Кому из сотрудников <button type="button" data-a="pk-imall" data-v="*">написать всем</button></div><div class="pk-body">'+(gs.length?gs.map(g=>{ const open=o.pkDept===g.id;
+      return '<button type="button" class="pk-d'+(open?' open':'')+'" data-a="pk-dept" data-v="'+esc(g.id)+'"><span class="tw">'+(open?'▾':'▸')+'</span>'+esc(g.name)+'<span class="cnt">'+g.ms.length+'</span></button>'+
+        (open?g.ms.map(m=>'<button type="button" class="pk-m'+(m.id===cur?' on':'')+'" data-a="pk-im" data-id="'+esc(m.id)+'"><span class="av">'+esc((memberName(m.id)||'?').slice(0,1).toUpperCase())+'</span><span>'+esc(memberName(m.id))+(m.id===d.owner?' <small>· ответственный</small>':'')+'</span></button>').join('')+
+          '<button type="button" class="pk-all" data-a="pk-imall" data-v="'+esc(g.id)+'">✉ Написать всему отделу «'+esc(g.name)+'»</button>':'') }).join(''):'<div class="pk-empty">В команде пока нет других сотрудников.</div>')+'</div>'; return }
+  pickClose() }
+// Окно выбора закрывается кликом мимо него (меню режима его открывает само)
+document.addEventListener('click',e=>{ if(!$('#cpick')) return; const path=e.composedPath?e.composedPath():[]; if(path.some(n=>n&&(n.id==='cpick'||(n.dataset&&(n.dataset.a==='cmode'||n.dataset.a==='grp-open'))))) return; pickClose() });
 function updateWa(){ const o=S.overlay; const a=$('#waSend'), to=$('#waTo'); if(!to||!o||o.isNew) return; const d=S.deals[o.id]; if(!d) return;
   // «С номера» — сам ставится номер последнего диалога, пока сотрудник не выбрал другой вручную
   if(!o.waFromManual){ const lf=lastWaFrom(o.id); if(lf&&lf!==o.waFrom){ o.waFrom=lf; const s=$('#waFromSel'); if(s) s.value=lf } }
   const ws=waStatus(), dot=$('#waDot'); if(dot){ dot.style.background='var(--'+ws.cls+')'; dot.title=ws.text+'. '+ws.hint }
   const tg=waTarget(d), ph=tg.phone, txt=($('#waText')||{}).value||'';
   if(a) a.href=ph?'https://wa.me/'+ph+(txt.trim()?'?text='+encodeURIComponent(txt.trim()):''):'#';
-  if(tg.group){ if(a) a.href='#'; to.innerHTML='Кому: <b>'+esc(tg.name)+'</b> · в группу WhatsApp'; return }
+  if(tg.group){ if(a) a.href='#'; to.innerHTML='Кому: <b>'+esc(tg.name)+'</b> · в группу WhatsApp'; cmodeRefresh(); return }
+  cmodeRefresh();
   to.innerHTML=ph?'Кому: <b class="num">'+esc(fmtPhone(ph))+'</b> · '+esc(tg.name)+(o.waFrom&&(($('#chatChannel')||{}).value||'whatsapp')==='whatsapp'?' · с номера <b class="num">'+esc(fmtPhone(o.waFrom))+'</b>':''):'<span style="color:var(--warn)">Нет телефона. Впишите его в поле «Телефон контакта» слева и сохраните.</span>' }
 // Изменить (text) или удалить (null) примечание сделки по времени создания
 // files (при правке) — новый список файлов примечания целиком (до 10); не передан — файлы не меняются
@@ -4445,10 +4551,10 @@ const A={
         if(await put('deals',newId(),d)) ok++; else bad++ }catch(e){ console.warn('import row',i,e); bad++ } }
     o.busy=false; o.progress='Готово: создано '+ok+(bad?', с ошибкой '+bad:''); o.parsed=null; drawImport(); render(true) },
   'deal-del':()=>{ const id=S.overlay.id; confirmBox('Удалить сделку «'+(S.deals[id]||{}).title+'»? Её задачи тоже будут удалены.','Удалить',async()=>{ if(await del('deals',id)){ closeOverlay(); toast('Сделка удалена') } }) },
-  'im-send':async el=>{ const t=$('#imText'), v=t.value.trim(), to=$('#imTo').value, o=S.overlay; if(!to){ toast('Выберите сотрудника'); $('#imTo').focus(); return } const f=attGet('im'); if(!v&&!f){ t.focus(); return }
-    el.disabled=true; try{ const j=await apiPush('imsg',{deal:o.id,to:[to],text:v,file:f||undefined}); t.value=''; o.imTo=to;
-      try{ await attSendMore('im',x=>apiPush('imsg',{deal:o.id,to:[to],text:'',file:x}).then(r=>{ if(r.chat) S.chat[r.chat.id]=r.chat.data })); attSet('im',null) }catch(e){ const m=attMore('im'); attSet('im',m.shift()||null); m.forEach(x=>attAdd('im',x)); toast(e.message) } if(j.chat) S.chat[j.chat.id]=j.chat.data; if(j.parts&&S.deals[o.id]){ S.deals[o.id]=Object.assign({},S.deals[o.id],{parts:j.parts}); toast('Участник добавлен: '+memberName(to)) } dataChanged(); renderDealLive(true); toast('Отправлено: '+memberName(to)+(j.push?' · уведомление пришло на его устройство':'')) }catch(e){ toast(e.message) } el.disabled=false },
-  'im-reply':el=>{ const o=S.overlay; if(!o) return; o.imTo=el.dataset.id; const tab=document.querySelector('.ctabs [data-v="im"]'); if(tab) tab.click(); const s=$('#imTo'); if(s) s.value=el.dataset.id; const t=$('#imText'); if(t) t.focus() },
+  'im-send':async el=>{ const t=$('#imText'), v=t.value.trim(), o=S.overlay, list=o&&o.imToList&&o.imToList.length?o.imToList:null, to=list?list[0]:$('#imTo').value; if(!to){ toast('Выберите сотрудника'); $('#imTo').focus(); return } const f=attGet('im'); if(!v&&!f){ t.focus(); return }
+    el.disabled=true; try{ const j=await apiPush('imsg',{deal:o.id,to:list||[to],text:v,file:f||undefined}); t.value=''; o.imTo=to;
+      try{ await attSendMore('im',x=>apiPush('imsg',{deal:o.id,to:list||[to],text:'',file:x}).then(r=>{ if(r.chat) S.chat[r.chat.id]=r.chat.data })); attSet('im',null) }catch(e){ const m=attMore('im'); attSet('im',m.shift()||null); m.forEach(x=>attAdd('im',x)); toast(e.message) } if(j.chat) S.chat[j.chat.id]=j.chat.data; if(j.parts&&S.deals[o.id]){ S.deals[o.id]=Object.assign({},S.deals[o.id],{parts:j.parts}); toast('Участник добавлен: '+memberName(to)) } dataChanged(); renderDealLive(true); toast('Отправлено: '+(list?o.imToLabel:memberName(to))+(j.push?' · уведомление пришло на его устройство':'')) }catch(e){ toast(e.message) } el.disabled=false },
+  'im-reply':el=>{ const o=S.overlay; if(!o) return; o.imTo=el.dataset.id; o.imToList=null; const tab=document.querySelector('.ctabs [data-v="im"]'); if(tab) tab.click(); const s=$('#imTo'); if(s) s.value=el.dataset.id; const t=$('#imText'); if(t) t.focus() },
   'note-edit':el=>{ const o=S.overlay; if(!o) return; o.noteEdit=el.dataset.id; o.noteEdDrop=[]; attSet('noteEd',null); o.noteForce=true; renderDealLive(); const t=$('#noteEdText'); if(t){ t.focus(); t.selectionStart=t.value.length } },
   'note-cancel':()=>{ const o=S.overlay; if(!o) return; o.noteEdit=null; o.noteEdDrop=[]; attSet('noteEd',null); o.noteForce=true; renderDealLive() },
   'note-file-drop':el=>{ const o=S.overlay; if(!o) return; const t=$('#noteEdText'), v=t?t.value:''; o.noteEdDrop=(o.noteEdDrop||[]).concat([+el.dataset.i]); o.noteForce=true; renderDealLive(); const t2=$('#noteEdText'); if(t2) t2.value=v },
@@ -4467,9 +4573,17 @@ const A={
   'x-file-del':el=>{ const p=el.dataset.p, m=attMore(p).slice(); attSet(p,m.shift()||null); m.forEach(x=>attAdd(p,x)) },
   'x-more-del':el=>{ attMore(el.dataset.p).splice(Number(el.dataset.i),1); attDraw(el.dataset.p) },
   ctab:el=>{ document.querySelectorAll('.ctabs button').forEach(b=>b.setAttribute('aria-selected',String(b===el))); ['wa','note','im','task','tpl'].forEach(k=>{ const p=$('#cp-'+k); if(p) p.hidden=k!==el.dataset.v });
-    const cur=$('#cmodeCur'), v=el.dataset.v; if(cur){ if(CMODE[v]) cur.innerHTML=CMODE[v]+'<span class="cmode-arr">▾</span>'; cur.classList.toggle('on',!!CMODE[v]) }
+    const cur=$('#cmodeCur'), v=el.dataset.v; if(cur){ if(CMODE[v]) cur.innerHTML=CMODE[v]+'<span class="cmode-arr">▾</span>'; cur.classList.toggle('on',!!CMODE[v]) } cmodeRefresh();
     const f=$('#cp-'+el.dataset.v+' textarea, #cp-'+el.dataset.v+' input'); if(f) f.focus() },
-  cmode:el=>{ const dd=el.closest('details'); if(dd) dd.open=false; const t=document.querySelector('.ctabs [data-a="ctab"][data-v="'+el.dataset.v+'"]'); if(t) t.click() },
+  cmode:el=>{ const dd=el.closest('details'); if(dd) dd.open=false; const t=document.querySelector('.ctabs [data-a="ctab"][data-v="'+el.dataset.v+'"]'); if(t) t.click(); if(el.dataset.v==='wa'||el.dataset.v==='im') pickOpen(el.dataset.v); else pickClose() },
+  'pk-from':el=>{ const o=S.overlay; if(!o) return; o.waFrom=el.dataset.v; o.waFromManual=true; const s=$('#waFromSel'); if(s) s.value=el.dataset.v; updateWa(); pickRender() },
+  'pk-to':el=>{ const o=S.overlay; if(!o) return; o.waTo=el.dataset.v; const s=$('#waToSel'); if(s) s.value=el.dataset.v; updateWa(); if(o.waOnly) renderDealLive(true); pickRender() },
+  'pk-ch':el=>{ const ch=$('#chatChannel'); if(ch) ch.value=el.dataset.v; updateWa(); pickRender() },
+  'pk-close':()=>{ pickClose(); const t=$('#cp-wa:not([hidden]) textarea, #cp-im:not([hidden]) textarea'); if(t) t.focus() },
+  'pk-dept':el=>{ const o=S.overlay; if(!o) return; o.pkDept=o.pkDept===el.dataset.v?'':el.dataset.v; pickRender() },
+  'pk-im':el=>{ const o=S.overlay; if(!o) return; o.imTo=el.dataset.id; o.imToList=null; const s=$('#imTo'); if(s) s.value=el.dataset.id; pickClose(); cmodeRefresh(); const t=$('#imText'); if(t) t.focus() },
+  'pk-imall':el=>{ const o=S.overlay; if(!o) return; const g=pickStaff().find(x=>x.id===el.dataset.v), ids=(el.dataset.v==='*'?pickStaff().flatMap(x=>x.ms):(g?g.ms:[])).map(m=>m.id);
+    if(!ids.length) return; o.imToList=ids; o.imToLabel=el.dataset.v==='*'?'все сотрудники ('+ids.length+')':'весь отдел «'+(g?g.name:'')+'» ('+ids.length+')'; o.imTo=ids[0]; const s=$('#imTo'); if(s) s.value=ids[0]; pickClose(); cmodeRefresh(); const t=$('#imText'); if(t) t.focus() },
   tpl:el=>{ const t=msgTemplates().find(x=>x.id===el.dataset.id); if(t) applyTpl(t) },
   'wa-rec':el=>waRec(el),
   'part-del':el=>dealParts(null,el.dataset.id),
