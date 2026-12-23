@@ -2890,7 +2890,8 @@ async function mailFull(id){ const m=S.mail[id]; if(!m||!m._lite) return m;
 function wzLayer(){ let L=document.getElementById('wzLayer'); if(!L){ L=document.createElement('section'); L.id='wzLayer'; L.className='wz-layer'; L.hidden=true; L.setAttribute('aria-label','Wazzup'); document.body.appendChild(L) } return L }
 function wzPlace(){ const L=document.getElementById('wzLayer'), m=$('#main'); if(!L||L.hidden||!m) return;
   const top=document.querySelector('.top'), rail=document.querySelector('.rail'), r=m.getBoundingClientRect();
-  const railBottom=rail&&getComputedStyle(rail).position==='fixed'?Math.max(0,innerHeight-rail.getBoundingClientRect().top):0;
+  // место снизу — только под меню-полосу внизу экрана; меню сбоку (телефон) окно не уменьшает
+  const rr=rail&&rail.getBoundingClientRect(), railBottom=rr&&getComputedStyle(rail).position==='fixed'&&rr.top>innerHeight/2?Math.max(0,innerHeight-rr.top):0;
   Object.assign(L.style,{top:(top?Math.max(0,top.getBoundingClientRect().bottom):0)+'px',left:Math.max(0,r.left)+'px',right:'0px',bottom:railBottom+'px'}) }
 window.addEventListener('resize',wzPlace);
 async function wzLoad(){ const L=wzLayer(); S.wz={loading:true};
