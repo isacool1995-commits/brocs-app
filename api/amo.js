@@ -175,6 +175,8 @@ async function evContext() {
 }
 const EV_BASE = ['lead_added', 'lead_status_changed', 'entity_responsible_changed', 'sale_field_changed', 'name_field_changed', 'entity_tag_added', 'entity_tag_deleted', 'lead_deleted', 'lead_restored'];
 const evTypes = ctx => EV_BASE.concat(Object.keys(ctx.fields).map(id => 'custom_field_' + id + '_value_changed'));
+// amoCRM принимает в filter[type] не больше 10 видов: больше — молча отбрасывает часть. Поэтому виды — пачками по 10.
+const evChunks = ctx => { const t = evTypes(ctx), out = []; for (let i = 0; i < t.length; i += 10) out.push(t.slice(i, i + 10).map(x => 'filter[type][]=' + x).join('&')); return out; };
 function evText(e, ctx) {
   const A = e.value_after || [], B = e.value_before || [], v = (arr, k) => (arr[0] && arr[0][k]) || {};
   const st = x => { if (!x || !x.id) return '—'; return ctx.status[x.pipeline_id + ':' + x.id] || ctx.status[x.id] || ('этап ' + x.id); };
@@ -223,9 +225,9 @@ async function evSave(events, ctx) {
 }
 // Все события одной сделки — для проверки на одной сделке
 async function evDeal(amoId) {
-  const ctx = await evContext(), types = evTypes(ctx), all = [];
-  for (let page = 1; page <= 20; page++) {
-    const j = await amo('events?limit=100&page=' + page + '&filter[entity][]=lead&filter[entity_id][]=' + amoId + '&' + types.map(t => 'filter[type][]=' + t).join('&'));
+  const ctx = await evContext(), all = [];
+  for (const types of evChunks(ctx)) for (let page = 1; page <= 20; page++) {
+    const j = await amo('events?limit=100&page=' + page + '&filter[entity][]=lead&filter[entity_id][]=' + amoId + '&' + types);
     const items = list(j, 'events'); all.push(...items); if (items.length < 100) break;
   }
   return Object.assign({ events: all.length, types: all.reduce((m, e) => (m[e.type] = (m[e.type] || 0) + 1, m), {}) }, await evSave(all, ctx));
@@ -234,16 +236,17 @@ async function evDeal(amoId) {
 // Положение — в config/amo_events, каждый вызов продолжает с него (не дольше ~40 с).
 async function evRun(fresh) {
   let s0 = (!fresh && await getDoc('config', 'amo_events')) || null;
-  if (!s0 || s0.done && fresh) s0 = { from: Math.floor(Date.UTC(2018, 0, 1) / 1000), to: Math.floor(Date.now() / 1000), win: 7 * 86400, page: 1, events: 0, added: 0, deals: 0, absent: 0, done: false, startedAt: new Date().toISOString() };
-  const s = Object.assign({}, s0); if (s.done) return s;
-  const ctx = await evContext(), types = evTypes(ctx).map(t => 'filter[type][]=' + t).join('&'), t0 = Date.now();
+  if (!s0 || s0.done && fresh) s0 = { from: Math.floor(Date.UTC(2018, 0, 1) / 1000), to: Math.floor(Date.now() / 1000), win: 7 * 86400, page: 1, chunk: 0, events: 0, added: 0, deals: 0, absent: 0, done: false, startedAt: new Date().toISOString() };
+  const s = Object.assign({ chunk: 0 }, s0); if (s.done) return s;
+  const ctx = await evContext(), chunks = evChunks(ctx), t0 = Date.now();
   while (!s.done && Date.now() - t0 < 38000) {
     const end = Math.min(s.from + s.win, s.to);
-    const j = await amo('events?limit=100&page=' + s.page + '&filter[entity][]=lead&filter[created_at][from]=' + s.from + '&filter[created_at][to]=' + (end - 1) + '&' + types);
+    const j = await amo('events?limit=100&page=' + s.page + '&filter[entity][]=lead&filter[created_at][from]=' + s.from + '&filter[created_at][to]=' + (end - 1) + '&' + chunks[s.chunk]);
     const items = list(j, 'events');
     if (items.length) { const r = await evSave(items, ctx); s.events += items.length; s.added += r.added; s.deals += r.deals; s.absent += r.absent; }
     if (items.length === 100) s.page++;
-    else { s.from = end; s.page = 1; if (s.from >= s.to) { s.done = true; s.doneAt = new Date().toISOString(); } }
+    else if (s.chunk + 1 < chunks.length) { s.chunk++; s.page = 1; }
+    else { s.from = end; s.page = 1; s.chunk = 0; if (s.from >= s.to) { s.done = true; s.doneAt = new Date().toISOString(); } }
     s.at = new Date().toISOString();
     await putDoc('config', 'amo_events', s);
   }
