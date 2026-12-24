@@ -152,6 +152,17 @@ async function siteLead(integ, b) {
     const lines = [name ? 'Имя: ' + name : '', phone ? 'Телефон: +' + phone : '', source ? 'Источник: ' + source : '', page ? 'Страница: ' + page : '']
       .concat(Object.entries(utm).map(([k, v]) => k + ': ' + v), Object.entries(clicks).map(([k, v]) => k + ': ' + v)).filter(Boolean)
       .concat(quiz.length ? ['', 'Ответы квиза:'].concat(quiz.map(x => '• ' + x.q + ' — ' + x.a)) : []);
+    // У клиента уже есть сделка в работе (написал в WhatsApp, оставлял заявку раньше) — новую не создаём: заявка ложится примечанием
+    // в его сделку, ответственный прежний и получает уведомление. Так клиент с заявкой с сайта и из WhatsApp — одна сделка.
+    const open = contact.id ? await openDealFor(contact.id).catch(() => null) : null;
+    if (open && open.data && !['won', 'lost', 'cold'].includes(open.data.stage)) {
+      const od = bumpUnread(Object.assign({}, open.data, { updatedAt: now, notes: (open.data.notes || []).concat([{ sys: true, by: '', at: now, text: 'Повторная заявка с сайта' + (leadId ? ' №' + leadId : '') + ' — клиент уже в работе, новая сделка не создана\n' + lines.join('\n') }]) }));
+      { const src = await applySource(od, { kind: 'site', form: (source || '') + ' ' + integ.name, utm }); if (src) od.notes = od.notes.concat([{ sys: true, by: '', at: now, text: '«Источник»: ' + src + ' — автоматически' }]); }
+      await putDoc('deals', open.id, od);
+      if (leadId) await putDoc('leadlog', logId, { deal: open.id, at: now, repeat: true });
+      await notifyDeal(open.id, od, { kind: 'deal', title: '🌐 Повторная заявка с сайта', body: (name || 'Клиент') + (phone ? ' · +' + phone : '') + ' — уже в вашей сделке' });
+      return { deal: open.id, repeat: true };
+    }
     const pipeline = integ.pipeline || await firstPipeline();
     const dist = await distLead('', pipeline);
     const owner = dist ? dist.owner : integ.owner || await newDealOwner();

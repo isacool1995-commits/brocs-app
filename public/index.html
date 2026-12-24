@@ -1352,7 +1352,8 @@ table.perm select{font-weight:700;height:32px}
 .pp-date{display:inline-flex;align-items:center;gap:6px;margin-left:6px;color:var(--muted);font-weight:600}.pp-date .inp{width:auto}
 .pp-why{display:flex;flex-wrap:wrap;gap:6px}
 .pp-note{margin:0;font-size:13px;color:var(--muted)}
-.pa-q{margin:0;line-height:1.5}.pa-back{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--warn-soft);color:var(--fg);font-size:13px;line-height:1.45}
+.pa-q{margin:0;line-height:1.5}.gf-banner{display:block;width:100%;text-align:left;margin:0 0 10px;padding:10px 14px;border-radius:10px;border:1px solid #E0A800;background:var(--warn-soft);color:var(--fg);font:inherit;font-weight:600;cursor:pointer}
+.gf-row{padding:10px 0;border-bottom:1px solid var(--line);display:grid;gap:6px}.gf-row small{display:block;color:var(--muted);font-weight:500}.gf-row .crow{flex-wrap:nowrap}.gf-row select{min-width:0;flex:1}.gf-none{font-size:12.5px}.pa-back{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--warn-soft);color:var(--fg);font-size:13px;line-height:1.45}
 /* Аналитика: воронка продаж */
 .fz{display:flex;flex-direction:column;gap:14px}
 .fz .vh{margin:0}
@@ -2527,6 +2528,17 @@ function vDeals(){
 // Сводка воронки (открытые сделки): задачи на сегодня, без задач, просроченные, новые сегодня / вчера, прогноз продаж.
 // Нажатие показывает эти сделки (тот же фильтр, что «Фильтр» → Задачи / Создана), повторное — снимает.
 const DSTAT={today:{tasks:'today'},none:{tasks:'none'},over:{tasks:'overdue'},newT:{created:'today'},newY:{created:'yesterday'},fc:{bmin:'1'}};
+// Группы WhatsApp без сделки: сообщения из них ждут привязки. Список — /api/wz?a=groups раз в 5 минут, подсказка — сделки с похожим названием.
+function grpFreeLoad(){ if(!sb||S.grpFreeAt&&Date.now()-S.grpFreeAt<300000) return; S.grpFreeAt=Date.now();
+  apiWz('groups').then(j=>{ const since=new Date(Date.now()-30*864e5).toISOString(); const was=(S.grpFree||[]).length; S.grpFree=(j.list||[]).filter(x=>!x.deal&&(x.lastAt||'')>=since); if(was!==S.grpFree.length&&S.view==='deals') render(true) }).catch(()=>{}) }
+function grpGuess(name){ const ws=String(name||'').toLowerCase().replace(/[|/().,!?«»"-]+/g,' ').split(/\s+/).filter(w=>w.length>=4&&!/^(товар|знак|регистр|brocs|брокс|групп|отдел|whatsapp|ватсап|клиент|бренд|логотип|патент|заявк)/.test(w));
+  if(!ws.length) return []; return vis('deals').map(d=>{ const t=String(d.title||'').toLowerCase(); const n=ws.filter(w=>t.includes(w)).length; return [n,d] }).filter(x=>x[0]>0).sort((a,b)=>b[0]-a[0]||(isOpen(b[1])-isOpen(a[1]))).slice(0,8).map(x=>x[1]) }
+function drawGrpFree(){ const l=S.grpFree||[];
+  modal('Группы WhatsApp без сделки','<p class="set-hint" style="margin:0 0 10px">Клиент создал группу или добавил наш номер в группу. Пока группа не привязана к сделке, её сообщения не видны в CRM. Выберите сделку клиента — сообщения перейдут в неё.</p>'+
+    (l.length?l.map(g=>{ const s=grpGuess(g.name); return '<div class="gf-row"><div><b>👥 '+esc(g.name)+'</b><small>последнее сообщение: '+esc(fmtDate(g.lastAt,true))+'</small></div>'+
+      (s.length?'<div class="crow"><select class="inp" id="gf-'+esc(g.id)+'">'+s.map(d=>'<option value="'+esc(d.id)+'">'+esc(String(d.title).slice(0,60))+' · '+esc(memberName(d.owner))+'</option>').join('')+'</select><button type="button" class="btn sm primary" data-a="gf-link" data-id="'+esc(g.id)+'" data-n="'+esc(g.name)+'">Привязать</button></div>'
+        :'<small class="gf-none">Похожих сделок не нашлось: откройте сделку клиента → «Написать клиенту» → «Кому» → «+ Привязать группу WhatsApp».</small>')+'</div>' }).join(''):'<p>Все группы привязаны 👍</p>'),
+    '<button class="btn" data-a="close">Закрыть</button>') }
 function dealStats(pid,df){ const ds=vis('deals').filter(d=>(pid==='*'?pipeOk(dealPipe(d)):dealPipe(d)===pid)&&isOpen(d)), by={}, now=new Date(), t1=dayStart(1), t0=dayStart(), y0=dayStart(-1);
   vis('tasks').forEach(t=>{ if(!t.done&&t.deal) (by[t.deal]=by[t.deal]||[]).push(t) });
   let today=0, none=0, over=0, nT=0, nY=0, fcN=0, fcS=0;
@@ -2535,7 +2547,8 @@ function dealStats(pid,df){ const ds=vis('deals').filter(d=>(pid==='*'?pipeOk(de
     if(+d.budget>0){ fcN++; fcS+=+d.budget } });
   const on=k=>{ const v=DSTAT[k]; return Object.keys(v).every(x=>String(df[x]||'')===String(v[x])) };
   const b=(k,cls,label,val)=>'<button type="button" class="'+cls+'" data-a="dstat" data-v="'+k+'" aria-pressed="'+on(k)+'"><small>'+label+'</small><b class="num">'+val+'</b></button>';
-  return '<div class="dstat">'+b('today','s-today','Задач на сегодня:',today)+b('none','s-none','Без задач:',none)+b('over','s-over','Просроченных:',over)+
+  grpFreeLoad(); const gf=(S.grpFree||[]).length;
+  return (gf?'<button type="button" class="gf-banner" data-a="grp-free">👥 Группы WhatsApp без сделки: <b>'+gf+'</b> — их сообщения не видны, нажмите, чтобы привязать</button>':'')+'<div class="dstat">'+b('today','s-today','Задач на сегодня:',today)+b('none','s-none','Без задач:',none)+b('over','s-over','Просроченных:',over)+
     '<span class="s-new"><small>Новых сегодня / вчера:</small><b class="num"><button type="button" data-a="dstat" data-v="newT" aria-pressed="'+on('newT')+'" style="font-size:20px;font-weight:700;color:var(--muted)">'+nT+'</button> / <button type="button" data-a="dstat" data-v="newY" aria-pressed="'+on('newY')+'" style="font-size:20px;font-weight:700;color:var(--muted)">'+nY+'</button></b></span>'+
     b('fc','s-fc','Прогноз продаж:',fcN+' '+plural(fcN,'сделка','сделки','сделок')+': '+rub(fcS))+'</div>' }
 // Название воронки в заголовке открывает список воронок, как в amoCRM.
@@ -3823,7 +3836,7 @@ window.addEventListener('popstate',e=>{ if(ovSkipPop){ ovSkipPop=false; if(!S.ov
   // «Вперёд» на запись открытой карточки: открываем её снова, новую запись в истории не добавляем
   const o=new URLSearchParams(location.hash.split('?')[1]||'').get('o');
   if(e.state&&e.state.ov&&!S.overlay&&o&&/^(deal|contact|company|task):/.test(o)){ const i=o.indexOf(':'); ovPushed=true; S.pendingOpen={kind:o.slice(0,i),id:o.slice(i+1)}; restoreOpen() } });
-function openOverlay(o){ if(!S.overlay&&!ovPushed&&!S.pendingOpen){ if(history.state&&history.state.ov) ovPushed=true; else try{ history.pushState({ov:1},'',location.href); ovPushed=true }catch(e){} } S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,postpone:drawPostpone,paidask:drawPaidAsk,merge:drawMerge,auto:drawAuto,bot:drawBot,botpick:drawBotPick,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
+function openOverlay(o){ if(!S.overlay&&!ovPushed&&!S.pendingOpen){ if(history.state&&history.state.ov) ovPushed=true; else try{ history.pushState({ov:1},'',location.href); ovPushed=true }catch(e){} } S.overlay=o; setTimeout(syncHash,0); ({cardview:drawCardView,imp:drawImport,bulk:drawBulk,postpone:drawPostpone,paidask:drawPaidAsk,grpfree:drawGrpFree,merge:drawMerge,auto:drawAuto,bot:drawBot,botpick:drawBotPick,dups:drawDups,tpledit:drawTplEdit,sip:drawSip,reqfill:drawReqFill,stagereq:drawStageReq,fields:drawFieldsEditor,mailcompose:drawMailCompose,mailboxes:drawMailBoxes,deal:drawDeal,task:drawTask,contact:drawContact,company:drawCompany,member:drawMember,dept:drawDept})[o.kind](); applyLock(o) }
 function applyLock(o){ const root=$('#overlay'); applyPerms(root); const ent={deal:'deals',task:'tasks',contact:'contacts',company:'companies'}[o.kind];
   if(!ent||o.isNew||S.overlay!==o) return; const rec=S[ent][o.id]; if(!rec) return; const ed=can(ent,'edit',rec), dl=can(ent,'del',rec);
   root.querySelectorAll('[data-a="deal-del"],[data-a="task-del"],[data-a="contact-del"],[data-a="company-del"]').forEach(b=>{ b.hidden=!dl });
@@ -5144,6 +5157,12 @@ const A={
     el.disabled=true; if(!await put('deals',o.id,Object.assign({},S.deals[o.id],{groups,groupNames:names,notes:(S.deals[o.id].notes||[]).concat([note]),updatedAt:now()}))){ el.disabled=false; return }
     if(!on){ try{ const r=await apiWz('group-link',{deal:o.id,group:gid}); if(S.full) delete S.full[o.id]; await loadDealFull(o.id); toast('Группа привязана'+(r.moved?' · сообщений перенесено: '+r.moved:'')); o.waTo=gid }catch(e){ toast(e.message) } } else { toast('Группа отвязана'); if(o.waTo===gid) o.waTo='' }
     const gl=(o.grpList||[]).find(x=>x.id===gid); if(gl) gl.deal=on?null:{id:o.id,title:d.title}; const b=$('#grpBox'); if(b) b.remove(); drawDeal(); renderDealLive(true) },
+  'grp-free':()=>{ S.grpFreeAt=0; grpFreeLoad(); openOverlay({kind:'grpfree'}) },
+  'gf-link':async el=>{ const gid=el.dataset.id, name=el.dataset.n, id=($('#gf-'+CSS.escape(gid))||{}).value, d=S.deals[id]; if(!d) return; el.disabled=true;
+    const groups=[...new Set(dealGroups(d).concat([gid]))], names=Object.assign({},d.groupNames||{},{[gid]:name||'Группа WhatsApp'});
+    if(!await put('deals',id,Object.assign({},d,{groups,groupNames:names,notes:(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Привязана группа WhatsApp: '+name}]),updatedAt:now()}))){ el.disabled=false; return }
+    try{ const r=await apiWz('group-link',{deal:id,group:gid}); toast('Группа «'+name+'» привязана к «'+d.title+'»'+(r.moved?' · сообщений: '+r.moved:'')) }catch(e){ toast(e.message) }
+    S.grpFree=(S.grpFree||[]).filter(x=>x.id!==gid); drawGrpFree(); render(true) },
   'grp-close':()=>{ const b=$('#grpBox'); if(b) b.remove() },
   'bot-new':el=>{ if(!isBoss()) return; const back=el.dataset.from==='trig'?(atCollect(),S.overlay):null; openOverlay({kind:'bot',back,bot:{id:'bot_'+Date.now().toString(36),name:'',start:'b1',blocks:{b1:{type:'msg',text:'Здравствуйте, {имя}! ',buttons:[],next:''}}}}) },
   'bot-edit':el=>{ const b=botList().find(x=>x.id===el.dataset.id); if(b) openOverlay({kind:'bot',edit:true,bot:JSON.parse(JSON.stringify(b))}) },
