@@ -1326,3 +1326,31 @@ create index concurrently if not exists docs_tasks_open on public.docs (id) wher
 -- Внутри plpgsql база строила общий план (docs_pkey с фильтром) и не брала индекс выше — план под конкретные параметры:
 alter function public.docs_page(text, text, int, text, text, text) set plan_cache_mode = force_custom_plan;
 analyze public.docs;
+
+-- 2026-12-24 (вечер): открытые задачи при входе — отдельная функция. В docs_page база при «почти все задачи открыты» (оценка ~270 тыс.)
+-- шла по docs_pkey и перебирала все 260 тыс. задач (19 с, таймаут). Здесь номера берутся из частичного индекса docs_tasks_open.
+-- docs_tasks_done — статистика по полю «выполнена» (оказалась бесполезной для частичного индекса, но не мешает).
+create index concurrently if not exists docs_tasks_done on public.docs ((coalesce(data->>'done', 'false'))) where col = 'tasks';
+create or replace function public.docs_open_tasks(p_after text default '', p_limit int default 900, p_before text default null)
+returns table(id text, data jsonb, last_id text)
+language plpgsql stable security definer set search_path = public set plan_cache_mode = force_custom_plan as $$
+#variable_conflict use_column
+declare lim int := least(greatest(p_limit, 1), 2000); aft text := coalesce(p_after, ''); bef text := coalesce(p_before, chr(1114111)); ids text[];
+  own text[] := public.docs_visible_owners('tasks');
+begin
+  if own is not null and cardinality(own) = 0 then return query select null::text, null::jsonb, null::text; return; end if;
+  if own is null then
+    select array_agg(x.id order by x.id) into ids from (select d.id from public.docs d
+      where d.col = 'tasks' and coalesce(d.data->>'done', 'false') <> 'true' and d.id > aft and d.id < bef order by d.id limit lim) x;
+  else
+    select array_agg(x.id order by x.id) into ids from (select d.id from public.docs d
+      where d.col = 'tasks' and coalesce(d.data->>'done', 'false') <> 'true' and d.id > aft and d.id < bef
+        and d.data->>'owner' = any(own) order by d.id limit lim) x;
+  end if;
+  if ids is not null then
+    return query select d.id, public.docs_lite('tasks', 'open', d.data), null::text
+      from public.docs d where d.col = 'tasks' and d.id = any(ids) and public.docs_can_view('tasks', d.data);
+  end if;
+  return query select null::text, null::jsonb, (case when ids is null then null else ids[array_length(ids, 1)] end);
+end $$;
+grant execute on function public.docs_open_tasks(text, int, text) to authenticated;

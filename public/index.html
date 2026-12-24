@@ -1820,7 +1820,8 @@ async function loadLite(col){ const out={}, mode=LITE[col], since=new Date(Date.
   // Поток строго между bounds[i] и bounds[i+1]; сами граничные записи догружаются отдельно. 900 записей + служебная строка:
   // сервер отдаёт не больше 1000 строк за запрос.
   const stream=async(from,to)=>{ let last=from;
-    for(;;){ const q=()=>sb.rpc('docs_page',{p_col:col,p_after:last,p_limit:col==='chat'?300:900,p_mode:mode,p_since:since,p_before:to||null});
+    // Открытые задачи — отдельная функция docs_open_tasks (берёт номера из индекса открытых задач; docs_page перебирала все 260 тыс.)
+    for(;;){ const q=()=>col==='tasks'&&!S.noOpenTasksFn?sb.rpc('docs_open_tasks',{p_after:last,p_limit:900,p_before:to||null}).then(r=>{ if(r.error&&/docs_open_tasks|PGRST202|42883/.test(JSON.stringify(r.error))){ S.noOpenTasksFn=true; return sb.rpc('docs_page',{p_col:col,p_after:last,p_limit:900,p_mode:mode,p_since:since,p_before:to||null}) } return r }):sb.rpc('docs_page',{p_col:col,p_after:last,p_limit:col==='chat'?300:900,p_mode:mode,p_since:since,p_before:to||null});
       let r=await q(); if(r.error){ await new Promise(ok=>setTimeout(ok,1500)); r=await q() } if(r.error) throw r.error;
       // Служебная строка (id = null) сообщает последний просмотренный id; null — записей в диапазоне больше нет.
       let next=null; r.data.forEach(x=>{ if(x.id==null) next=x.last_id; else out[x.id]=x.data }); if(!next) return; last=next } };
