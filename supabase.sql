@@ -1319,3 +1319,10 @@ begin
 end $$;
 drop trigger if exists docs_deal_tasks_del on public.docs;
 create trigger docs_deal_tasks_del after delete on public.docs for each row when (old.col = 'deals') execute function public.docs_deal_tasks_del();
+
+-- 2026-12-24: открытые задачи при входе руководителя (docs_page p_mode=open без отбора по ответственному): из 128 тыс. задач
+-- почти все выполненные, без этого индекса база перебирала их все и обрывала запрос по таймауту. Выполнять отдельно (concurrently).
+create index concurrently if not exists docs_tasks_open on public.docs (id) where col = 'tasks' and coalesce(data->>'done', 'false') <> 'true';
+-- Внутри plpgsql база строила общий план (docs_pkey с фильтром) и не брала индекс выше — план под конкретные параметры:
+alter function public.docs_page(text, text, int, text, text, text) set plan_cache_mode = force_custom_plan;
+analyze public.docs;
