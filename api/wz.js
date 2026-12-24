@@ -426,27 +426,31 @@ module.exports = async (req, res) => {
       // Автор сообщения — сотрудник «Брокс» в Wazzup (broks-<id>). Нет такого пользователя — заводим и повторяем; не вышло — отправляем без автора.
       // Текст и файл в Wazzup — разные сообщения: сначала текст, затем файл
       const wid = 'broks-' + user.id;
-      const sendOne = async extra => { const msg = Object.assign({ channelId: ch.id, chatType, chatId }, extra);
-        let rr = await wz('POST', 'message', Object.assign({ crmUserId: wid, crmMessageId: newId() }, msg));
-        if (!rr.ok) { await wz('POST', 'users', [{ id: wid, name: String(me.name || 'Сотрудник').slice(0, 150) }]); rr = await wz('POST', 'message', Object.assign({ crmUserId: wid, crmMessageId: newId() }, msg)); }
-        if (!rr.ok) rr = await wz('POST', 'message', Object.assign({ crmMessageId: newId() }, msg));
-        return rr; };
+      // Ровно одна попытка: CRM никогда не отправляет сообщение повторно сама. Не вышло — в чате пометка «⚠ не доставлено»
+      // с причиной, текст остаётся в поле, сотрудник решает сам, отправлять ли ещё раз. Сотрудника заводим в Wazzup заранее.
+      await wz('POST', 'users', [{ id: wid, name: String(me.name || 'Сотрудник').slice(0, 150) }]).catch(() => null);
+      const sendOne = async extra => { try { return await wz('POST', 'message', Object.assign({ channelId: ch.id, chatType, chatId, crmUserId: wid, crmMessageId: newId() }, extra)); }
+        catch (e) { return { ok: false, status: 0, body: { description: 'Wazzup не ответил — проверьте в WhatsApp, дошло ли сообщение' } }; } };
       let r = text ? await sendOne({ text }) : null, fr = null;
       if ((!r || r.ok) && file) { fr = await sendOne({ contentUri: file.url }); if (!r) r = fr; }
       // Полный ответ Wazzup на последнюю отправку — для разбора, если снова откажет
       await putDoc('config', 'messaging_send', { provider: 'wazzup', ok: r.ok, status: r.status, body: r.ok ? null : r.body, channel: ch.id, at: new Date().toISOString() }).catch(() => {});
-      if (!r.ok) {
-        const d = r.body && Array.isArray(r.body.data) && r.body.data[0];
-        return res.status(400).json({ error: 'Wazzup не отправил сообщение: ' + ((d && (d.description || d.code)) || wzError(r)) });
-      }
       const now = new Date().toISOString(), out = [];
+      const why = rr => { const d = rr.body && Array.isArray(rr.body.data) && rr.body.data[0]; return (d && (d.description || d.code)) || wzError(rr); };
+      // Неудачная отправка — запись в чате со статусом «не доставлено», без повтора
+      const failed = async (rr, extra) => { const id = 'wzf_' + newId(); const doc = Object.assign({ deal: row.id, contact: cid, owner: row.data.owner || '', channel, dir: 'out', text: '', type: 'text', group: isGroup || undefined,
+          from: ch.phone || '', chatId, source: 'crm', by: user.id, msgId: '', status: 'failed', error: String(why(rr)).slice(0, 300), provider: 'wazzup', at: now }, extra); await putDoc('chat', id, doc); out.push({ id, data: doc }); };
+      if (!r.ok) {
+        await failed(r, text ? { text } : { type: 'document', media_url: file.url, file_name: String(file.name || 'Файл').slice(0, 200) }).catch(() => {});
+        return res.status(400).json({ error: 'Сообщение не дошло до клиента: ' + why(r) + '. Повторно не отправлялось — отправьте ещё раз, если нужно.', sent: out });
+      }
       const save = async (resp, extra) => { const msgId = (resp.body && resp.body.messageId) || newId();
         const doc = Object.assign({ deal: row.id, contact: cid, owner: row.data.owner || '', channel, dir: 'out', text: '', type: 'text', group: isGroup || undefined,
           from: ch.phone || '', chatId, source: 'crm', by: user.id, msgId, status: 'sent', provider: 'wazzup', at: now }, extra);
         const id = 'wz_' + String(msgId).replace(/[^A-Za-z0-9_.~:@+-]/g, ''); await putDoc('chat', id, doc); out.push({ id, data: doc }); };
       if (text) await save(r, { text });
       if (fr && fr.ok) await save(fr, { type: /^image\//.test(file.type || '') ? 'image' : /^audio\//.test(file.type || '') ? 'voice' : /^video\//.test(file.type || '') ? 'video' : 'document', media_url: file.url, file_name: String(file.name || 'Файл').slice(0, 200) });
-      if (file && fr && !fr.ok) return res.status(400).json({ error: 'Текст отправлен, файл — нет: ' + wzError(fr), sent: out });
+      if (file && fr && !fr.ok) { await failed(fr, { type: 'document', media_url: file.url, file_name: String(file.name || 'Файл').slice(0, 200) }).catch(() => {}); return res.status(400).json({ error: 'Текст отправлен, а файл не дошёл до клиента: ' + why(fr) + '. Повторно не отправлялся.', sent: out }); }
       return res.json(Object.assign({ ok: true, sent: out }, out[0] || {}));
     }
 
