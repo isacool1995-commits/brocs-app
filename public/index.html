@@ -1404,6 +1404,7 @@ table.perm select{font-weight:700;height:32px}
 .fz-reasons{display:flex;flex-direction:column;padding:6px 16px 10px}
 .fz-r{display:grid;grid-template-columns:minmax(150px,1.1fr) minmax(80px,1fr) 64px;gap:12px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
 .fz-r:last-child{border-bottom:0}
+.fz-rc{grid-template-columns:minmax(150px,1.1fr) minmax(80px,1fr) 64px 14px;cursor:pointer;border-radius:8px;padding:8px 6px}.fz-rc:hover{background:var(--surface-2)}.fz-ra{font-style:normal;font-size:22px;line-height:1;color:var(--muted);text-align:right}
 .fz-rn{font-weight:700;min-width:0}.fz-rn small{display:block;font-weight:500;color:var(--muted);font-size:12px}
 .fz-rb{height:10px;background:var(--surface-2);border-radius:5px;overflow:hidden}.fz-rb span{display:block;height:100%;border-radius:5px}
 .fz-rv{text-align:right}.fz-rv small{display:block;color:var(--muted);font-size:11.5px;font-weight:600}
@@ -2837,6 +2838,7 @@ const fzSalesDept=()=>{ const e=Object.entries(S.depts||{}).find(([,d])=>/про
 const fzSales=()=>{ const sd=fzSalesDept(); return Object.entries(S.members||{}).filter(([,m])=>m&&!m.blocked&&(!sd||m.dept===sd)).map(([id])=>id) };
 function fzRows(D){ const sales=new Set(fzSales()), o=S.fzOwner||'', src=S.fzSrc||''; return (D.rows||[]).filter(x=>!x.k&&sales.has(x.o)&&(!o||x.o===o)&&(!src||x.src===src)) }
 const fzStatus=x=>x.s>=5?'<span class="fz-tag ok">Оплата '+esc(fmtDate(x.pa||x.a[5]))+(x.n>1?' · '+x.n+'-я покупка':'')+'</span>':x.lost?'<span class="fz-tag no">Отказ: '+esc(x.lost)+'</span>':x.post?'<span class="fz-tag wait">Отложил'+(x.post.u?' до '+esc(fmtDate(x.post.u)):'')+'</span>':x.still?'<span class="fz-tag warn">Общается, этап не меняли с '+esc(fmtDate(x.ls))+'</span>':x.stuck?'<span class="fz-tag warn">Нет касаний с '+esc(fmtDate(x.last||x.c))+'</span>':'<span class="fz-tag">В работе</span>';
+const fzRow=(t,ids)=>'<div class="fz-r fz-rc" role="button" tabindex="0" data-a="fz-list" data-t="'+esc(t)+'" data-ids="'+esc(ids.join(','))+'">';
 function fzListTable(rows,max){ max=max||500; rows=rows.slice().sort((a,b)=>a.c<b.c?1:-1);
   return '<div class="fz-scroll fz-lscroll"><table class="fz-t"><thead><tr><th>Дата заявки</th><th>Сделка</th><th>Клиент</th><th>Телефон</th><th>Менеджер</th><th>Дошёл до шага</th><th>Сейчас</th></tr></thead><tbody>'+
     rows.slice(0,max).map(x=>'<tr><td class="fz-nw">'+esc(fmtDate(x.c,true))+'</td><td><a href="#" data-a="open-deal" data-id="'+esc(x.id)+'">'+esc(x.t||x.id)+'</a></td><td>'+esc(x.cn||'—')+'</td><td class="fz-nw">'+(x.ph?'<a href="tel:'+esc(x.ph)+'">'+esc(x.ph)+'</a>':'—')+'</td><td class="fz-nw">'+esc(whoName(x.o))+'</td><td class="fz-nw"><i class="fz-dot" style="background:'+FZ_COL[x.s]+'"></i>'+FZ_STEPS[x.s]+(x.ad&&x.s===2?' <small class="fz-z">по переписке</small>':'')+'</td><td>'+fzStatus(x)+'</td></tr>').join('')+
@@ -2916,12 +2918,12 @@ function vRepFunnel(){ const now=fzKey(new Date()), k=S.fzMonth||now;
   const lrs=Object.entries(lr).sort((a,b)=>b[1].length-a[1].length), lmax=lrs.length?lrs[0][1].length:1;
   sec.lost='<div class="fz-two"><section class="panel"><header><h2>Причины отказа</h2><span class="fz-legend">'+lost.length+' отказов · '+fzPct(lost.length,N)+' заявок</span></header><div class="fz-reasons">'+
     (lrs.map(([r,l])=>{ const bs=FZ_STEPS.map((_,i)=>l.filter(x=>x.s===i).length), top=bs.indexOf(Math.max(...bs)), junkR=FZ_JUNK.includes(r.toLowerCase());
-      return '<div class="fz-r"><div class="fz-rn">'+esc(r)+(junkR?' <span class="fz-tag">мусор</span>':'')+'<small>чаще на шаге «'+esc(FZ_STEPS[top])+'»</small></div><div class="fz-rb"><span style="width:'+(l.length/lmax*100)+'%;background:'+(junkR?'#9AA9BC':'#E25B5B')+'"></span></div><div class="fz-rv">'+fzLink(l.length,'Отказ: '+r,l.map(x=>x.id))+'<small>'+fzPct(l.length,lost.length)+'</small></div></div>' }).join('')||'<p class="fz-z">Отказов нет</p>')+'</div></section>';
+      return fzRow('Отказ: '+r,l.map(x=>x.id))+'<div class="fz-rn">'+esc(r)+(junkR?' <span class="fz-tag">мусор</span>':'')+'<small>чаще на шаге «'+esc(FZ_STEPS[top])+'»</small></div><div class="fz-rb"><span style="width:'+(l.length/lmax*100)+'%;background:'+(junkR?'#9AA9BC':'#E25B5B')+'"></span></div><div class="fz-rv">'+fzLink(l.length,'Отказ: '+r,l.map(x=>x.id))+'<small>'+fzPct(l.length,lost.length)+'</small></div><i class="fz-ra" aria-hidden="true">›</i></div>' }).join('')||'<p class="fz-z">Отказов нет</p>')+'</div></section>';
   const post=R.filter(x=>x.post), pr={}; post.forEach(x=>{ (pr[x.post.r]=pr[x.post.r]||[]).push(x) });
   const today=new Date().toISOString().slice(0,10), over=post.filter(x=>x.open&&x.post.u&&x.post.u<today&&(!x.last||x.last.slice(0,10)<x.post.u));
   const prs=Object.entries(pr).sort((a,b)=>b[1].length-a[1].length), pmax=prs.length?prs[0][1].length:1;
   sec.lost+='<section class="panel"><header><h2>Отложили</h2><span class="fz-legend">'+post.length+' клиентов · потом оплатили '+post.filter(x=>x.s>=5).length+'</span></header><div class="fz-reasons">'+
-    (prs.map(([r,l])=>'<div class="fz-r"><div class="fz-rn">'+esc(r)+'<small>потом оплатили: '+l.filter(x=>x.s>=5).length+'</small></div><div class="fz-rb"><span style="width:'+(l.length/pmax*100)+'%;background:#E0A800"></span></div><div class="fz-rv">'+fzLink(l.length,'Отложили: '+r,l.map(x=>x.id))+'</div></div>').join('')||'<p class="fz-z">Никто не отложил</p>')+
+    (prs.map(([r,l])=>fzRow('Отложили: '+r,l.map(x=>x.id))+'<div class="fz-rn">'+esc(r)+'<small>потом оплатили: '+l.filter(x=>x.s>=5).length+'</small></div><div class="fz-rb"><span style="width:'+(l.length/pmax*100)+'%;background:#E0A800"></span></div><div class="fz-rv">'+fzLink(l.length,'Отложили: '+r,l.map(x=>x.id))+'</div><i class="fz-ra" aria-hidden="true">›</i></div>').join('')||'<p class="fz-z">Никто не отложил</p>')+
     '</div><p class="fz-note">Дата прошла, а менеджер не связался: '+fzLink(over.length,'Отложенные с прошедшей датой',over.map(x=>x.id))+'</p></section></div>';
   const bs={}; R.forEach(x=>{ (bs[x.src]=bs[x.src]||[]).push(x) });
   sec.src='<section class="panel"><header><h2>Источники заявок</h2></header><div class="fz-scroll"><table class="fz-t"><thead><tr><th>Источник</th><th class="r">Заявок</th><th class="r">Дозвонились</th><th class="r">Тёплые</th><th class="r">Оплатили<small>на сегодня</small></th><th class="r">Мусор</th></tr></thead><tbody>'+
@@ -5440,7 +5442,7 @@ const A={
   'integ-del':el=>{ const x=integList().find(z=>z.id===el.dataset.id); if(!x) return; confirmBox('Удалить интеграцию «'+x.name+'»?','Удалить',()=>saveConfig('integrations',{list:integList().filter(z=>z.id!==x.id)}).then(ok=>{ if(ok){ if(S.integNew&&S.integNew.id===x.id) S.integNew=null; toast('Интеграция удалена') } }),'Заявки по её ключу перестанут приниматься. Уже созданные сделки останутся.') },
   'pbx-check':async el=>{ el.disabled=true; el.textContent='Проверяем…';
     try{ S.pbxStatus=await apiPbx('status',{}) }catch(e){ S.pbxStatus={ok:false,error:e.message} } render() },
-  'wa-status':(el,e)=>{ e.preventDefault(); const s=waStatus(); if(isBoss()){ S.setTab='messaging'; go('settings') } else toast(s.text+'. '+s.hint) },
+  'wa-status':(el,e)=>{ e.preventDefault(); const s=waStatus(); if(isBoss()&&!(s.cls==='ok'&&matchMedia('(max-width:640px)').matches)){ S.setTab='messaging'; go('settings') } else toast(s.text+'. '+s.hint) },
   'confirm-no':()=>{ $('#confirmLayer').innerHTML='' },
   'confirm-yes':()=>{ const cb=confirmBox.cb; $('#confirmLayer').innerHTML=''; cb&&cb() }
 };
