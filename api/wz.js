@@ -59,6 +59,14 @@ async function wzDeals(rows) {
   return { ok, err };
 }
 
+// Новый ответственный сделки — в Wazzup (контакты сделки и сама сделка), чтобы уведомления шли ему
+async function wzOwnerSync(dealId, d) {
+  try { const crows = [], drows = [];
+    for (const cid of [d.contact].concat(d.contacts || []).filter(Boolean)) { const c = await getDoc('contacts', cid); if (!c || c.group) continue;
+      const row = await wzContactRow(cid, c, d.owner, dealId); if (row) { crows.push(row); if (cid === d.contact) drows.push(await wzDealRow(dealId, d, cid)); } }
+    await wzContacts(crows); await wzDeals(drows); } catch (e) {}
+}
+
 async function settings() {
   const m = (await getDoc('config', 'messaging')) || {};
   const ch = (await getDoc('config', 'messaging_wz')) || {};
@@ -252,7 +260,7 @@ async function runBot(j, d, bot) {
         await autoNote(jd.deal, d, 'Бот «' + (bot.name || '') + '» сменил этап'); await putDoc('deals', jd.deal, d); }
       id = b.next;
     } else if (b.type === 'owner') {
-      if (b.to && b.to !== d.owner) { d.owner = b.to; await autoNote(jd.deal, d, 'Бот «' + (bot.name || '') + '» сменил ответственного'); await putDoc('deals', jd.deal, d); }
+      if (b.to && b.to !== d.owner) { d.owner = b.to; await autoNote(jd.deal, d, 'Бот «' + (bot.name || '') + '» сменил ответственного'); await putDoc('deals', jd.deal, d); await wzOwnerSync(jd.deal, d); }
       id = b.next;
     } else if (b.type === 'note') {
       await autoNote(jd.deal, d, String(b.text || '').slice(0, 2000)); await putDoc('deals', jd.deal, d); id = b.next;
@@ -311,7 +319,7 @@ async function autoRun() {
       } else if (t.type === 'owner') {
         const pool = (Array.isArray(t.pool) ? t.pool : []).filter(Boolean); if (!pool.length) { await fin('error', { why: 'не выбран сотрудник' }); continue; }
         const stt = (await getDoc('config', 'autostate')) || {}, k = 'rr_' + t.id, idx = (Number(stt[k]) || 0) % pool.length; stt[k] = idx + 1; await putDoc('config', 'autostate', stt);
-        const to = pool[idx]; if (to !== d.owner) { d.owner = to; await autoNote(jd.deal, d, 'Ответственный назначен автоматически'); await putDoc('deals', jd.deal, d); }
+        const to = pool[idx]; if (to !== d.owner) { d.owner = to; await autoNote(jd.deal, d, 'Ответственный назначен автоматически'); await putDoc('deals', jd.deal, d); await wzOwnerSync(jd.deal, d); }
       } else if (t.type === 'webhook') {
         if (!/^https:\/\//.test(String(t.url || ''))) { await fin('error', { why: 'адрес webhook должен начинаться с https://' }); continue; }
         const r = await fetch(t.url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: jd.event || 'stage', deal: Object.assign({ id: jd.deal }, d, { notes: undefined }) }), signal: AbortSignal.timeout(10000) }).catch(e => ({ ok: false, status: e.message }));
@@ -572,7 +580,11 @@ module.exports = async (req, res) => {
         for (const cid of [d.contact].concat(d.contacts || []).filter(Boolean)) { const c = await getDoc('contacts', cid); if (!c || c.group) continue;
           const row = await wzContactRow(cid, c, d.owner, id); if (row) { crows.push(row); if (cid === d.contact) drows.push(await wzDealRow(id, d, cid)); } } }
       const out = await wzContacts(crows), outD = await wzDeals(drows);
-      return res.json({ ok: true, contacts: out.ok, deals: outD.ok, error: out.err || outD.err || '' });
+      // Сделки, которых в CRM больше нет (объединили, удалили), — убираем из Wazzup: иначе чат клиента показывает их
+      // со старыми ответственными, и уведомления о сообщениях идут им. Удаляем только то, чего действительно нет в базе.
+      const drop = [...new Set([].concat(b.drop || []).map(String).filter(Boolean))].slice(0, 200); let dropped = 0, dropErr = '';
+      for (const id of drop) { if (await getDoc('deals', id)) continue; const r = await wz('DELETE', 'deals/' + encodeURIComponent(id.slice(0, 100))); if (r.ok || r.status === 404) dropped++; else dropErr = wzError(r); }
+      return res.json({ ok: true, contacts: out.ok, deals: outD.ok, dropped, error: out.err || outD.err || dropErr || '' });
     }
     if (a === 'sync-contacts') {
       if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });

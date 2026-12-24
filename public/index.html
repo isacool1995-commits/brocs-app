@@ -1786,7 +1786,8 @@ async function put(col,id,data){
   S[col][id]=data; render(); return true }
 async function del(col,id){
   if(sb){ const {data,error}=await sb.from('docs').delete().eq('col',col).eq('id',id).select('id'); if(error){ toast(errText(error)); return false }
-    if(!data||!data.length){ toast('Нет прав на удаление. Обратитесь к руководителю.'); return false } }
+    if(!data||!data.length){ toast('Нет прав на удаление. Обратитесь к руководителю.'); return false }
+    if(col==='deals') wzSyncOwner([],[id]) }
   delete S[col][id];
   // задачи удалённой сделки база удаляет сама (триггер docs_deal_tasks_del) — убираем их и здесь
   if(col==='deals') Object.keys(S.tasks).forEach(t=>{ if(S.tasks[t]&&S.tasks[t].deal===id) delete S.tasks[t] });
@@ -4553,7 +4554,7 @@ async function ownerSave(id,to){ const prev=S.deals[id]; if(!prev||!to||prev.own
   // задачи остаются на прежних исполнителях: передать задачу можно только вручную, в самой задаче
   if(await put('deals',id,d)){ S.deals[id]=d; dataChanged(); toast(txt); renderDealLive(true); wzSyncOwner([id]) } else { const s=$('#d-owner'); if(s) s.value=prev.owner||'' } }
 // Новый ответственный — сразу в Wazzup: уведомления о сообщениях клиента пойдут ему, а не прежнему
-function wzSyncOwner(ids){ if(!sb||!wzOn()||!ids||!ids.length) return; for(let i=0;i<ids.length;i+=100) apiWz('sync-deal',{deals:ids.slice(i,i+100)}).catch(()=>{}) }
+function wzSyncOwner(ids,drop){ if(!sb||!wzOn()||!((ids&&ids.length)||(drop&&drop.length))) return; ids=ids||[]; drop=drop||[]; for(let i=0;i<Math.max(ids.length,drop.length);i+=100) apiWz('sync-deal',{deals:ids.slice(i,i+100),drop:drop.slice(i,i+100)}).catch(()=>{}) }
 // ---------- «Клиент отложил»: при переводе в «Отложил» менеджер выбирает срок и причину ----------
 const PP_REASONS=['Нет денег сейчас, ждёт поступления','Советуется с партнёром или руководством','Ещё не открыл ИП или ТОО','Ещё нет названия или логотипа','Сравнивает с другими компаниями','Уехал или занят','Сезон: вернётся после праздников','Другое'];
 const PP_PERIODS=[[3,'3 дня'],[7,'Неделя'],[14,'2 недели'],[30,'Месяц'],[90,'3 месяца']];
@@ -4939,7 +4940,7 @@ const A={
   'bulk-merge':()=>{ if(!isBoss()) return; const ds=bulkDeals(); if(ds.length<2){ toast('Выберите хотя бы 2 сделки'); return } if(ds.length>21){ toast('Объединять можно до 21 сделки за раз'); return } openOverlay({kind:'merge'}) },
   'merge-go':async el=>{ const keep=(document.querySelector('input[name="mg-keep"]:checked')||{}).value, ids=bulkDeals().map(d=>d.id).filter(id=>id!==keep); if(!keep||!ids.length) return;
     el.disabled=true; el.textContent='Объединяем…';
-    try{ const j=await apiAmo('merge-deals',{keep,ids}); ids.forEach(id=>{ delete S.deals[id]; S.bulk&&S.bulk.delete(id) }); if(S.full) delete S.full[keep];
+    try{ const j=await apiAmo('merge-deals',{keep,ids}); wzSyncOwner([keep],ids); ids.forEach(id=>{ delete S.deals[id]; S.bulk&&S.bulk.delete(id) }); if(S.full) delete S.full[keep];
       try{ const m=await loadByIds('deals',[keep]); Object.assign(S.deals,m); const d=S.deals[keep]; const cs=d?[d.contact].concat(d.contacts||[]).filter(x=>x&&!S.contacts[x]):[]; if(cs.length) Object.assign(S.contacts,await loadByIds('contacts',cs)) }catch(e){}
       dataChanged(); S.bulk=null; bulkBar(); toast('Объединено сделок: '+(j.merged+1)); openOverlay({kind:'deal',id:keep}) }
     catch(e){ toast(e.message); el.disabled=false; el.textContent='Объединить' } },
