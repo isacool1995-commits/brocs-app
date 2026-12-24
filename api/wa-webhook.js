@@ -56,13 +56,15 @@ async function onMessage(ev) {
   let deal = await openDealFor(contact.id);
   if (!deal && dir === 'out') deal = await lastDealFor(contact.id); // написали клиенту без открытой сделки — в его последнюю, как в amoCRM
   if (!deal && dir === 'in') deal = await closedDealFor(contact.id, CHANNELS[channel], now);
+  let dist = null;
   if (!deal) {
-    const owner = await newDealOwner();
+    dist = dir === 'in' ? await require('./_dist').distLead((ev.message && ev.message.text) || ev.text || '', 'main') : null;
+    const owner = dist ? dist.owner : await newDealOwner();
     deal = { id: newId(), data: {
-      title: CHANNELS[channel] + ': ' + cdata.name, budget: 0, pipeline: 'main', stage: await firstStage(),
+      title: CHANNELS[channel] + ': ' + cdata.name, budget: 0, pipeline: 'main', stage: (dist && dist.stage) || await firstStage(), dist: dist ? dist.dist : undefined,
       owner, contact: contact.id, company: cdata.company || '', tags: [CHANNELS[channel]], f: {},
       createdAt: now, updatedAt: now,
-      notes: [{ sys: true, by: '', at: now, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' сообщения ' + CHANNELS[channel] }].concat(owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
+      notes: [{ sys: true, by: '', at: now, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' сообщения ' + CHANNELS[channel] }].concat(dist ? [dist.note] : owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
     } };
   }
   const ddata = Object.assign({}, deal.data, { updatedAt: now, lastMsgAt: now });

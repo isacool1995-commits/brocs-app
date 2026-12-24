@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const { URL_, ANON, SRV, caller, getDoc, putDoc, body, configured, isAdmin, sb } = require('./_sb');
 const { bumpUnread, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId } = require('./_chat');
 const { notifyDeal } = require('./_push');
+const { distLead, distReassign } = require('./_dist');
 
 const API = 'https://api.wazzup24.com/v3/';
 const KEY = process.env.WAZZUP_API_KEY || '';
@@ -87,15 +88,19 @@ async function onMessage(m, st) {
   let deal = await openDealFor(contact.id);
   if (!deal && dir === 'out') deal = await lastDealFor(contact.id); // написали клиенту без открытой сделки — в его последнюю, как в amoCRM
   if (!deal && dir === 'in') deal = await closedDealFor(contact.id, NAMES[channel] || channel, now);
+  let dist = null;
   if (!deal) {
-    const owner = await newDealOwner();
+    dist = dir === 'in' ? await distLead(m.text, 'main') : null;
+    const owner = dist ? dist.owner : await newDealOwner();
     deal = { id: newId(), data: {
-      title: (NAMES[channel] || channel) + ': ' + cdata.name, budget: 0, pipeline: 'main', stage: await firstStage(),
+      title: (NAMES[channel] || channel) + ': ' + cdata.name, budget: 0, pipeline: 'main', stage: (dist && dist.stage) || await firstStage(),
       owner, contact: contact.id, company: cdata.company || '', tags: [NAMES[channel] || channel], f: {}, createdAt: now, updatedAt: now,
-      notes: [{ sys: true, by: '', at: now, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' сообщения ' + (NAMES[channel] || channel) }].concat(owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
+      notes: [{ sys: true, by: '', at: now, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' сообщения ' + (NAMES[channel] || channel) }].concat(dist ? [dist.note] : owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
     } };
+    if (dist) deal.data.dist = dist.dist;
   }
   const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: now });
+  if (dir === 'in' && !dist) await distReassign(deal.id, ddata, m.text).catch(() => false);
   if (dir === 'in') bumpUnread(ddata);
   await putDoc('deals', deal.id, ddata);
   if (channel === 'whatsapp') await wzContacts([await wzContactRow(contact.id, cdata, ddata.owner, deal.id)]).then(() => wzDealRow(deal.id, ddata, contact.id)).then(x => wzDeals([x])).catch(() => {});

@@ -3,6 +3,7 @@
 const { URL_, ANON, sb, caller, getDoc, putDoc, body, configured, isAdmin } = require('./_sb');
 const { bumpUnread, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newId } = require('./_chat');
 const { notifyDeal } = require('./_push');
+const { distLead } = require('./_dist');
 
 const API = 'https://api2.onlinepbx.ru/';
 const KEY = process.env.ONLINEPBX_API_KEY || '';
@@ -89,11 +90,13 @@ async function saveCall(c, exts, opt) {
     await putDoc('contacts', contact.id, contact.data);
   }
   if (!deal) {
+    // Ответил сотрудник — сделка его; иначе (пропущенный, без внутреннего номера) — по распределению заявок
+    const dist = !exts[ext] && dir === 'in' ? await distLead('', 'main') : null;
     deal = { id: newId(), data: {
-      title: 'Звонок: ' + contact.data.name, budget: 0, pipeline: 'main', stage: await firstStage(),
-      owner: exts[ext] || opt.owner || '', contact: contact.id, company: contact.data.company || '', tags: ['Звонок'], f: {},
-      createdAt: at, updatedAt: at,
-      notes: [{ sys: true, by: '', at, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' звонка' }]
+      title: 'Звонок: ' + contact.data.name, budget: 0, pipeline: 'main', stage: (dist && dist.stage) || await firstStage(),
+      owner: exts[ext] || (dist && dist.owner) || opt.owner || '', contact: contact.id, company: contact.data.company || '', tags: ['Звонок'], f: {},
+      createdAt: at, updatedAt: at, dist: dist ? dist.dist : undefined,
+      notes: [{ sys: true, by: '', at, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' звонка' }].concat(dist ? [dist.note] : [])
     } };
   }
   const missed = dir === 'in' && !talk;

@@ -683,6 +683,7 @@ body.rail-min .dropbar{left:92px}
 
 /* Таблицы */
 .tablewrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+.ld-t{min-width:0!important}.ld-t th,.ld-t td{padding:8px 6px!important}.ld-t th{white-space:normal!important;font-size:11px}.ld-t th,.ld-t td{text-align:left}.ld-t .r{text-align:center}.ld-t input[type=checkbox]{width:18px;height:18px}
 table{width:100%;border-collapse:collapse;min-width:640px}
 th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
 th{font-size:11.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:800;background:var(--surface)}
@@ -3220,8 +3221,21 @@ function waStatus(){ if(msgProvider()==='wazzup'){ const chs=wzChannels('whatsap
   if(days>7) return {cls:'warn',icon:'!',text:'WhatsApp: тишина '+days+' дн.',hint:when};
   return {cls:'ok',icon:'✓',text:'WhatsApp подключён',hint:when} }
 function waBadge(){ const s=waStatus(); return '<a class="pill '+s.cls+' wa-st" href="#settings" data-a="wa-status" title="'+esc(s.hint)+'" aria-label="'+esc(s.text+'. '+s.hint)+'"><b aria-hidden="true">'+s.icon+'</b><em>'+esc(s.text)+'</em></a>' }
+// Распределение новых заявок (сервер: api/_dist.js). config.leaddist {on,stage,list:[{id,kz,off}]}, счёт за сегодня — config.leaddist_state.
+const ldCfg=()=>{ const c=(S.config&&S.config.leaddist)||{}; return {on:!!c.on,stage:c.stage||'',list:Array.isArray(c.list)?c.list:[]} };
+const ldToday=()=>{ const s=(S.config&&S.config.leaddist_state)||{}, d=new Date(Date.now()+5*3600e3).toISOString().slice(0,10); return s.day===d?(s.cnt||{}):{} };
+function ldSave(patch,msg){ const c=ldCfg(); return saveConfig('leaddist',Object.assign({},c,patch)).then(ok=>{ if(ok){ if(msg) toast(msg); render(true) } return ok }) }
+function vSetLeadDist(){ const c=ldCfg(), cnt=ldToday(), main=pipeOf('main'), sts=(main&&main.stages)||[], st=c.stage||((sts.find(s=>/^заявка$/i.test(s.name))||{}).id||'');
+  const ids=c.list.map(x=>x.id), add=team().filter(x=>!ids.includes(x.id));
+  const rows=c.list.map(x=>'<tr><td><b>'+esc(memberName(x.id))+'</b></td><td class="r"><input type="checkbox" data-a="ld-kz" data-id="'+esc(x.id)+'"'+(x.kz?' checked':'')+' aria-label="Знает казахский"></td><td class="r"><input type="checkbox" data-a="ld-off" data-id="'+esc(x.id)+'"'+(x.off?' checked':'')+' aria-label="Сегодня не работает"></td><td class="r num">'+(Number(cnt[x.id])||0)+'</td><td class="r"><button type="button" class="btn sm ghost" data-a="ld-del" data-id="'+esc(x.id)+'" title="Убрать из распределения">✕</button></td></tr>').join('');
+  return '<section class="panel"><header><h2>Распределение заявок</h2></header><div class="set-grid">'+
+    '<label class="chk-l" style="padding:4px 0"><input type="checkbox" data-a="ld-on"'+(c.on?' checked':'')+'> <b>Распределять новые заявки автоматически</b></label>'+
+    '<label class="set-row"><span>Этап для новых заявок («Brocs»)</span><select class="inp" data-a="ld-stage">'+sts.filter(s=>!['won','lost','cold'].includes(s.id)).map(s=>'<option value="'+esc(s.id)+'"'+(s.id===st?' selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select></label></div>'+
+    '<div class="tablewrap" style="margin:0 16px 12px"><table class="perm ld-t" style="width:100%"><thead><tr><th>Менеджер</th><th class="r">Казахский</th><th class="r">Выходной</th><th class="r">Сегодня</th><th></th></tr></thead><tbody>'+(rows||'<tr><td colspan="5" class="set-hint">Добавьте менеджеров ниже</td></tr>')+'</tbody></table></div>'+
+    (add.length?'<div class="set-grid"><label class="set-row"><span>Добавить менеджера</span><select class="inp" data-a="ld-add"><option value="">— выбрать —</option>'+add.map(x=>'<option value="'+esc(x.id)+'">'+esc(memberName(x.id))+'</option>').join('')+'</select></label></div>':'')+
+    '<p class="set-hint" style="padding:0 16px 12px;margin:0">Новая заявка (сайт, новый номер в WhatsApp, пропущенный звонок с незнакомого номера) попадает в выбранный этап, ответственный назначается сразу. Заявка на казахском — тому из знающих казахский, у кого сегодня меньше заявок. Русская — тому, у кого меньше, при равенстве сначала тем, кто казахский не знает. Так к концу дня у всех поровну. Если клиент перешёл на казахский в первые 30 минут, а менеджер без казахского ещё не ответил, заявка передаётся казахоговорящему. Повторные клиенты остаются у своего менеджера. Счёт обнуляется каждый день.</p></section>' }
 function vSetMessaging(){ const m=(S.config&&S.config.messaging)||{};
-  return '<div class="vh"><h1>Мессенджеры</h1></div>'+
+  return '<div class="vh"><h1>Мессенджеры</h1></div>'+vSetLeadDist()+
     '<section class="panel"><header><h2>Новые клиенты</h2></header><div class="set-grid"><label class="set-row"><span>Ответственный за новые сделки</span><select class="inp" data-a="msg-owner"><option value="">Не назначать</option>'+team().map(x=>'<option value="'+esc(x.id)+'"'+(m.newOwner===x.id?' selected':'')+'>'+esc(memberName(x.id))+'</option>').join('')+'</select></label></div>'+
     '<p class="set-hint" style="padding:0 16px 12px;margin:0">Когда пишет номер, которого нет в «Брокс», создаётся сделка, и её ответственным становится этот сотрудник.</p></section>'+
     vSetWazzup()+vSetProfitbot() }
@@ -5163,6 +5177,7 @@ const A={
   // окно задачи: пока сохраняется — повторное нажатие не создаёт вторую задачу
   'task-save':async el=>{ if(S.taskSaving) return; S.taskSaving=true; if(el) el.disabled=true; try{ await saveTask() }finally{ S.taskSaving=false; if(el&&el.isConnected) el.disabled=false } },
   'task-back':()=>backOrClose(),
+  'ld-del':el=>{ const id=el.dataset.id, c=ldCfg(), list=c.list.filter(x=>x.id!==id); ldSave(list.length?{list}:{list,on:false},memberName(id)+' — убран из распределения') },
   'hol-add':async()=>{ const from=($('#hol-from')||{}).value, to=($('#hol-to')||{}).value||from, name=(($('#hol-name')||{}).value||'').trim();
     if(!from){ toast('Выберите первый нерабочий день'); return } if(to<from){ toast('Дата «по» раньше даты «с»'); return }
     if(await saveConfig('holidays',{list:holidays().concat([{from,to,name}])})){ toast('Нерабочие дни добавлены'); render(true) } },
@@ -5484,6 +5499,10 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='fe-type'){ feCollect(); drawFieldsEditor() }
   else if(a==='msg-numbers'){ const v=el.value.split(/[,;\s]+/).map(normPhone).filter(Boolean).join(', '); el.value=v;
     saveConfig('messaging',{numbers:v}).then(ok=>{ if(ok) toast(v?'Номер сохранён':'Номер очищен') }) }
+  else if(a==='ld-on'){ const c=ldCfg(), main=pipeOf('main'), st=c.stage||(((main&&main.stages)||[]).find(s=>/^заявка$/i.test(s.name))||{}).id||''; if(el.checked&&!c.list.length){ el.checked=false; toast('Сначала добавьте менеджеров'); return } ldSave({on:el.checked,stage:st},el.checked?'Распределение заявок включено':'Распределение выключено: заявки идут как раньше') }
+  else if(a==='ld-stage'){ ldSave({stage:el.value},'Новые заявки: этап «'+(stageOf(el.value).name||'')+'»') }
+  else if(a==='ld-kz'||a==='ld-off'){ const k=a==='ld-kz'?'kz':'off'; ldSave({list:ldCfg().list.map(x=>x.id===el.dataset.id?Object.assign({},x,{[k]:el.checked}):x)}) }
+  else if(a==='ld-add'){ if(!el.value) return; ldSave({list:ldCfg().list.concat([{id:el.value,kz:false,off:false}])},memberName(el.value)+' — в распределении') }
   else if(a==='msg-owner'){ saveConfig('messaging',{newOwner:el.value}).then(ok=>{ if(ok) toast(el.value?'Новые сделки из мессенджеров: '+memberName(el.value):'Ответственный за новые сделки не назначается') }) }
   else if(a==='pbx-owner'){ saveConfig('pbx',{owner:el.value}).then(ok=>{ if(ok) toast(el.value?'Ответственный по умолчанию: '+memberName(el.value):'Ответственный по умолчанию не назначается') }) }
   else if(a==='ev-set'){ S[el.dataset.k]=el.value; render(true) }

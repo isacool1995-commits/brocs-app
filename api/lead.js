@@ -46,6 +46,8 @@ async function contactByEmail(email) {
   return Array.isArray(r.body) && r.body[0] ? { id: r.body[0].id, data: r.body[0].data } : null;
 }
 
+const { distLead } = require('./_dist');
+
 async function stageFor(integ) {
   const p = await getDoc('pipelines', integ.pipeline || 'main');
   const st = p && Array.isArray(p.stages) ? p.stages : [];
@@ -81,12 +83,13 @@ async function takeLead(integ, f) {
     deal.data = Object.assign({}, deal.data, { notes: [note].concat(deal.data.notes || []) });
   } else {
     isNew = true;
-    const owner = integ.owner || await newDealOwner();
+    const dist = await distLead('', integ.pipeline || 'main');
+    const owner = dist ? dist.owner : integ.owner || await newDealOwner();
     deal = { id: newId(), data: {
-      title: integ.name + ': ' + name, budget: 0, pipeline: integ.pipeline || 'main', stage: await stageFor(integ),
+      title: integ.name + ': ' + name, budget: 0, pipeline: integ.pipeline || 'main', stage: (dist && dist.stage) || await stageFor(integ), dist: dist ? dist.dist : undefined,
       owner, contact: contact.id, company: cdata.company || '', tags: [integ.name], f: {}, createdAt: now, updatedAt: now,
       utm: Object.keys(f.utm).length ? f.utm : undefined, source: integ.name,
-      notes: [note].concat(owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
+      notes: [note].concat(dist ? [dist.note] : owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
     } };
   }
   const ddata = bumpUnread(Object.assign({}, deal.data, { updatedAt: now }));
@@ -147,13 +150,14 @@ async function siteLead(integ, b) {
     const lines = [name ? 'Имя: ' + name : '', phone ? 'Телефон: +' + phone : '', source ? 'Источник: ' + source : '', page ? 'Страница: ' + page : '']
       .concat(Object.entries(utm).map(([k, v]) => k + ': ' + v), Object.entries(clicks).map(([k, v]) => k + ': ' + v)).filter(Boolean)
       .concat(quiz.length ? ['', 'Ответы квиза:'].concat(quiz.map(x => '• ' + x.q + ' — ' + x.a)) : []);
-    const owner = integ.owner || await newDealOwner();
     const pipeline = integ.pipeline || await firstPipeline();
+    const dist = await distLead('', pipeline);
+    const owner = dist ? dist.owner : integ.owner || await newDealOwner();
     const ddata = {
-      title: (source || integ.name) + ': ' + (name || '+' + phone), budget: 0, pipeline, stage: await stageFor(Object.assign({}, integ, { pipeline })),
+      title: (source || integ.name) + ': ' + (name || '+' + phone), budget: 0, pipeline, stage: (dist && dist.stage) || await stageFor(Object.assign({}, integ, { pipeline })), dist: dist ? dist.dist : undefined,
       owner, contact: contact.id, company: (contact.data && contact.data.company) || '', tags, f: {}, createdAt: at, updatedAt: now, unread: 1, leadId, lead,
       notes: [{ sys: true, by: '', at: now, text: 'Заявка с сайта' + (leadId ? ' №' + leadId : '') + '\n' + lines.join('\n') }]
-        .concat(owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
+        .concat(dist ? [dist.note] : owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
     };
     const id = newId();
     await putDoc('deals', id, ddata);

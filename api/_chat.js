@@ -82,7 +82,9 @@ async function closedDealFor(contactId, chName, at, how) {
   if (!deal || deal.data.stage !== 'cold') return null;
   const was = 'Холодная';
   const p = await getDoc('pipelines', deal.data.pipeline || 'main') || await getDoc('pipelines', 'main');
-  const first = p && Array.isArray(p.stages) && p.stages[0];
+  // В «Brocs» при включённом распределении заявок — в этап заявок («Заявка»), иначе в первый этап воронки
+  const ds = (deal.data.pipeline || 'main') === 'main' ? await require('./_dist').distStage() : '';
+  const first = p && Array.isArray(p.stages) && (p.stages.find(s => ds && s.id === ds) || p.stages[0]);
   if (!first) return null;
   const data = Object.assign({}, deal.data, { stage: first.id });
   delete data.closedAt;
