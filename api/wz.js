@@ -563,6 +563,17 @@ module.exports = async (req, res) => {
       return res.json({ ok: true, url: r.body.url });
     }
 
+    if (a === 'sync-deal') {
+      // Сменился ответственный в CRM — сразу сообщаем Wazzup (ответственный контакта и сделки), иначе уведомления о сообщениях
+      // клиента продолжают приходить прежнему сотруднику до следующего сообщения. Ответственного берём из базы, не из запроса.
+      const b = body(req), ids = [...new Set([].concat(b.deals || [], b.deal ? [b.deal] : []).map(String).filter(Boolean))].slice(0, 100);
+      const crows = [], drows = [];
+      for (const id of ids) { const d = await getDoc('deals', id); if (!d) continue;
+        for (const cid of [d.contact].concat(d.contacts || []).filter(Boolean)) { const c = await getDoc('contacts', cid); if (!c || c.group) continue;
+          const row = await wzContactRow(cid, c, d.owner, id); if (row) { crows.push(row); if (cid === d.contact) drows.push(await wzDealRow(id, d, cid)); } } }
+      const out = await wzContacts(crows), outD = await wzDeals(drows);
+      return res.json({ ok: true, contacts: out.ok, deals: outD.ok, error: out.err || outD.err || '' });
+    }
     if (a === 'sync-contacts') {
       if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
       const after = String((req.query && req.query.after) || ''), lim = 1000, since = new Date(Date.now() - 180 * 864e5).toISOString();
