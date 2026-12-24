@@ -41,13 +41,17 @@ function dealPath(id, d, chat, pipes, home, now, byName) {
   const origId = orig ? (Object.keys(pipes).find(k => norm(pipes[k].name) === orig) || '') : (norm((pipes[curPipe] || {}).name) === PAID_PIPE ? home : curPipe);
   if (origId !== home) return null;
 
+  // Сделку вернули из «Рег Отдела» обратно в воронку — перевод до этого возврата оплатой не считаем (ошибка, тест)
+  let undone = '';
+  for (const n of notes) { const m = String(n.text).match(/^Воронка: (.+?) → (.+)$/); if (m && norm(m[1]) === PAID_PIPE && norm(m[2]) === homeName) undone = n.at; }
+  const voided = when => !!undone && (!when || when <= undone);
   const at = Array(STEPS.length).fill(null), created = d.createdAt || '';
   at[0] = created;
   const reach = (s, when) => { if (s == null || s < 0) return; for (let i = 1; i <= s; i++) if (!at[i] || (when && when < at[i])) at[i] = when || at[i] || created; };
   let pipeCtx = homeName, postponed = null, kaspi = false;
   const stageHit = (name, pipe, when) => {
     const p = pipe || pipeCtx;
-    if (p === PAID_PIPE) return reach(5, when);
+    if (p === PAID_PIPE) return voided(when) ? null : reach(5, when);
     if (p !== homeName) return;
     if (name === POSTPONE) { postponed = postponed || when; return; }
     if (name === KASPI) { kaspi = true; return; }
@@ -58,12 +62,12 @@ function dealPath(id, d, chat, pipes, home, now, byName) {
     let m = t.match(/^Сделка создана на этапе «(.+)»/);
     if (m) { stageHit(norm(m[1]), '', n.at); continue; }
     m = t.match(/^Воронка: (.+?) → (.+)$/);
-    if (m) { pipeCtx = norm(m[2]); if (pipeCtx === PAID_PIPE) reach(5, n.at); continue; }
+    if (m) { pipeCtx = norm(m[2]); if (pipeCtx === PAID_PIPE && !voided(n.at)) reach(5, n.at); continue; }
     m = t.match(/^Этап: (.+?) → (.+?)(?: \(причина была.*)?$/);
     if (m) { const a = side(m[1]), b = side(m[2]);
       // перенос из карточки сделки пишет только «Этап: Жду оплату → готовим документы»: оплата — только переход из этапа «Brocs» в этап «Рег Отдела»
       if (!a.pipe && !b.pipe && pipeCtx === homeName) {
-        if (paidSt.has(b.st) && !paidSt.has(a.st)) { pipeCtx = PAID_PIPE; reach(5, n.at); continue; }
+        if (paidSt.has(b.st) && !paidSt.has(a.st)) { pipeCtx = PAID_PIPE; if (!voided(n.at)) reach(5, n.at); continue; }
         if (paidSt.has(a.st)) { pipeCtx = PAID_PIPE; reach(5, ''); continue; } // уже в «Рег Отделе», когда перешла — неизвестно
       }
       if (b.pipe) pipeCtx = b.pipe; else if (a.pipe) pipeCtx = a.pipe; stageHit(a.st, a.pipe, ''); stageHit(b.st, b.pipe, n.at); }
@@ -81,7 +85,7 @@ function dealPath(id, d, chat, pipes, home, now, byName) {
   }
   if (d.postpone && d.postpone.at) postponed = postponed || d.postpone.at;
   // Записи о продажах («Клиент оплатил?» при переводе в «Рег Отдел») — самый точный источник: дата и продавец
-  const pays = (Array.isArray(d.payments) ? d.payments : []).filter(p => p && p.at).sort((a, b) => a.at < b.at ? -1 : 1);
+  const pays = (Array.isArray(d.payments) ? d.payments : []).filter(p => p && p.at && !p.void).sort((a, b) => a.at < b.at ? -1 : 1);
   if (pays.length) { reach(5, pays[0].at); paidAt = pays[0].at; }
 
   // Звонки и переписка: разговор или ответ клиента на наше сообщение — дозвонились

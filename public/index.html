@@ -4553,7 +4553,7 @@ function drawPostpone(){ const o=S.overlay, d=S.deals[o.id]; if(!d){ closeOverla
 // ---------- Продажа: при переводе в «Рег Отдел» менеджер подтверждает, что клиент оплатил ----------
 const isRegPipe=pid=>/рег/i.test(String((pipeOf(pid)||{}).name||''))&&(pipeOf(pid)||{}).id===pid;
 function drawPaidAsk(){ const o=S.overlay, d=S.deals[o.id]; if(!d){ closeOverlay(); return }
-  const n=(Array.isArray(d.payments)?d.payments.length:0);
+  const n=(Array.isArray(d.payments)?d.payments.filter(p=>!p.void).length:0);
   modal('Клиент оплатил?',
     '<p class="pp-t">«'+esc(d.title)+'» → <b>'+esc(pipeOf(o.pid).name)+' · '+esc(stageOf(o.stage).name)+'</b></p>'+
     '<p class="pa-q">Перевести в «'+esc(pipeOf(o.pid).name)+'» можно только после оплаты. Продажа засчитается менеджеру <b>'+esc(memberName(d.owner||S.me))+'</b>'+(n?' — это будет <b>'+(n+1)+'-я покупка</b> клиента':'')+'.</p>'+
