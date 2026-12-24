@@ -5,6 +5,7 @@ const { URL_, ANON, SRV, caller, getDoc, putDoc, body, configured, isAdmin, sb }
 const { bumpUnread, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId } = require('./_chat');
 const { notifyDeal } = require('./_push');
 const { distLead, distReassign } = require('./_dist');
+const { applySource } = require('./_source');
 
 const API = 'https://api.wazzup24.com/v3/';
 const KEY = process.env.WAZZUP_API_KEY || '';
@@ -98,6 +99,7 @@ async function onMessage(m, st) {
       notes: [{ sys: true, by: '', at: now, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' сообщения ' + (NAMES[channel] || channel) }].concat(dist ? [dist.note] : owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
     } };
     if (dist) deal.data.dist = dist.dist;
+    if (dir === 'in') { const src = await applySource(deal.data, { kind: 'wa', wa: (st.channels.find(c => c.id === m.channelId) || {}).phone }); if (src) deal.data.notes = (deal.data.notes || []).concat([{ sys: true, by: '', at: new Date().toISOString(), text: '«Источник»: ' + src + ' — автоматически' }]); }
   }
   const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: now });
   if (dir === 'in' && !dist) await distReassign(deal.id, ddata, m.text).catch(() => false);

@@ -4,6 +4,7 @@ const { URL_, ANON, sb, caller, getDoc, putDoc, body, configured, isAdmin } = re
 const { bumpUnread, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newId } = require('./_chat');
 const { notifyDeal } = require('./_push');
 const { distLead } = require('./_dist');
+const { applySource } = require('./_source');
 
 const API = 'https://api2.onlinepbx.ru/';
 const KEY = process.env.ONLINEPBX_API_KEY || '';
@@ -98,6 +99,7 @@ async function saveCall(c, exts, opt) {
       createdAt: at, updatedAt: at, dist: dist ? dist.dist : undefined,
       notes: [{ sys: true, by: '', at, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' звонка' }].concat(dist ? [dist.note] : [])
     } };
+    if (dir === 'in') { const src = await applySource(deal.data, { kind: 'call' }); if (src) deal.data.notes = (deal.data.notes || []).concat([{ sys: true, by: '', at: new Date().toISOString(), text: '«Источник»: ' + src + ' — автоматически' }]); }
   }
   const missed = dir === 'in' && !talk;
   const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: [deal.data.lastMsgAt, at].filter(Boolean).sort().pop() });

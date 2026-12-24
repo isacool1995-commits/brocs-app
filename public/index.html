@@ -683,6 +683,8 @@ body.rail-min .dropbar{left:92px}
 
 /* Таблицы */
 .tablewrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:var(--r)}
+.ls-t select.inp{min-width:0;width:100%;padding:6px 8px}.ls-n{color:var(--muted);width:22px}.ls-add{border-top:1px solid var(--line);padding-top:10px}
+.ms-opt.ms-lock{opacity:.85;font-weight:700}.ms-opt.ms-lock input{accent-color:var(--muted)}
 .ld-t{min-width:0!important}.ld-away{display:block;font-size:11.5px;color:var(--warn);font-weight:700}.ld-t th,.ld-t td{padding:7px 4px!important}.ld-t th{white-space:normal!important;font-size:11px}.ld-t th,.ld-t td{text-align:left}.ld-t .r{text-align:center}.ld-t input[type=checkbox]{width:18px;height:18px}
 table{width:100%;border-collapse:collapse;min-width:640px}
 th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
@@ -2106,19 +2108,20 @@ function dealMatches(d){ const q=S.q.trim().toLowerCase(); if(!q) return true;
 const FIELD_TYPES=[['text','Строка'],['textarea','Текст'],['number','Число'],['select','Список (один вариант)'],['multiselect','Список (несколько вариантов)'],['checkbox','Флажок (да/нет)'],['date','Дата'],['url','Ссылка']];
 const HAS_OPTS=t=>t==='select'||t==='multiselect';
 function dealFields(){ const l=((S.config&&S.config.dealfields)||{}).list; return Array.isArray(l)?l:[] }
-function fieldInput(f,v){ const id='cf-'+esc(f.id);
+// lock — значения, которые снять нельзя (источник, поставленный CRM автоматически: d.srcAuto); администратор может снять
+function fieldInput(f,v,lock){ const id='cf-'+esc(f.id); lock=Array.isArray(lock)&&!isBoss()?lock:[];
   if(f.type==='select') return '<select class="inp" id="'+id+'"><option value="">—</option>'+(f.options||[]).map(o=>'<option'+(o===v?' selected':'')+'>'+esc(o)+'</option>').join('')+(v&&!(f.options||[]).includes(v)?'<option selected>'+esc(v)+'</option>':'')+'</select>';
   if(f.type==='multiselect'){ const set=Array.isArray(v)?v:[], opts=f.options||[];
     return '<details class="ms" id="'+id+'"><summary class="inp ms-sum"><span class="ms-text'+(set.length?'':' ms-empty')+'">'+esc(set.length?set.join(', '):'Не выбрано')+'</span></summary><div class="ms-pop">'+
       (opts.length>8?'<input class="inp ms-search" type="search" placeholder="Поиск…" aria-label="Поиск по вариантам">':'')+
-      '<div class="ms-list">'+opts.map((o,i)=>'<label class="ms-opt"><input type="checkbox" id="'+id+'-'+i+'" data-cf="'+esc(f.id)+'" value="'+esc(o)+'"'+(set.includes(o)?' checked':'')+'> <span>'+esc(o)+'</span></label>').join('')+'</div></div></details>' }
+      '<div class="ms-list">'+opts.map((o,i)=>{ const lk=lock.includes(o); return '<label class="ms-opt'+(lk?' ms-lock':'')+'"'+(lk?' title="Поставлено автоматически, убрать нельзя"':'')+'><input type="checkbox" id="'+id+'-'+i+'" data-cf="'+esc(f.id)+'" value="'+esc(o)+'"'+(set.includes(o)||lk?' checked':'')+(lk?' disabled':'')+'> <span>'+esc(o)+(lk?' 🔒 авто':'')+'</span></label>' }).join('')+'</div></div></details>' }
   if(f.type==='textarea') return '<textarea class="inp" id="'+id+'" rows="2">'+esc(v||'')+'</textarea>';
   if(f.type==='checkbox') return '<label class="chk-l" style="align-self:flex-start"><input type="checkbox" id="'+id+'"'+(v?' checked':'')+'> Да</label>';
   const type={number:'number',date:'date',url:'url'}[f.type]||'text';
   return '<input class="inp'+(f.type==='number'?' num':'')+'" id="'+id+'" type="'+type+'" value="'+esc(v==null?'':v)+'">' }
 function fieldsBlock(d){ const fs=dealFields(); if(!fs.length) return isBoss()?'<p class="set-hint" style="margin:0">Дополнительных полей пока нет. Нажмите ⚙ вверху карточки, чтобы добавить.</p>':'';
   const vals=d.f||{};
-  const one=f=>'<'+(f.type==='multiselect'||f.type==='checkbox'?'div':'label')+' class="f fr"><span class="fl">'+esc(f.name)+(f.required?' <span style="color:var(--bad)">*</span>':'')+'</span>'+fieldInput(f,vals[f.id])+'</'+(f.type==='multiselect'||f.type==='checkbox'?'div':'label')+'>';
+  const one=f=>'<'+(f.type==='multiselect'||f.type==='checkbox'?'div':'label')+' class="f fr"><span class="fl">'+esc(f.name)+(f.required?' <span style="color:var(--bad)">*</span>':'')+'</span>'+fieldInput(f,vals[f.id],f.id==='f_source'?d.srcAuto:null)+'</'+(f.type==='multiselect'||f.type==='checkbox'?'div':'label')+'>';
   const main=fs.filter(f=>!f.hidden), more=fs.filter(f=>f.hidden), filled=more.filter(f=>vals[f.id]!=null&&vals[f.id]!=='').length;
   return '<div class="cf-block">'+main.map(one).join('')+(more.length?'<details class="cf-more"><summary>Показать скрытые поля ('+more.length+(filled?', заполнено '+filled:'')+')</summary>'+more.map(one).join('')+'</details>':'')+'</div>' }
 function readFields(){ const out={}, miss=[];
@@ -3240,8 +3243,26 @@ function vSetLeadDist(){ const c=ldCfg(), cnt=ldToday(), main=pipeOf('main'), st
     '<div class="tablewrap" style="margin:0 16px 12px"><table class="perm ld-t" style="width:100%"><thead><tr><th>Менеджер</th><th class="r">Казахский</th><th class="r">Выходной</th><th class="r">Отпуск</th><th class="r">Сегодня</th><th></th></tr></thead><tbody>'+(rows||'<tr><td colspan="6" class="set-hint">Добавьте менеджеров ниже</td></tr>')+'</tbody></table></div>'+
     (add.length?'<div class="set-grid"><label class="set-row"><span>Добавить менеджера</span><select class="inp" data-a="ld-add"><option value="">— выбрать —</option>'+add.map(x=>'<option value="'+esc(x.id)+'">'+esc(memberName(x.id))+'</option>').join('')+'</select></label></div>':'')+
     '<p class="set-hint" style="padding:0 16px 12px;margin:0">Новая заявка (сайт, новый номер в WhatsApp, пропущенный звонок с незнакомого номера) попадает в выбранный этап, ответственный назначается сразу. Заявка на казахском — тому из знающих казахский, у кого сегодня меньше заявок. Русская — тому, у кого меньше, при равенстве сначала тем, кто казахский не знает. Так к концу дня у всех поровну. Если клиент перешёл на казахский в первые 30 минут, а менеджер без казахского ещё не ответил, заявка передаётся казахоговорящему. Повторные клиенты остаются у своего менеджера. Счёт обнуляется каждый день.</p></section>' }
+// Источник заявок (сервер: api/_source.js). config.leadsource {off, rules:[{by,key,val,src}]}; пока не сохранено — правила по умолчанию.
+const LS_DEF=[{"by":"wa","val":"77059525587","src":"Чилл трафик"},{"by":"wa","val":"77779896654","src":"Таргет - Мадияр"},{"by":"wa","val":"77075875134","src":"Органика"},{"by":"form","val":"чилл","src":"Чилл трафик"},{"by":"utm","key":"utm_campaign","val":"chilltraffic","src":"Чилл трафик"},{"by":"utm","key":"utm_term","val":"madiyar","src":"Таргет - Мадияр"},{"by":"utm","key":"utm_source","val":"google","src":"Google"},{"by":"utm","key":"utm_source","val":"fb","src":"Таргет - Мадияр"},{"by":"form","val":"тильда","src":"Чилл трафик"},{"by":"site","src":"Органика"},{"by":"call","src":"Дозвонщик / обратный звонок"}];
+const lsCfg=()=>{ const c=(S.config&&S.config.leadsource)||{}; return {off:!!c.off,rules:Array.isArray(c.rules)?c.rules:LS_DEF} };
+const LS_BY={wa:'Клиент написал на WhatsApp',utm:'Метка',form:'Форма / интеграция',site:'Заявка с сайта без меток',call:'Звонок с незнакомого номера'};
+const lsWhen=r=>r.by==='wa'?'WhatsApp +'+esc(r.val||''):r.by==='utm'?esc(r.key||'')+' содержит «'+esc(r.val||'')+'»':r.by==='form'?'Форма «'+esc(r.val||'')+'»':esc(LS_BY[r.by]||r.by);
+function lsSave(patch,msg){ const c=lsCfg(); return saveConfig('leadsource',Object.assign({},c,patch)).then(ok=>{ if(ok){ if(msg) toast(msg); render(true) } return ok }) }
+function vSetLeadSource(){ const c=lsCfg(), f=(dealFields().find(x=>x.id==='f_source')||{}), opts=f.options||[];
+  const sel=(v,attr)=>'<select class="inp" '+attr+'>'+opts.map(o=>'<option'+(o===v?' selected':'')+'>'+esc(o)+'</option>').join('')+(v&&!opts.includes(v)?'<option selected>'+esc(v)+'</option>':'')+'</select>';
+  const rows=c.rules.map((r,i)=>'<tr><td class="ls-n">'+(i+1)+'</td><td>'+lsWhen(r)+'</td><td>'+sel(r.src,'data-a="ls-src" data-i="'+i+'"')+'</td><td class="r"><button type="button" class="btn sm ghost" data-a="ls-del" data-i="'+i+'" title="Удалить правило">✕</button></td></tr>').join('');
+  return '<section class="panel"><header><h2>Источник заявок</h2></header><div class="set-grid">'+
+    '<label class="chk-l" style="padding:4px 0"><input type="checkbox" data-a="ls-on"'+(c.off?'':' checked')+'> <b>Ставить «Источник» новым заявкам автоматически</b></label></div>'+
+    '<div class="tablewrap" style="margin:0 16px 12px"><table class="perm ld-t ls-t" style="width:100%"><thead><tr><th>№</th><th>Когда</th><th>Источник</th><th></th></tr></thead><tbody>'+rows+'</tbody></table></div>'+
+    '<div class="set-grid ls-add"><label class="set-row"><span>Новое правило</span><select class="inp" id="ls-by">'+Object.entries(LS_BY).map(([k,l])=>'<option value="'+k+'">'+l+'</option>').join('')+'</select></label>'+
+    '<label class="set-row"><span>Метка (для «Метка»)</span><select class="inp" id="ls-key">'+['utm_source','utm_term','utm_campaign','utm_medium','utm_content'].map(k=>'<option>'+k+'</option>').join('')+'</select></label>'+
+    '<label class="set-row"><span>Номер, часть метки или названия формы</span><input class="inp" id="ls-val" placeholder="например 77059525587 или madiyar"></label>'+
+    '<label class="set-row"><span>Источник</span>'+sel(opts[0]||'','id="ls-src-new"')+'</label>'+
+    '<div><button type="button" class="btn sm" data-a="ls-add">+ Добавить правило</button></div></div>'+
+    '<p class="set-hint" style="padding:0 16px 12px;margin:0">Правила проверяются сверху вниз, срабатывает первое подходящее. Источник ставится только если поле пустое: выбор менеджера не перезаписывается. В ленте сделки появляется запись «Источник: … — автоматически».</p></section>' }
 function vSetMessaging(){ const m=(S.config&&S.config.messaging)||{};
-  return '<div class="vh"><h1>Мессенджеры</h1></div>'+vSetLeadDist()+
+  return '<div class="vh"><h1>Мессенджеры</h1></div>'+vSetLeadDist()+vSetLeadSource()+
     '<section class="panel"><header><h2>Новые клиенты</h2></header><div class="set-grid"><label class="set-row"><span>Ответственный за новые сделки</span><select class="inp" data-a="msg-owner"><option value="">Не назначать</option>'+team().map(x=>'<option value="'+esc(x.id)+'"'+(m.newOwner===x.id?' selected':'')+'>'+esc(memberName(x.id))+'</option>').join('')+'</select></label></div>'+
     '<p class="set-hint" style="padding:0 16px 12px;margin:0">Когда пишет номер, которого нет в «Брокс», создаётся сделка, и её ответственным становится этот сотрудник.</p></section>'+
     vSetWazzup()+vSetProfitbot() }
@@ -4449,6 +4470,8 @@ async function saveDeal(){ const o=S.overlay; let title=$('#d-title').value.trim
   // название необязательно: без него — по клиенту, контакту или телефону, иначе «Сделка от …»
   if(!title){ const cv=($('#d-contact')||{}).value, cov=($('#d-company')||{}).value; title=(cov&&cov!=='__new'&&(S.companies[cov]||{}).name)||(($('#d-nco-name')||{}).value||'').trim()||(cv&&cv!=='__new'&&cv!=='__find'&&(S.contacts[cv]||{}).name)||(($('#d-nc-name')||{}).value||'').trim()||(($('#d-cphone')||{}).value||(($('#d-nc-phone')||{}).value)||'').trim()||(o.isNew?'Сделка от '+new Date().toLocaleDateString('ru-RU'):((S.deals[o.id]||{}).title||'Сделка')); $('#d-title').value=title }
   const cf=readFields(); if(cf.miss.length){ toast('Заполните: '+cf.miss.join(', ')); return }
+  // автоматический источник сотрудник снять не может — только добавить свой
+  { const pv=!o.isNew&&S.deals[o.id], au=pv&&Array.isArray(pv.srcAuto)?pv.srcAuto:[]; if(au.length&&!isBoss()){ const cur=Array.isArray(cf.values.f_source)?cf.values.f_source:[]; cf.values.f_source=[...new Set(au.concat(cur))] } }
   let contact=$('#d-contact').value, company=$('#d-company').value; const chg=[]; // изменения полей — в ленту сделки
   if(company==='__new'){ const nm=$('#d-nco-name').value.trim(); if(!nm){ toast('Введите название новой компании'); return } company=newId(); await put('companies',company,{name:nm,owner:$('#d-owner').value||S.me,createdAt:now()}) }
   if(contact==='__new'){ const nm=$('#d-nc-name').value.trim(); if(!nm){ toast('Введите имя нового контакта'); return }
@@ -5183,6 +5206,11 @@ const A={
   // окно задачи: пока сохраняется — повторное нажатие не создаёт вторую задачу
   'task-save':async el=>{ if(S.taskSaving) return; S.taskSaving=true; if(el) el.disabled=true; try{ await saveTask() }finally{ S.taskSaving=false; if(el&&el.isConnected) el.disabled=false } },
   'task-back':()=>backOrClose(),
+  'ls-del':el=>{ const i=+el.dataset.i; lsSave({rules:lsCfg().rules.filter((r,j)=>j!==i)},'Правило удалено') },
+  'ls-add':()=>{ const by=$('#ls-by').value, key=$('#ls-key').value, val=($('#ls-val').value||'').trim(), src=$('#ls-src-new').value;
+    if(['wa','utm','form'].includes(by)&&!val){ toast('Впишите номер, часть метки или название формы'); return } if(!src){ toast('Выберите источник'); return }
+    const r={by,src}; if(by==='utm') r.key=key; if(val&&by!=='site'&&by!=='call') r.val=by==='wa'?normPhone(val):val;
+    const rs=lsCfg().rules.slice(), tail=rs.findIndex(x=>x.by==='site'||x.by==='call'); rs.splice(tail<0||by==='site'||by==='call'?rs.length:tail,0,r); lsSave({rules:rs},'Правило добавлено') },
   'ld-vac':el=>drawLdVac(el.dataset.id),
   'ld-vac-save':el=>{ const id=el.dataset.id, f=$('#ld-vf').value, t=$('#ld-vt').value; if(!f||!t){ toast('Выберите обе даты'); return } if(t<f){ toast('Дата «по» раньше даты «с»'); return }
     ldSave({list:ldCfg().list.map(x=>x.id===id?Object.assign({},x,{vFrom:f,vTo:t}):x)},memberName(id)+': отпуск '+f.slice(8)+'.'+f.slice(5,7)+' – '+t.slice(8)+'.'+t.slice(5,7)).then(ok=>{ if(ok) closeOverlay() }) },
@@ -5510,6 +5538,8 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='msg-numbers'){ const v=el.value.split(/[,;\s]+/).map(normPhone).filter(Boolean).join(', '); el.value=v;
     saveConfig('messaging',{numbers:v}).then(ok=>{ if(ok) toast(v?'Номер сохранён':'Номер очищен') }) }
   else if(a==='ld-on'){ const c=ldCfg(), main=pipeOf('main'), st=c.stage||(((main&&main.stages)||[]).find(s=>/^заявка$/i.test(s.name))||{}).id||''; if(el.checked&&!c.list.length){ el.checked=false; toast('Сначала добавьте менеджеров'); return } ldSave({on:el.checked,stage:st},el.checked?'Распределение заявок включено':'Распределение выключено: заявки идут как раньше') }
+  else if(a==='ls-on'){ lsSave({off:!el.checked},el.checked?'Источник ставится автоматически':'Автоматический источник выключен') }
+  else if(a==='ls-src'){ const i=+el.dataset.i; lsSave({rules:lsCfg().rules.map((r,j)=>j===i?Object.assign({},r,{src:el.value}):r)},'Правило сохранено') }
   else if(a==='ld-stage'){ ldSave({stage:el.value},'Новые заявки: этап «'+(stageOf(el.value).name||'')+'»') }
   else if(a==='ld-kz'){ ldSave({list:ldCfg().list.map(x=>x.id===el.dataset.id?Object.assign({},x,{kz:el.checked}):x)}) }
   else if(a==='ld-off'){ ldSave({list:ldCfg().list.map(x=>x.id===el.dataset.id?Object.assign({},x,{off:false,offDay:el.checked?ldDay():''}):x)},el.checked?memberName(el.dataset.id)+' сегодня без заявок':memberName(el.dataset.id)+' снова получает заявки') }

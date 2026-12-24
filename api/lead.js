@@ -47,6 +47,7 @@ async function contactByEmail(email) {
 }
 
 const { distLead } = require('./_dist');
+const { applySource } = require('./_source');
 
 async function stageFor(integ) {
   const p = await getDoc('pipelines', integ.pipeline || 'main');
@@ -91,6 +92,7 @@ async function takeLead(integ, f) {
       utm: Object.keys(f.utm).length ? f.utm : undefined, source: integ.name,
       notes: [note].concat(dist ? [dist.note] : owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
     } };
+    { const src = await applySource(deal.data, { kind: 'form', form: integ.name + ' ' + (f.form || ''), utm: f.utm }); if (src) deal.data.notes = (deal.data.notes || []).concat([{ sys: true, by: '', at: new Date().toISOString(), text: '«Источник»: ' + src + ' — автоматически' }]); }
   }
   const ddata = bumpUnread(Object.assign({}, deal.data, { updatedAt: now }));
   await putDoc('deals', deal.id, ddata);
@@ -159,6 +161,7 @@ async function siteLead(integ, b) {
       notes: [{ sys: true, by: '', at: now, text: 'Заявка с сайта' + (leadId ? ' №' + leadId : '') + '\n' + lines.join('\n') }]
         .concat(dist ? [dist.note] : owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
     };
+    { const src = await applySource(ddata, { kind: 'site', form: (source || '') + ' ' + integ.name, utm }); if (src) ddata.notes = ddata.notes.concat([{ sys: true, by: '', at: now, text: '«Источник»: ' + src + ' — автоматически' }]); }
     const id = newId();
     await putDoc('deals', id, ddata);
     const min = Number(integ.taskMin) || 0;
