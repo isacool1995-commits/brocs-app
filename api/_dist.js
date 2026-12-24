@@ -1,5 +1,6 @@
 // Распределение новых заявок между менеджерами («Настройки → Мессенджеры → Распределение заявок»).
-// config/leaddist: { on, stage, list: [{ id, kz, off }] } — кто участвует, кто знает казахский, кто сегодня не работает.
+// config/leaddist: { on, stage, list: [{ id, kz, off, offDay, vFrom, vTo }] } — кто участвует, кто знает казахский,
+// выходной (offDay — только в этот день; off — до снятия), отпуск vFrom..vTo (даты по Алматы, включительно).
 // config/leaddist_state: { day, cnt: { id: n }, rr } — сколько заявок каждый получил сегодня (день по Алматы).
 // Правило: казахская заявка — тому из знающих казахский, у кого сегодня меньше; русская (или язык неизвестен) — тому из всех,
 // у кого меньше, при равенстве сначала тем, кто казахский не знает: казахоговорящие остаются под казахские заявки,
@@ -10,6 +11,12 @@ const KZ_RE = /[әғқңөұүһі]|(^|[^а-яё])(сал[еа]м\S*|салам�
 const isKazakh = t => KZ_RE.test(String(t || ''));
 const kzDay = (ms = Date.now()) => new Date(ms + 5 * 3600e3).toISOString().slice(0, 10);
 const REASSIGN_MIN = 30;
+// Почему менеджер сегодня без заявок: '' — работает
+function away(x, day = kzDay()) {
+  if (x.off === true || x.offDay === day) return 'выходной';
+  if (x.vFrom && x.vTo && x.vFrom <= day && day <= x.vTo) return 'отпуск';
+  return '';
+}
 
 async function settings() {
   const c = await getDoc('config', 'leaddist');
@@ -27,7 +34,7 @@ async function state() {
 // Выбор ответственного. kz — заявка на казахском; except — кого пропустить (при передаче). null — распределение выключено.
 async function pick(cfg, kz, except) {
   const act = await activeIds();
-  const all = cfg.list.filter(x => x && x.id && !x.off && act.has(x.id) && x.id !== except);
+  const all = cfg.list.filter(x => x && x.id && away(x) === '' && act.has(x.id) && x.id !== except);
   if (!all.length) return null;
   const kzs = all.filter(x => x.kz);
   const pool = kz && kzs.length ? kzs : all;
@@ -74,4 +81,4 @@ async function distReassign(dealId, d, text) {
   return true;
 }
 
-module.exports = { isKazakh, kzDay, distLead, distStage, distReassign };
+module.exports = { away, isKazakh, kzDay, distLead, distStage, distReassign };
