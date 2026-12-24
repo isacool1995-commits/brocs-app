@@ -44,12 +44,14 @@ function dealPath(id, d, chat, pipes, home, now, byName) {
   // Ошибочный перевод: сделку вернули из «Рег Отдела» в воронку в течение 7 дней — тот перевод оплатой не считаем.
   // Возврат позже — это повторная покупка, прежняя оплата в силе. Кнопка «Ошибочный перевод — вернуть без оплаты»
   // (запись «Возврат в «…» без новой оплаты») восстанавливает прежнюю оплату.
-  const voids = []; let inAt = '';
+  // «Перевод в «…» без оплаты» (кнопка у сделки, которая в «Рег Отделе» не была) — этот перевод и время в «Рег Отделе» не оплата.
+  const voids = []; let inAt = '', openV = null;
   for (const n of notes) {
     const t = String(n.text), m = t.match(/^Воронка: (.+?) → (.+)$/);
     if (m && norm(m[2]) === PAID_PIPE) inAt = n.at;
-    else if (m && norm(m[1]) === PAID_PIPE && norm(m[2]) === homeName) { if (inAt && Date.parse(n.at) - Date.parse(inAt) <= 7 * 864e5) voids.push([inAt, n.at]); inAt = ''; }
+    else if (m && norm(m[1]) === PAID_PIPE) { if (openV) { openV[1] = n.at; openV = null; } else if (norm(m[2]) === homeName && inAt && Date.parse(n.at) - Date.parse(inAt) <= 7 * 864e5) voids.push([inAt, n.at]); inAt = ''; }
     else if (/^Возврат в «.+» без новой оплаты/.test(t)) voids.pop();
+    else if (/^Перевод в «.+» без оплаты/.test(t)) { openV = [inAt || n.at, '\uffff']; voids.push(openV); }
   }
   const voided = when => when ? voids.some(([a, b]) => when >= a && when <= b) : voids.length > 0;
   const at = Array(STEPS.length).fill(null), created = d.createdAt || '';
@@ -83,7 +85,7 @@ function dealPath(id, d, chat, pipes, home, now, byName) {
   let paidAt = at[5] && at[5] !== created ? at[5] : '';
   // Текущее положение сделки
   const curName = norm(((pipes[curPipe] || {}).stages || {})[d.stage] || '');
-  if (curPipe !== home && norm((pipes[curPipe] || {}).name) === PAID_PIPE) reach(5, at[5] || d.updatedAt || created);
+  if (curPipe !== home && norm((pipes[curPipe] || {}).name) === PAID_PIPE) { if (!openV) reach(5, at[5] || d.updatedAt || created); } // переведена «без оплаты» — не продажа
   else if (curPipe === home) {
     if (d.stage === 'won') { reach(5, d.closedAt || d.updatedAt); if (!paidAt && d.closedAt) paidAt = d.closedAt; }
     else if (curName === POSTPONE) postponed = postponed || d.updatedAt || created;
