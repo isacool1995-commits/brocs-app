@@ -4577,6 +4577,8 @@ function drawPaidAsk(){ const o=S.overlay, d=S.deals[o.id]; if(!d){ closeOverlay
     '<p class="pa-back">'+(back?'Сделка уже была в «Рег Отделе». Если её перевели оттуда по ошибке — нажмите «Ошибочный перевод»: сделка вернётся без новой продажи, прежняя оплата останется в силе.':'Перевели по ошибке или без оплаты — нажмите «Ошибочный перевод»: сделка перейдёт в «'+esc(pipeOf(o.pid).name)+'», но продажа не засчитается.')+'</p>',
     '<button class="btn" data-a="pa-no">Нет, не оплатил</button><button class="btn" data-a="pa-back">Ошибочный перевод — без оплаты</button>'+'<button class="btn primary" data-a="pa-yes">Да, оплатил — перевести</button>') }
 async function moveDeal(id,stage,pid,pp,pay){ const prev=S.deals[id]; if(!prev) return; pid=pid||dealPipe(prev); if(prev.stage===stage&&dealPipe(prev)===pid) return; if(!can('deals','edit',prev)){ toast('Нет прав на изменение этой сделки'); render(true); return }
+  // В «Рег Отдел» переводят работать дальше: «Успешно/Отказ/Холодная» там закрыли бы сделку и спрятали её с доски — ставим первый этап «Рег Отдела»
+  if(isRegPipe(pid)&&!isRegPipe(dealPipe(prev))&&(stage===WON||stage===LOST||stage===COLD)) stage=(stagesOf(pid)[0]||{}).id||stage;
   if(!pay&&isRegPipe(pid)&&!isRegPipe(dealPipe(prev))){ render(true); const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id}:null; openOverlay({kind:'paidask',id,stage,pid,back}); return }
   if(!pp&&isPostponeStage(stage)){ render(true); const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id}:null; openOverlay({kind:'postpone',id,stage,pid,back}); return }
   const miss=missingFor(prev,pid,stage);
@@ -5245,8 +5247,8 @@ const A={
     if(await saveConfig('holidays',{list:holidays().concat([{from,to,name}])})){ toast('Нерабочие дни добавлены'); render(true) } },
   'hol-del':async el=>{ const l=holidays(); l.splice(+el.dataset.i,1); if(await saveConfig('holidays',{list:l})){ toast('Удалено'); render(true) } },
   'pa-no':()=>{ const o=S.overlay, back=o&&o.back; toast('Сделка осталась в «'+pipeOf(dealPipe(S.deals[o.id]||{})).name+'»: перевод — только после оплаты'); if(back) openOverlay(back); else closeOverlay() },
-  'pa-back':async()=>{ const o=S.overlay, back=o.back; await moveDeal(o.id,o.stage,o.pid,null,{back:true}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
-  'pa-yes':async()=>{ const o=S.overlay, back=o.back, amount=Math.max(0,Math.round(+(($('#pa-sum')||{}).value)||0)); await moveDeal(o.id,o.stage,o.pid,null,{amount}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
+  'pa-back':async el=>{ const o=S.overlay, back=o.back; if(o.busy) return; o.busy=true; document.querySelectorAll('.modal footer .btn').forEach(b=>b.disabled=true); el.textContent='Переводим…'; await moveDeal(o.id,o.stage,o.pid,null,{back:true}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
+  'pa-yes':async el=>{ const o=S.overlay; if(o.busy) return; o.busy=true; document.querySelectorAll('.modal footer .btn').forEach(b=>b.disabled=true); el.textContent='Переводим…'; const back=o.back, amount=Math.max(0,Math.round(+(($('#pa-sum')||{}).value)||0)); await moveDeal(o.id,o.stage,o.pid,null,{amount}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
   'pp-per':el=>{ const o=S.overlay; o.com=($('#pp-com')||{}).value||''; o.until=ymdIn(+el.dataset.v); drawPostpone() },
   'pp-why':el=>{ const o=S.overlay; o.com=($('#pp-com')||{}).value||''; o.until=($('#pp-until')||{}).value||o.until; o.why=el.dataset.v; drawPostpone() },
   'pp-save':async()=>{ const o=S.overlay; const until=($('#pp-until')||{}).value||o.until||'', com=(($('#pp-com')||{}).value||'').trim();
