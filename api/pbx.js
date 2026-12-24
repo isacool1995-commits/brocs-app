@@ -5,6 +5,7 @@ const { bumpUnread, normPhone, findContact, openDealFor, lastDealFor, closedDeal
 const { notifyDeal } = require('./_push');
 const { distLead } = require('./_dist');
 const { applySource } = require('./_source');
+const { wzOwnerSync } = require('./_wzsync');
 
 const API = 'https://api2.onlinepbx.ru/';
 const KEY = process.env.ONLINEPBX_API_KEY || '';
@@ -110,6 +111,7 @@ async function saveCall(c, exts, opt) {
     ddata.notes = (ddata.notes || []).concat([{ sys: true, kind: 'owner', by: '', to: ddata.owner, at: new Date().toISOString(), text: 'Ответственный назначен по звонку' }]);
   }
   await putDoc('deals', deal.id, ddata);
+  if (!deal.data || deal.data.owner !== ddata.owner || ddata.dist) await wzOwnerSync(deal.id, ddata);
   // Пропущенный входящий: задача «Перезвонить» ответственному, одна на звонок.
   if (missed && opt.missedTask && !opt.fill && ddata.owner && !(await getDoc('tasks', 'mc_' + c.uuid))) {
     await putDoc('tasks', 'mc_' + String(c.uuid).replace(/[^A-Za-z0-9-]/g, ''), {

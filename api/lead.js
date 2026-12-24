@@ -48,6 +48,7 @@ async function contactByEmail(email) {
 
 const { distLead } = require('./_dist');
 const { applySource } = require('./_source');
+const { wzOwnerSync } = require('./_wzsync');
 
 async function stageFor(integ) {
   const p = await getDoc('pipelines', integ.pipeline || 'main');
@@ -96,6 +97,7 @@ async function takeLead(integ, f) {
   }
   const ddata = bumpUnread(Object.assign({}, deal.data, { updatedAt: now }));
   await putDoc('deals', deal.id, ddata);
+  await wzOwnerSync(deal.id, ddata); // ответственный — сразу в Wazzup: сообщения клиента пойдут ему
   const min = Number(integ.taskMin) || 0;
   if (isNew && min > 0 && ddata.owner) { // повторная заявка в открытую сделку — только примечание и уведомление
     await putDoc('tasks', 'ld_' + newId(), {
@@ -159,6 +161,7 @@ async function siteLead(integ, b) {
       const od = bumpUnread(Object.assign({}, open.data, { updatedAt: now, notes: (open.data.notes || []).concat([{ sys: true, by: '', at: now, text: 'Повторная заявка с сайта' + (leadId ? ' №' + leadId : '') + ' — клиент уже в работе, новая сделка не создана\n' + lines.join('\n') }]) }));
       { const src = await applySource(od, { kind: 'site', form: (source || '') + ' ' + integ.name, utm }); if (src) od.notes = od.notes.concat([{ sys: true, by: '', at: now, text: '«Источник»: ' + src + ' — автоматически' }]); }
       await putDoc('deals', open.id, od);
+      await wzOwnerSync(open.id, od);
       if (leadId) await putDoc('leadlog', logId, { deal: open.id, at: now, repeat: true });
       await notifyDeal(open.id, od, { kind: 'deal', title: '🌐 Повторная заявка с сайта', body: (name || 'Клиент') + (phone ? ' · +' + phone : '') + ' — уже в вашей сделке' });
       return { deal: open.id, repeat: true };
@@ -175,6 +178,7 @@ async function siteLead(integ, b) {
     { const src = await applySource(ddata, { kind: 'site', form: (source || '') + ' ' + integ.name, utm }); if (src) ddata.notes = ddata.notes.concat([{ sys: true, by: '', at: now, text: '«Источник»: ' + src + ' — автоматически' }]); }
     const id = newId();
     await putDoc('deals', id, ddata);
+    await wzOwnerSync(id, ddata);
     const min = Number(integ.taskMin) || 0;
     if (min > 0 && owner) await putDoc('tasks', 'ld_' + newId(), { text: 'Связаться: ' + (name || '') + (phone ? ' (+' + phone + ')' : '') + ', заявка с сайта', type: 'Звонок', due: new Date(Date.now() + min * 60000).toISOString(), owner, deal: id, done: false, by: '', createdAt: now, auto: 'lead' });
     if (leadId) await putDoc('leadlog', logId, { deal: id, at: now });
