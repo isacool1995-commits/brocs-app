@@ -41,10 +41,17 @@ function dealPath(id, d, chat, pipes, home, now, byName) {
   const origId = orig ? (Object.keys(pipes).find(k => norm(pipes[k].name) === orig) || '') : (norm((pipes[curPipe] || {}).name) === PAID_PIPE ? home : curPipe);
   if (origId !== home) return null;
 
-  // Сделку вернули из «Рег Отдела» обратно в воронку — перевод до этого возврата оплатой не считаем (ошибка, тест)
-  let undone = '';
-  for (const n of notes) { const m = String(n.text).match(/^Воронка: (.+?) → (.+)$/); if (m && norm(m[1]) === PAID_PIPE && norm(m[2]) === homeName) undone = n.at; }
-  const voided = when => !!undone && (!when || when <= undone);
+  // Ошибочный перевод: сделку вернули из «Рег Отдела» в воронку в течение 7 дней — тот перевод оплатой не считаем.
+  // Возврат позже — это повторная покупка, прежняя оплата в силе. Кнопка «Ошибочный перевод — вернуть без оплаты»
+  // (запись «Возврат в «…» без новой оплаты») восстанавливает прежнюю оплату.
+  const voids = []; let inAt = '';
+  for (const n of notes) {
+    const t = String(n.text), m = t.match(/^Воронка: (.+?) → (.+)$/);
+    if (m && norm(m[2]) === PAID_PIPE) inAt = n.at;
+    else if (m && norm(m[1]) === PAID_PIPE && norm(m[2]) === homeName) { if (inAt && Date.parse(n.at) - Date.parse(inAt) <= 7 * 864e5) voids.push([inAt, n.at]); inAt = ''; }
+    else if (/^Возврат в «.+» без новой оплаты/.test(t)) voids.pop();
+  }
+  const voided = when => when ? voids.some(([a, b]) => when >= a && when <= b) : voids.length > 0;
   const at = Array(STEPS.length).fill(null), created = d.createdAt || '';
   at[0] = created;
   const reach = (s, when) => { if (s == null || s < 0) return; for (let i = 1; i <= s; i++) if (!at[i] || (when && when < at[i])) at[i] = when || at[i] || created; };

@@ -1352,7 +1352,7 @@ table.perm select{font-weight:700;height:32px}
 .pp-date{display:inline-flex;align-items:center;gap:6px;margin-left:6px;color:var(--muted);font-weight:600}.pp-date .inp{width:auto}
 .pp-why{display:flex;flex-wrap:wrap;gap:6px}
 .pp-note{margin:0;font-size:13px;color:var(--muted)}
-.pa-q{margin:0;line-height:1.5}
+.pa-q{margin:0;line-height:1.5}.pa-back{margin:10px 0 0;padding:8px 10px;border-radius:8px;background:var(--warn-soft);color:var(--fg);font-size:13px;line-height:1.45}
 /* Аналитика: воронка продаж */
 .fz{display:flex;flex-direction:column;gap:14px}
 .fz .vh{margin:0}
@@ -4552,13 +4552,16 @@ function drawPostpone(){ const o=S.overlay, d=S.deals[o.id]; if(!d){ closeOverla
     (o.back?'<button class="btn" data-a="task-back">Назад к сделке</button>':'<button class="btn" data-a="close">Отмена</button>')+'<button class="btn primary" data-a="pp-save">Сохранить и отложить</button>') }
 // ---------- Продажа: при переводе в «Рег Отдел» менеджер подтверждает, что клиент оплатил ----------
 const isRegPipe=pid=>/рег/i.test(String((pipeOf(pid)||{}).name||''))&&(pipeOf(pid)||{}).id===pid;
+// Сделка уже была в «Рег Отделе» (оплата записана или есть перенос оттуда) — можно вернуть без новой продажи
+const wasReg=d=>(Array.isArray(d.payments)&&d.payments.some(p=>!p.void))||(d.notes||[]).some(x=>x&&x.sys&&/^Воронка: (.+?) → /.test(String(x.text))&&/рег/i.test(String(x.text).match(/^Воронка: (.+?) → /)[1]));
 function drawPaidAsk(){ const o=S.overlay, d=S.deals[o.id]; if(!d){ closeOverlay(); return }
-  const n=(Array.isArray(d.payments)?d.payments.filter(p=>!p.void).length:0);
+  const n=(Array.isArray(d.payments)?d.payments.filter(p=>!p.void).length:0), back=wasReg(d);
   modal('Клиент оплатил?',
     '<p class="pp-t">«'+esc(d.title)+'» → <b>'+esc(pipeOf(o.pid).name)+' · '+esc(stageOf(o.stage).name)+'</b></p>'+
     '<p class="pa-q">Перевести в «'+esc(pipeOf(o.pid).name)+'» можно только после оплаты. Продажа засчитается менеджеру <b>'+esc(memberName(d.owner||S.me))+'</b>'+(n?' — это будет <b>'+(n+1)+'-я покупка</b> клиента':'')+'.</p>'+
-    '<label class="f">Сумма оплаты, '+curSym()+'<input class="inp num" id="pa-sum" type="number" min="0" step="1" value="'+esc(d.budget||'')+'"></label>',
-    '<button class="btn" data-a="pa-no">Нет, не оплатил</button><button class="btn primary" data-a="pa-yes">Да, оплатил — перевести</button>') }
+    '<label class="f">Сумма оплаты, '+curSym()+'<input class="inp num" id="pa-sum" type="number" min="0" step="1" value="'+esc(d.budget||'')+'"></label>'+
+    (back?'<p class="pa-back">Сделка уже была в «Рег Отделе». Если её перевели оттуда по ошибке — нажмите «Ошибочный перевод»: сделка вернётся без новой продажи, прежняя оплата останется в силе.</p>':''),
+    '<button class="btn" data-a="pa-no">Нет, не оплатил</button>'+(back?'<button class="btn" data-a="pa-back">Ошибочный перевод — вернуть без оплаты</button>':'')+'<button class="btn primary" data-a="pa-yes">Да, оплатил — перевести</button>') }
 async function moveDeal(id,stage,pid,pp,pay){ const prev=S.deals[id]; if(!prev) return; pid=pid||dealPipe(prev); if(prev.stage===stage&&dealPipe(prev)===pid) return; if(!can('deals','edit',prev)){ toast('Нет прав на изменение этой сделки'); render(true); return }
   if(!pay&&isRegPipe(pid)&&!isRegPipe(dealPipe(prev))){ render(true); const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id}:null; openOverlay({kind:'paidask',id,stage,pid,back}); return }
   if(!pp&&isPostponeStage(stage)){ render(true); const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id}:null; openOverlay({kind:'postpone',id,stage,pid,back}); return }
@@ -4566,6 +4569,7 @@ async function moveDeal(id,stage,pid,pp,pay){ const prev=S.deals[id]; if(!prev) 
   if(miss.length){ toast('Нельзя перевести на «'+stageOf(stage).name+'»: заполните '+miss.map(reqLabel).join(', ')); render(true);
     const back=S.overlay&&S.overlay.kind==='deal'?{kind:'deal',id}:(S.overlay&&S.overlay.back)||null; openOverlay({kind:'reqfill',id,stage,pid,miss,back,pay,pp}); return }
   const d=JSON.parse(JSON.stringify(prev)); d.updatedAt=now(); const movedPipe=dealPipe(prev)!==pid; if(movedPipe){ d.pipeline=pid; d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Воронка: '+pipeOf(dealPipe(prev)).name+' → '+pipeOf(pid).name}]) } applyStage(d,stage,prev);
+  if(pay&&pay.back){ d.notes=d.notes.concat([{sys:true,by:S.me,at:now(),kind:'payback',text:'Возврат в «'+pipeOf(pid).name+'» без новой оплаты — перевод из «Рег Отдела» был ошибочным'}]); pay=null }
   if(pay){ const seller=prev.owner||S.me; d.payments=(Array.isArray(prev.payments)?prev.payments:[]).concat([{at:now(),seller,by:S.me,amount:pay.amount||0,from:dealPipe(prev)}]);
     d.notes=d.notes.concat([{sys:true,by:S.me,at:now(),kind:'pay',text:'Клиент оплатил · продажа: '+memberName(seller)+(pay.amount?' · '+rub(pay.amount):'')+(d.payments.length>1?' · '+d.payments.length+'-я покупка':'')}]) }
   if(pp){ d.postpone=pp; d.notes=d.notes.concat([{sys:true,by:S.me,at:now(),text:'Клиент отложил до '+fmtDate(pp.until)+' · '+pp.reason+(pp.comment?' · '+pp.comment:'')}]) }
@@ -5221,6 +5225,7 @@ const A={
     if(await saveConfig('holidays',{list:holidays().concat([{from,to,name}])})){ toast('Нерабочие дни добавлены'); render(true) } },
   'hol-del':async el=>{ const l=holidays(); l.splice(+el.dataset.i,1); if(await saveConfig('holidays',{list:l})){ toast('Удалено'); render(true) } },
   'pa-no':()=>{ const o=S.overlay, back=o&&o.back; toast('Сделка осталась в «'+pipeOf(dealPipe(S.deals[o.id]||{})).name+'»: перевод — только после оплаты'); if(back) openOverlay(back); else closeOverlay() },
+  'pa-back':async()=>{ const o=S.overlay, back=o.back; await moveDeal(o.id,o.stage,o.pid,null,{back:true}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
   'pa-yes':async()=>{ const o=S.overlay, back=o.back, amount=Math.max(0,Math.round(+(($('#pa-sum')||{}).value)||0)); await moveDeal(o.id,o.stage,o.pid,null,{amount}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
   'pp-per':el=>{ const o=S.overlay; o.com=($('#pp-com')||{}).value||''; o.until=ymdIn(+el.dataset.v); drawPostpone() },
   'pp-why':el=>{ const o=S.overlay; o.com=($('#pp-com')||{}).value||''; o.until=($('#pp-until')||{}).value||o.until; o.why=el.dataset.v; drawPostpone() },
@@ -5295,7 +5300,8 @@ const A={
     if(o.pid&&o.pid!==dealPipe(d)) d.pipeline=o.pid;
     const still=missingFor(d,o.pid||dealPipe(d),o.stage); if(still.length){ toast('Ещё не заполнено: '+still.map(reqLabel).join(', ')); return }
     d.updatedAt=now(); applyStage(d,o.stage,prev);
-    if(o.pay){ const seller=prev.owner||S.me; d.payments=(Array.isArray(prev.payments)?prev.payments:[]).concat([{at:now(),seller,by:S.me,amount:o.pay.amount||0,from:dealPipe(prev)}]);
+    if(o.pay&&o.pay.back){ const pid=o.pid||dealPipe(d); d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),kind:'payback',text:'Возврат в «'+pipeOf(pid).name+'» без новой оплаты — перевод из «Рег Отдела» был ошибочным'}]) }
+    else if(o.pay){ const seller=prev.owner||S.me; d.payments=(Array.isArray(prev.payments)?prev.payments:[]).concat([{at:now(),seller,by:S.me,amount:o.pay.amount||0,from:dealPipe(prev)}]);
       d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),kind:'pay',text:'Клиент оплатил · продажа: '+memberName(seller)+(o.pay.amount?' · '+rub(o.pay.amount):'')+(d.payments.length>1?' · '+d.payments.length+'-я покупка':'')}]) }
     if(o.pp){ d.postpone=o.pp; d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Клиент отложил до '+fmtDate(o.pp.until)+' · '+o.pp.reason+(o.pp.comment?' · '+o.pp.comment:'')}]) }
     if(await put('deals',o.id,d)){ toast('Сделка переведена на «'+stageOf(o.stage).name+'»'); backOrClose() } },
