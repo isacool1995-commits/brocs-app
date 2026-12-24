@@ -4571,7 +4571,8 @@ const wasReg=d=>(Array.isArray(d.payments)&&d.payments.some(p=>!p.void))||(d.not
 function drawPaidAsk(){ const o=S.overlay, d=S.deals[o.id]; if(!d){ closeOverlay(); return }
   const n=(Array.isArray(d.payments)?d.payments.filter(p=>!p.void).length:0), back=wasReg(d);
   modal('Клиент оплатил?',
-    '<p class="pp-t">«'+esc(d.title)+'» → <b>'+esc(pipeOf(o.pid).name)+' · '+esc(stageOf(o.stage).name)+'</b></p>'+
+    '<p class="pp-t">«'+esc(d.title)+'» → <b>'+esc(pipeOf(o.pid).name)+'</b></p>'+
+    '<label class="f">На какой этап «'+esc(pipeOf(o.pid).name)+'»<select class="inp" id="pa-stage" data-a="pa-stage">'+stagesOf(o.pid).map(s=>'<option value="'+esc(s.id)+'"'+(s.id===o.stage?' selected':'')+'>'+esc(s.name)+'</option>').join('')+'</select></label>'+
     '<p class="pa-q">Перевести в «'+esc(pipeOf(o.pid).name)+'» можно только после оплаты. Продажа засчитается менеджеру <b>'+esc(memberName(d.owner||S.me))+'</b>'+(n?' — это будет <b>'+(n+1)+'-я покупка</b> клиента':'')+'.</p>'+
     '<label class="f">Сумма оплаты, '+curSym()+'<input class="inp num" id="pa-sum" type="number" min="0" step="1" value="'+esc(d.budget||'')+'"></label>'+
     '<p class="pa-back">'+(back?'Сделка уже была в «Рег Отделе». Если её перевели оттуда по ошибке — нажмите «Ошибочный перевод»: сделка вернётся без новой продажи, прежняя оплата останется в силе.':'Перевели по ошибке или без оплаты — нажмите «Ошибочный перевод»: сделка перейдёт в «'+esc(pipeOf(o.pid).name)+'», но продажа не засчитается.')+'</p>',
@@ -5247,8 +5248,8 @@ const A={
     if(await saveConfig('holidays',{list:holidays().concat([{from,to,name}])})){ toast('Нерабочие дни добавлены'); render(true) } },
   'hol-del':async el=>{ const l=holidays(); l.splice(+el.dataset.i,1); if(await saveConfig('holidays',{list:l})){ toast('Удалено'); render(true) } },
   'pa-no':()=>{ const o=S.overlay, back=o&&o.back; toast('Сделка осталась в «'+pipeOf(dealPipe(S.deals[o.id]||{})).name+'»: перевод — только после оплаты'); if(back) openOverlay(back); else closeOverlay() },
-  'pa-back':async el=>{ const o=S.overlay, back=o.back; if(o.busy) return; o.busy=true; document.querySelectorAll('.modal footer .btn').forEach(b=>b.disabled=true); el.textContent='Переводим…'; await moveDeal(o.id,o.stage,o.pid,null,{back:true}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
-  'pa-yes':async el=>{ const o=S.overlay; if(o.busy) return; o.busy=true; document.querySelectorAll('.modal footer .btn').forEach(b=>b.disabled=true); el.textContent='Переводим…'; const back=o.back, amount=Math.max(0,Math.round(+(($('#pa-sum')||{}).value)||0)); await moveDeal(o.id,o.stage,o.pid,null,{amount}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
+  'pa-back':async el=>{ const o=S.overlay, back=o.back; if(o.busy) return; o.stage=($('#pa-stage')||{}).value||o.stage; o.busy=true; document.querySelectorAll('.modal footer .btn').forEach(b=>b.disabled=true); el.textContent='Переводим…'; await moveDeal(o.id,o.stage,o.pid,null,{back:true}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
+  'pa-yes':async el=>{ const o=S.overlay; if(o.busy) return; o.stage=($('#pa-stage')||{}).value||o.stage; o.busy=true; document.querySelectorAll('.modal footer .btn').forEach(b=>b.disabled=true); el.textContent='Переводим…'; const back=o.back, amount=Math.max(0,Math.round(+(($('#pa-sum')||{}).value)||0)); await moveDeal(o.id,o.stage,o.pid,null,{amount}); if(S.overlay!==o) return; if(back) openOverlay(back); else closeOverlay() },
   'pp-per':el=>{ const o=S.overlay; o.com=($('#pp-com')||{}).value||''; o.until=ymdIn(+el.dataset.v); drawPostpone() },
   'pp-why':el=>{ const o=S.overlay; o.com=($('#pp-com')||{}).value||''; o.until=($('#pp-until')||{}).value||o.until; o.why=el.dataset.v; drawPostpone() },
   'pp-save':async()=>{ const o=S.overlay; const until=($('#pp-until')||{}).value||o.until||'', com=(($('#pp-com')||{}).value||'').trim();
@@ -5568,6 +5569,7 @@ document.addEventListener('change',e=>{ const el=e.target; const a=el.dataset&&e
   else if(a==='ld-on'){ const c=ldCfg(), main=pipeOf('main'), st=c.stage||(((main&&main.stages)||[]).find(s=>/^заявка$/i.test(s.name))||{}).id||''; if(el.checked&&!c.list.length){ el.checked=false; toast('Сначала добавьте менеджеров'); return } ldSave({on:el.checked,stage:st},el.checked?'Распределение заявок включено':'Распределение выключено: заявки идут как раньше') }
   else if(a==='ls-on'){ lsSave({off:!el.checked},el.checked?'Источник ставится автоматически':'Автоматический источник выключен') }
   else if(a==='ls-src'){ const i=+el.dataset.i; lsSave({rules:lsCfg().rules.map((r,j)=>j===i?Object.assign({},r,{src:el.value}):r)},'Правило сохранено') }
+  else if(a==='pa-stage'){ const o=S.overlay; if(o&&o.kind==='paidask') o.stage=el.value }
   else if(a==='ld-stage'){ ldSave({stage:el.value},'Новые заявки: этап «'+(stageOf(el.value).name||'')+'»') }
   else if(a==='ld-kz'){ ldSave({list:ldCfg().list.map(x=>x.id===el.dataset.id?Object.assign({},x,{kz:el.checked}):x)}) }
   else if(a==='ld-off'){ ldSave({list:ldCfg().list.map(x=>x.id===el.dataset.id?Object.assign({},x,{off:false,offDay:el.checked?ldDay():''}):x)},el.checked?memberName(el.dataset.id)+' сегодня без заявок':memberName(el.dataset.id)+' снова получает заявки') }
