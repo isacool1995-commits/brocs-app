@@ -45,7 +45,19 @@ async function sendPush(uids, payload) {
 // О событии по сделке сообщаем ответственному и участникам сделки; ни того, ни других — без уведомления.
 async function notifyDeal(dealId, deal, payload) {
   try {
-    const to = [...new Set([deal && deal.owner].concat(deal && Array.isArray(deal.parts) ? deal.parts : []).filter(Boolean))];
+    // Участник, который просто передал свою сделку другому (CRM оставила его участником, чтобы сделка не пропала из списка),
+    // уведомлений о сообщениях клиента не получает — только новый ответственный. Добавили участником вручную — получает.
+    const quiet = new Set();
+    if (deal && Array.isArray(deal.parts) && deal.parts.length && Array.isArray(deal.notes)) {
+      const ms = await sb('/rest/v1/docs?col=eq.members&select=id,data->>name');
+      const byName = {}; (Array.isArray(ms.body) ? ms.body : []).forEach(m => { if (m.name) byName[m.name] = m.id; });
+      for (const n of deal.notes.slice().sort((a, b) => String(a.at || '') < String(b.at || '') ? -1 : 1)) {
+        const t = String((n && n.text) || '');
+        if (/^Прежний ответственный остался участником/.test(t) && n.by) quiet.add(n.by);
+        const m = t.match(/^Добавлен участник: (.+?)(?: \(поставлена задача\))?$/); if (m && byName[m[1]]) quiet.delete(byName[m[1]]);
+      }
+    }
+    const to = [...new Set([deal && deal.owner].concat(deal && Array.isArray(deal.parts) ? deal.parts.filter(p => !quiet.has(p)) : []).filter(Boolean))];
     // Клиент написал или пропущенно позвонил в успешно реализованную сделку — сообщаем ещё и всему отделу ответственного:
     // ответственный за старую сделку может быть не на месте или без включённых уведомлений.
     if (deal && deal.stage === 'won' && deal.owner && payload && (payload.kind === 'msg' || payload.kind === 'call')) {
