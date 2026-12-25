@@ -73,6 +73,21 @@ async function settings() {
   return { paused: !!m.paused, use: Array.isArray(m.wzChannels) ? m.wzChannels : null, channels: ch.channels || [] };
 }
 
+// Первый ответ клиента в сделке, которую создало наше исходящее: распределяем, если ответственного никто не менял
+// (стоит ответственный по умолчанию), сделка в «Brocs» и создана не раньше 3 дней назад. Меняет d; возвращает итог распределения или null.
+async function distOnReply(d, m, st) {
+  const at = d.distWait; delete d.distWait;
+  if ((d.pipeline || 'main') !== 'main' || Date.now() - Date.parse(at) > 3 * 864e5) return null;
+  const def = await newDealOwner();
+  if (d.owner && d.owner !== def) return null;
+  const dl = await distLead(m.text, 'main'); if (!dl) return null;
+  if (dl.stage && d.stage === await firstStage()) d.stage = dl.stage;
+  d.owner = dl.owner; d.dist = dl.dist; d.notes = (d.notes || []).concat([Object.assign({}, dl.note, { text: dl.note.text + ' — клиент ответил на приветствие' })]);
+  const src = await applySource(d, { kind: 'wa', wa: (st.channels.find(c => c.id === m.channelId) || {}).phone }).catch(() => '');
+  if (src) d.notes = d.notes.concat([{ sys: true, by: '', at: new Date().toISOString(), text: '«Источник»: ' + src + ' — автоматически' }]);
+  return dl;
+}
+
 async function onMessage(m, st) {
   if (st.use && st.use.length && !st.use.includes(m.channelId)) return 'чужой канал';
   if (m.chatType === 'whatsgroup') return onGroupMessage(m, st);
@@ -107,9 +122,13 @@ async function onMessage(m, st) {
       notes: [{ sys: true, by: '', at: now, text: 'Сделка создана из ' + (dir === 'in' ? 'входящего' : 'исходящего') + ' сообщения ' + (NAMES[channel] || channel) }].concat(dist ? [dist.note] : owner ? [{ sys: true, kind: 'owner', by: '', to: owner, at: now, text: 'Ответственный: назначен автоматически' }] : [])
     } };
     if (dist) deal.data.dist = dist.dist;
+    // Сделку создало наше исходящее (автоприветствие WhatsApp на рекламу «Написать в WhatsApp» приходит раньше сообщения клиента):
+    // распределяем её, когда клиент ответит
+    if (dir === 'out') deal.data.distWait = now;
     if (dir === 'in') { const src = await applySource(deal.data, { kind: 'wa', wa: (st.channels.find(c => c.id === m.channelId) || {}).phone }); if (src) deal.data.notes = (deal.data.notes || []).concat([{ sys: true, by: '', at: new Date().toISOString(), text: '«Источник»: ' + src + ' — автоматически' }]); }
   }
   const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: now });
+  if (dir === 'in' && !dist && ddata.distWait) dist = await distOnReply(ddata, m, st).catch(() => null);
   if (dir === 'in' && !dist) await distReassign(deal.id, ddata, m.text).catch(() => false);
   if (dir === 'in') bumpUnread(ddata);
   await putDoc('deals', deal.id, ddata);
