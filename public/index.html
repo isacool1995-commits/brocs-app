@@ -2788,7 +2788,10 @@ function dialNext(){ const D=S.dial; if(!D.running) { D.phase='idle'; render(tru
 // Следим за звонком: исчезла плашка — разговор закончен, просим результат
 setInterval(()=>{ const D=S.dial; if(!D) return;
   if(D.phase==='calling'){ if(S.call) { D.seen=true; if(S.call.state==='talk') D.talked=true; return }
-    if(D.seen||Date.now()-D.t0>45000){ D.phase='result'; D.sug=(D.talked||S.lastState==='talk')?'ok':D.seen&&SIP.state==='on'?'no':''; D.talked=false; if(S.view==='dialer') render(true) } }
+    if(D.seen||Date.now()-D.t0>45000){ D.phase='result'; D.sug=(D.talked||S.lastState==='talk')?'ok':D.seen&&SIP.state==='on'?'no':''; D.talked=false;
+      // Клиент не взял трубку — без задачи и без участия менеджера: запись «не взял трубку» в сделку и через 5 с звоним следующему
+      if(D.sug==='no'&&D.running){ toast('Не взял трубку — звоним следующему'); dialResult('no'); return }
+      if(S.view==='dialer') render(true) } }
   else if(D.phase==='wait'){ D.left=(D.left||5)-1; const el=$('#dlCount'); if(el) el.textContent=Math.max(0,D.left); if(D.left<=0){ D.phase='idle'; dialNext() } } },1000);
 async function dialResult(k){ const D=S.dial, id=D.q[D.i], d0=S.deals[id]; if(!d0) return;
   const note=(($('#dlNote')||{}).value||'').trim(), stage=($('#dlStage')||{}).value, d=JSON.parse(JSON.stringify(d0));
@@ -2796,7 +2799,8 @@ async function dialResult(k){ const D=S.dial, id=D.q[D.i], d0=S.deals[id]; if(!d
   if(k!=='skip'){ d.notes=(d.notes||[]).concat([{kind:'note',by:S.me,at:now(),text:'Обзвон: '+label+(note?'. '+note:'')}]);
     d.dialTries=(+d.dialTries||0)+1; d.dialAt=now(); if(k==='bad'&&!(d.tags||[]).includes('Неверный номер')) d.tags=(d.tags||[]).concat(['Неверный номер']); d.updatedAt=now();
     if(!await put('deals',id,d)) return;
-    if((k==='no'||k==='hung'||k==='later')&&!nextTask(id)) await put('tasks',newId(),{text:k==='no'?'Перезвонить: не взял трубку (обзвон)':k==='hung'?'Перезвонить: сбросил звонок (обзвон)':'Перезвонить по просьбе клиента',type:'Связаться',due:followDue('tomorrow'),owner:d.owner||S.me,deal:id,done:false,createdAt:now(),by:S.me});
+    // «Не взял» и «Сбросил» задачу не создают — обзвон просто идёт дальше; задача только если клиент попросил перезвонить
+    if(k==='later'&&!nextTask(id)) await put('tasks',newId(),{text:'Перезвонить по просьбе клиента',type:'Связаться',due:followDue('tomorrow'),owner:d.owner||S.me,deal:id,done:false,createdAt:now(),by:S.me});
     if(stage&&stage!==d0.stage){ if(missingFor(S.deals[id]||d,dealPipe(d0),stage).length) D.running=false; await moveDeal(id,stage,dealPipe(d0)) } }
   D.i++; dialSave();
   if(D.running&&D.i<D.q.length){ D.phase='wait'; D.left=5; render(true) } else { D.phase='idle'; if(D.i>=D.q.length){ D.running=false; toast('Очередь обзвона закончилась') } render(true) } }
