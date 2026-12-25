@@ -281,6 +281,7 @@ body.rail-min .df{left:92px;width:min(880px,calc(100vw - 96px))}
 .msg:hover .pin-btn,.fi.note:hover .pin-btn,.pin-btn:focus{opacity:.75}
 .pin-btn:hover{opacity:1}
 .nt-acts{float:right;display:inline-flex;gap:2px}
+.drop-on{outline:2px dashed var(--accent,#4a86f7);outline-offset:-2px;border-radius:10px;background:color-mix(in srgb,var(--accent,#4a86f7) 6%,transparent)}
 .nt-act{border:0;background:none;cursor:pointer;font-size:12px;color:var(--muted);padding:1px 6px;border-radius:6px}
 .nt-act:hover{background:var(--bg);color:var(--fg)}
 .nt-act.del:hover{color:var(--bad)}
@@ -4195,6 +4196,21 @@ document.addEventListener('change',async e=>{ const i=e.target; if(!i||i.id!=='w
   if(i.files.length>10) toast('За раз — до 10 файлов, взяли первые 10'); let ok=0;
   for(const f of fs){ toast('Загружаем «'+f.name+'»'+(fs.length>1?' ('+(ok+1)+' из '+fs.length+')':'')+'…'); try{ const up=await waUploadFile(f); if(S.overlay!==o) return; waAdd(up); ok++; drawWaFile() }catch(err){ toast(err.message) } }
   if(ok) toast((ok>1?'Прикреплено файлов: '+ok:'Файл прикреплён')+' — нажмите «Отправить»') });
+// Перетаскивание файлов (Drag & Drop) с рабочего стола, из папки или из загрузок браузера — в поле сообщения клиенту,
+// сотруднику, примечания или правки примечания/закреплённого; дальше всё как после кнопки «Файл»
+function dropZone(t){ if(!S.overlay||!t||!t.closest) return null;
+  const pin=t.closest('#pinBox .pin'); if(pin&&pin.querySelector('#pinEdText')) return {el:pin,inp:$('#pinEdAttach')};
+  const ne=t.closest('.fi.note'); if(ne&&ne.querySelector('#noteEdText')) return {el:ne,inp:$('#noteEdAttach')};
+  const cmp=t.closest('.composer'); const pane=t.closest('.cpane')||(cmp&&[...cmp.querySelectorAll('.cpane')].find(x=>!x.hidden));
+  const inp=pane&&pane.querySelector('input[type=file][id$=Attach]'); return inp?{el:pane.querySelector('textarea')||pane,inp}:null }
+const dndFiles=e=>e.dataTransfer&&[...(e.dataTransfer.types||[])].includes('Files');
+function dndClear(){ document.querySelectorAll('.drop-on').forEach(x=>x.classList.remove('drop-on')) }
+document.addEventListener('dragover',e=>{ if(!dndFiles(e)||!S.overlay) return; e.preventDefault(); const z=dropZone(e.target);
+  e.dataTransfer.dropEffect=z?'copy':'none'; if(!z||!z.el.classList.contains('drop-on')){ dndClear(); if(z) z.el.classList.add('drop-on') } });
+document.addEventListener('dragleave',e=>{ if(dndFiles(e)&&!e.relatedTarget) dndClear() });
+document.addEventListener('drop',e=>{ if(!dndFiles(e)||!S.overlay) return; e.preventDefault(); dndClear(); const z=dropZone(e.target);
+  if(!z){ toast('Перетащите файл в поле сообщения или примечания'); return } const fs=e.dataTransfer.files; if(!fs||!fs.length) return;
+  try{ z.inp.files=fs }catch(err){ toast('Не удалось взять файл — прикрепите кнопкой «Файл»'); return } z.inp.dispatchEvent(new Event('change',{bubbles:true})) });
 // Участники сделки: добавить / убрать (с записью в ленте)
 async function dealParts(add,del){ const o=S.overlay; if(!o) return; const d=S.deals[o.id]; if(!d) return;
   if(del&&!add&&!isBoss()&&d.owner!==S.me&&del!==S.me){ toast('Убрать участника может ответственный за сделку или администратор'); return }
