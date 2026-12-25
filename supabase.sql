@@ -935,10 +935,12 @@ begin
 end $$;
 revoke all on function public.deal_part_leave(text) from public, anon;
 grant execute on function public.deal_part_leave(text) to authenticated;
--- Закреплённое в сделке: изменить текст или удалить может любой, кто видит сделку. p_text = null — удалить.
-create or replace function public.deal_pin(p_deal text, p_idx int, p_at text, p_text text) returns jsonb
+-- Закреплённое в сделке: изменить текст, файлы или удалить может любой, кто видит сделку. p_text = null — удалить.
+-- p_files (массив {url,type,name}, до 10) — новые файлы закреплённого; p_amo_del — убрать файл из amoCRM.
+drop function if exists public.deal_pin(text, int, text, text);
+create or replace function public.deal_pin(p_deal text, p_idx int, p_at text, p_text text, p_files jsonb default null, p_amo_del boolean default false) returns jsonb
 language plpgsql volatile security definer set search_path = public as $$
-declare d jsonb; pin jsonb; uid text := auth.uid()::text;
+declare d jsonb; pin jsonb; uid text := auth.uid()::text; fs jsonb;
 begin
   if public.my_role() is null then raise exception 'Нет доступа'; end if;
   select data into d from docs where col = 'deals' and id = p_deal for update;
@@ -950,14 +952,22 @@ begin
     -- удалённое из amoCRM не вернётся при повторной загрузке
     if pin ? 'note' then d := jsonb_set(d, '{pinsDel}', coalesce(d->'pinsDel', '[]'::jsonb) || jsonb_build_array(pin->'note')); end if;
   else
-    d := jsonb_set(d, array['pinned', p_idx::text], pin || jsonb_build_object('text', left(p_text, 8000), 'editBy', uid,
-      'editAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')));
+    pin := pin || jsonb_build_object('text', left(p_text, 8000), 'editBy', uid,
+      'editAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'));
+    if p_files is not null then
+      if jsonb_typeof(p_files) <> 'array' or jsonb_array_length(p_files) > 10 then raise exception 'В закреплённом — до 10 файлов'; end if;
+      select coalesce(jsonb_agg(jsonb_build_object('url', f->>'url', 'type', coalesce(f->>'type', ''), 'name', left(coalesce(f->>'name', 'Файл'), 200))), '[]'::jsonb) into fs
+        from jsonb_array_elements(p_files) f where jsonb_typeof(f) = 'object' and coalesce(f->>'url', '') ~ '^https://';
+      pin := (pin - 'media') || jsonb_build_object('files', fs);
+    end if;
+    if p_amo_del then pin := pin - 'file'; end if;
+    d := jsonb_set(d, array['pinned', p_idx::text], pin);
   end if;
   update docs set data = d where col = 'deals' and id = p_deal;
   return d->'pinned';
 end $$;
-revoke all on function public.deal_pin(text, int, text, text) from public, anon;
-grant execute on function public.deal_pin(text, int, text, text) to authenticated;
+revoke all on function public.deal_pin(text, int, text, text, jsonb, boolean) from public, anon;
+grant execute on function public.deal_pin(text, int, text, text, jsonb, boolean) to authenticated;
 
 -- Участник сделки = права ответственного
 create or replace function public.can_do(c text, act text, d jsonb) returns boolean

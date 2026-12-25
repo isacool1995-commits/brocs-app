@@ -4216,9 +4216,15 @@ async function pinMsg(id,kind){ const o=S.overlay; if(!o) return; const d=S.deal
   else { const n=(d.notes||[]).find(x=>x.at===id); if(!n) return; it={noteAt:n.at,by:n.by?memberName(n.by):(n.amoBy||''),at:n.at,text:String(n.text||'').slice(0,4000)}; if(n.file&&n.file.url) it.media={url:n.file.url,type:n.file.type||'',name:n.file.name||'Файл'} }
   const pins=(d.pinned||[]).slice(); if(pins.some(p=>(it.chat&&p.chat===it.chat)||(it.noteAt&&p.noteAt===it.noteAt))){ toast('Уже закреплено'); return }
   pins.unshift(Object.assign(it,{pinBy:S.me,pinAt:now()})); if(await put('deals',o.id,Object.assign({},d,{pinned:pins}))){ toast('Закреплено'); renderDealLive() } }
+// Файлы закреплённого: свои (files, после правки) или — у старых — файлы примечания / media сообщения
+function pinFiles(p,d){ if(Array.isArray(p.files)) return p.files; const nn=p.noteAt&&(d.notes||[]).find(n=>n.at===p.noteAt); if(nn&&noteFiles(nn).length) return noteFiles(nn); return p.media&&p.media.url?[p.media]:[] }
+function pinEdFilesHtml(p,d,o){ const fs=pinFiles(p,d).map((f,k)=>[f,k]).filter(([,k])=>!(o.pinEdDrop||[]).includes(k)), x=(a,lbl)=>'<button type="button" class="btn sm ghost" data-a="pin-file-drop" '+a+' aria-label="Убрать файл" title="Удалить">×</button>';
+  const amo=p.file&&!o.pinAmoDel?'<span class="pill">📎 '+esc(p.file.name||'Файл')+(p.file.missing?' <span class="set-hint" style="margin:0">не скачан из amoCRM</span>':'')+'</span>'+x('data-amo="1"'):'';
+  return amo||fs.length?'<div class="crow">'+amo+fs.map(([f,k])=>'<span class="pill">'+fileIcon(f)+' '+esc(f.name||'Файл')+'</span>'+x('data-i="'+k+'"')).join('')+'</div>':'' }
 // Изменить или удалить закреплённое (text=null — удалить). Может любой, кто видит сделку.
-async function pinSave(i,text){ const o=S.overlay; if(!o) return false; const d=S.deals[o.id], p=d&&(d.pinned||[])[i]; if(!p) return false;
-  const {data,error}=await sb.rpc('deal_pin',{p_deal:o.id,p_idx:i,p_at:p.at||'',p_text:text}); if(error){ toast(errText(error)); return false }
+async function pinSave(i,text,files,amoDel){ const o=S.overlay; if(!o) return false; const d=S.deals[o.id], p=d&&(d.pinned||[])[i]; if(!p) return false;
+  const args={p_deal:o.id,p_idx:i,p_at:p.at||'',p_text:text}; if(files) args.p_files=files; if(amoDel) args.p_amo_del=true;
+  const {data,error}=await sb.rpc('deal_pin',args); if(error){ toast(errText(error)); return false }
   S.deals[o.id]=Object.assign({},S.deals[o.id],{pinned:data||[]}); if(S.full&&S.full[o.id]) S.full[o.id].pinned=data||[]; o.pinEdit=null; renderDealLive(); return true }
 async function unpinMsg(i){ const o=S.overlay; if(!o) return; const d=S.deals[o.id]; if(!d||!(d.pinned||[])[i]) return;
   confirmBox('Удалить из закреплённых?','Удалить',async()=>{ if(await pinSave(i,null)) toast('Удалено из закреплённых') },'') }
@@ -4394,9 +4400,9 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
   taskDockDraw(o,d);
   const pb=$('#pinBox'), pins=d.pinned||[];
   if(pb){ const pinH=S.pinH==null?(S.pinH=+(localStorage.getItem('broks.pinH')||0)):S.pinH;
-    const ph=pins.length?'<details class="pins" open'+(pinH?' style="max-height:none;height:'+pinH+'px"':'')+'><summary>📌 Закреплено · '+pins.length+'</summary>'+pins.map((p,i)=>'<div class="pin">'+(p.file?(p.file.missing?'<div>📎 '+esc(p.file.name)+' <span class="set-hint" style="margin:0">файл не удалось скачать из amoCRM</span></div>':'<button type="button" class="btn sm" data-a="pin-file" data-path="'+esc(p.file.path)+'">📎 '+esc(p.file.name)+'</button>'):'')+((nn=>nn&&noteFiles(nn).length?noteFilesHtml(nn):p.media?attHtml(p.media.url,p.media.type,p.media.name):'')(p.noteAt&&(d.notes||[]).find(n=>n.at===p.noteAt)))+(p.text&&o.pinEdit!==i?'<div class="x">'+esc(p.text)+'</div>':'')+(o.pinEdit===i?'<textarea class="inp pin-ed" id="pinEdText" rows="3" maxlength="8000">'+esc(p.text||'')+'</textarea><div class="crow"><button type="button" class="btn sm primary" data-a="pin-save" data-i="'+i+'">Сохранить</button><button type="button" class="btn sm ghost" data-a="pin-cancel">Отмена</button></div>':'')+
+    const ph=pins.length?'<details class="pins" open'+(pinH?' style="max-height:none;height:'+pinH+'px"':'')+'><summary>📌 Закреплено · '+pins.length+'</summary>'+pins.map((p,i)=>'<div class="pin">'+(p.file&&o.pinEdit!==i?(p.file.missing?'<div>📎 '+esc(p.file.name)+' <span class="set-hint" style="margin:0">файл не удалось скачать из amoCRM</span></div>':'<button type="button" class="btn sm" data-a="pin-file" data-path="'+esc(p.file.path)+'">📎 '+esc(p.file.name)+'</button>'):'')+(o.pinEdit===i?pinEdFilesHtml(p,d,o):noteFilesHtml({files:pinFiles(p,d)}))+(p.text&&o.pinEdit!==i?'<div class="x">'+esc(p.text)+'</div>':'')+(o.pinEdit===i?'<textarea class="inp pin-ed" id="pinEdText" rows="3" maxlength="8000">'+esc(p.text||'')+'</textarea><div class="crow" id="pinEdFile"></div><div class="crow"><button type="button" class="btn sm primary" data-a="pin-save" data-i="'+i+'">Сохранить</button><button type="button" class="btn sm ghost" data-a="pin-cancel">Отмена</button><button type="button" class="btn sm ghost lbl first" data-a="x-attach" data-p="pinEd" title="Прикрепить фото или файл (до 10 МБ)">📎 Добавить файл</button><input type="file" id="pinEdAttach" data-p="pinEd" multiple hidden></div>':'')+
     '<div class="mt">'+esc([p.by,p.at?fmtDate(p.at,true):'',p.pinBy?'закрепил(а) '+memberName(p.pinBy):'',p.editBy?'изменил(а) '+memberName(p.editBy):''].filter(Boolean).join(' · '))+' <button type="button" class="pin-del" data-a="pin-edit" data-i="'+i+'" title="Изменить" aria-label="Изменить закреплённое">✏</button><button type="button" class="pin-del" data-a="pin-del" data-i="'+i+'" title="Удалить" aria-label="Удалить закреплённое">✕</button></div></div>').join('')+'</details><div class="pin-split" role="separator" aria-orientation="horizontal" title="Потяните вверх или вниз"></div>':'';
-    if(pb.__h!==ph&&![...pb.querySelectorAll('audio,video')].some(m=>!m.paused&&!m.ended)&&!(o.pinEdit!=null&&$('#pinEdText')&&!o.pinForce)){ pb.innerHTML=ph; pb.__h=ph; o.pinForce=false; const t=$('#pinEdText'); if(t&&document.activeElement!==t){ t.focus(); t.selectionStart=t.value.length } } }
+    if(pb.__h!==ph&&![...pb.querySelectorAll('audio,video')].some(m=>!m.paused&&!m.ended)&&!(o.pinEdit!=null&&$('#pinEdText')&&!o.pinForce)){ pb.innerHTML=ph; pb.__h=ph; o.pinForce=false; if(o.pinEdit!=null) attDraw('pinEd'); const t=$('#pinEdText'); if(t&&document.activeElement!==t){ t.focus(); t.selectionStart=t.value.length } } }
   if(o.noteEdit&&$('#noteEdText')&&!o.noteForce) return; o.noteForce=false;
   if(o.taskOpen&&document.querySelector('#feed .tk-edit')&&!o.feedForce&&!o.dockForce) return; o.feedForce=false; o.dockForce=false;
   // пока играет аудио или видео — ленту не перерисовываем (иначе плеер пересоздаётся и запись сбрасывается); обновим, когда остановят
@@ -4471,7 +4477,7 @@ async function noteChange(at,text,files){ const o=S.overlay; if(!o) return false
   if(d._lite){ await loadDealFull(o.id); d=S.deals[o.id] } const ns=(d.notes||[]).slice(), i=ns.findIndex(n=>n.at===at&&!n.sys); if(i<0){ toast('Примечание не найдено — обновите страницу'); return false }
   const fset=Array.isArray(files), media=f=>f&&f.url?{url:f.url,type:f.type||'',name:f.name||'Файл'}:undefined;
   if(text==null) ns.splice(i,1); else { const n=Object.assign({},ns[i],{text:text.slice(0,4000),editBy:S.me,editAt:now()}); if(fset){ delete n.file; delete n.files; Object.assign(n,noteFileSet(files.slice(0,NOTE_MAX_FILES))) } ns[i]=n }
-  const pins=(d.pinned||[]).filter(p=>!(text==null&&p.noteAt===at)).map(p=>{ if(p.noteAt!==at||text==null) return p; const q=Object.assign({},p,{text:text.slice(0,4000),editBy:S.me,editAt:now()}); if(fset){ if(files[0]) q.media=media(files[0]); else delete q.media } return q });
+  const pins=(d.pinned||[]).filter(p=>!(text==null&&p.noteAt===at)).map(p=>{ if(p.noteAt!==at||text==null) return p; const q=Object.assign({},p,{text:text.slice(0,4000),editBy:S.me,editAt:now()}); if(fset){ if(files[0]) q.media=media(files[0]); else delete q.media; if(Array.isArray(q.files)) q.files=files.slice(0,NOTE_MAX_FILES).map(media) } return q });
   const del=text==null?{notesDel:(d.notesDel||[]).concat([at]).slice(-500)}:{};
   const ok=await put('deals',o.id,Object.assign({},d,{notes:ns,pinned:pins,updatedAt:now()},del)); if(ok){ S.deals[o.id]=Object.assign({},d,{notes:ns,pinned:pins},del); o.noteEdit=null; o.noteForce=true; renderDealLive(true) } return ok }
 async function logNote(kind,text,extra){ const id=S.overlay.id; const d=JSON.parse(JSON.stringify(S.deals[id]));
@@ -5048,9 +5054,16 @@ const A={
   'wa-attach':()=>{ const i=$('#waAttach'); if(i){ i.value=''; i.click() } },
   'msg-pin':el=>pinMsg(el.dataset.id,el.dataset.kind),
   'pin-del':el=>unpinMsg(+el.dataset.i),
-  'pin-edit':el=>{ const o=S.overlay; if(!o) return; o.pinEdit=+el.dataset.i; o.pinForce=true; renderDealLive() },
-  'pin-cancel':()=>{ const o=S.overlay; if(!o) return; o.pinEdit=null; o.pinForce=true; renderDealLive() },
-  'pin-save':async el=>{ const t=$('#pinEdText'); if(!t) return; const v=t.value.trim(); if(!v){ toast('Текст пустой — чтобы убрать, нажмите ✕'); return } el.disabled=true; if(S.overlay) S.overlay.pinForce=true; if(await pinSave(+el.dataset.i,v)) toast('Закреплённое изменено'); else el.disabled=false },
+  'pin-edit':el=>{ const o=S.overlay; if(!o) return; o.pinEdit=+el.dataset.i; o.pinEdDrop=[]; o.pinAmoDel=false; attSet('pinEd',null); o.pinForce=true; renderDealLive() },
+  'pin-cancel':()=>{ const o=S.overlay; if(!o) return; o.pinEdit=null; o.pinEdDrop=[]; o.pinAmoDel=false; attSet('pinEd',null); o.pinForce=true; renderDealLive() },
+  // Правка закреплённого: убрать прежний файл (×) — текст в поле сохраняется
+  'pin-file-drop':el=>{ const o=S.overlay; if(!o) return; const t=$('#pinEdText'), v=t?t.value:''; if(el.dataset.amo) o.pinAmoDel=true; else o.pinEdDrop=(o.pinEdDrop||[]).concat([+el.dataset.i]); o.pinForce=true; renderDealLive(); const t2=$('#pinEdText'); if(t2) t2.value=v },
+  // Сохранить закреплённое: текст и файлы — прежние (кроме убранных ×) плюс новые, до 10
+  'pin-save':async el=>{ const o=S.overlay, t=$('#pinEdText'); if(!o||!t) return; const i=+el.dataset.i, v=t.value.trim(), d=S.deals[o.id]||{}, p=(d.pinned||[])[i]; if(!p) return;
+    const drop=o.pinEdDrop||[], keep=pinFiles(p,d).filter((f,k)=>!drop.includes(k)), fresh=[attGet('pinEd')].concat(attMore('pinEd')).filter(Boolean), files=keep.concat(fresh), amo=p.file&&!o.pinAmoDel;
+    if(files.length>NOTE_MAX_FILES){ toast('В закреплённом — до '+NOTE_MAX_FILES+' файлов. Сейчас '+files.length+': уберите лишние'); return }
+    if(!v&&!files.length&&!amo){ toast('Пусто — добавьте текст или файл. Чтобы убрать закреплённое, нажмите ✕'); return } el.disabled=true; o.pinForce=true;
+    const ch=drop.length||fresh.length||o.pinAmoDel; if(await pinSave(i,v,ch?files.map(f=>({url:f.url,type:f.type||'',name:f.name||'Файл'})):undefined,!!o.pinAmoDel)){ o.pinEdDrop=[]; o.pinAmoDel=false; attSet('pinEd',null); toast('Закреплённое изменено') } else el.disabled=false },
   'wa-file-del':()=>{ const o=S.overlay; if(o) o.waFile=(o.waMore||[]).shift()||null; drawWaFile() },
   'wa-more-del':el=>{ const o=S.overlay; if(o&&o.waMore) o.waMore.splice(Number(el.dataset.i),1); drawWaFile() },
   'tpl-new':()=>{ if(isBoss()) openOverlay({kind:'tpledit',isNew:true}) },
