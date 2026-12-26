@@ -83,9 +83,15 @@ async function context(dealId, d) {
     lines.push('[' + fmt(c.at) + '] ' + from + ': ' + body);
   }
   const notes = (d.notes || []).filter(n => !n.sys && n.text).slice(-15).map(n => '[' + fmt(n.at) + '] Примечание менеджера: ' + String(n.text).slice(0, 1500));
+  const tasks = (await openTasks(dealId)).map(t => '— ' + (t.type ? '«' + t.type + '» ' : '') + String(t.text || '').slice(0, 300) + (t.due ? ' (срок ' + fmt(t.due) + ')' : ''));
   let stage = d.stage;
   try { const p = await getDoc('pipelines', d.pipeline || 'main'); const s = p && (p.stages || []).find(x => x.id === d.stage); if (s) stage = s.name || stage; } catch (e) {}
-  return { lines, notes, stage, last: chat[chat.length - 1] || null };
+  return { lines, notes, tasks, stage, last: chat[chat.length - 1] || null };
+}
+// Открытые задачи сделки — чтобы ИИ не ставил ту же задачу второй раз
+async function openTasks(dealId) {
+  const r = await sb('/rest/v1/docs?col=eq.tasks&select=data&limit=50&data->>deal=eq.' + encodeURIComponent(dealId));
+  return (Array.isArray(r.body) ? r.body : []).map(x => x.data).filter(t => t && !t.done);
 }
 
 const RULES = `Ты — менеджер по продажам компании «Брокс» (Казахстан): регистрация товарных знаков. Переписываешься с клиентом в WhatsApp.
@@ -154,6 +160,7 @@ async function ask(ctx, d, instruction) {
   const text = 'Сейчас: ' + fmt(new Date(now).toISOString()) + ' (Алматы)' + (l.getUTCDay() === 0 || l.getUTCDay() === 6 ? ', выходной' : '') + '.\n' +
     'Сделка: ' + (d.title || '') + '; этап: ' + (ctx.stage || '') + '.\n\n' +
     (ctx.notes.length ? 'ПРИМЕЧАНИЯ МЕНЕДЖЕРОВ:\n' + ctx.notes.join('\n') + '\n\n' : '') +
+    'ОТКРЫТЫЕ ЗАДАЧИ ПО СДЕЛКЕ (уже поставлены — такую же задачу НЕ ставь, task оставь пустым; новые данные пиши в note):\n' + (ctx.tasks.length ? ctx.tasks.join('\n') : '(нет)') + '\n\n' +
     'ПЕРЕПИСКА:\n' + (ctx.lines.join('\n') || '(пока пусто)') + '\n\n' + instruction;
   const client = new Anthropic();
   const req = {
@@ -217,7 +224,10 @@ async function applyDraft(dealId, d, by, edited) {
   const dr = d.aiDraft; if (!dr) return null;
   const now = new Date().toISOString(), notes = [];
   if (dr.note) notes.push({ by: '', amoBy: '🤖 ИИ', at: now, text: dr.note });
-  if (dr.task) {
+  // такая задача уже открыта (тот же тип) — вторую не ставим
+  const dup = dr.task && dr.ttype && (await openTasks(dealId)).some(t => t.type === dr.ttype);
+  if (dup) notes.push({ sys: true, by: '', at: now, text: '🤖 Задача «' + dr.ttype + '» уже открыта — вторую ИИ не ставил' });
+  if (dr.task && !dup) {
     await putDoc('tasks', 'ait' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), { text: dr.task, type: dr.ttype || 'Связаться', due: now, owner: d.owner || by || '', deal: dealId, done: false, createdAt: now, by: by || '', auto: 'ai' });
     notes.push({ sys: true, by: '', at: now, text: '🤖 Задача от ИИ: ' + (dr.ttype ? '«' + dr.ttype + '» ' : '') + dr.task.slice(0, 200) });
   }
