@@ -2589,22 +2589,33 @@ function taskMark(nt){ if(!nt) return '<span class="tmark none" title="У сде
 const aiOn=d=>!!(d&&d.ai&&d.ai.on&&!d.ai.off);
 const aiPill=d=>aiOn(d)?' <span class="pill ai" title="Сделку ведёт ИИ'+(d.aiDraft?' · есть черновик ответа':'')+'">🤖 ИИ'+(d.aiDraft?' ✎':'')+'</span>':'';
 // Внизу ленты сделки: плашка «Сделку ведёт ИИ» и черновик ответа с кнопками
+// Сообщения черновика: несколько получателей (items) или одно (старый вид — text/to)
+const aiItems=dr=>dr?(dr.items&&dr.items.length?dr.items:dr.text?[{to:dr.to,toName:dr.toName,toPhone:dr.toPhone,text:dr.text}]:[]):[];
 function aiFeedHtml(o,d){ const ok=can('deals','edit',d), busy=o.aiBusy;
   if(!d.ai) return isBoss()?'<div class="ai-bar"><span>Эту сделку ведёт менеджер</span><span class="grow"></span><button type="button" class="btn sm" data-a="ai-act" data-act="on"'+(busy?' disabled':'')+'>🤖 Отдать сделку ИИ</button></div>':'';
-  if(!aiOn(d)) return '<div class="ai-bar"><span>🤖 ИИ отключён'+(d.ai.offWhy?' · '+esc(d.ai.offWhy):'')+'</span><span class="grow"></span>'+(ok?'<button type="button" class="btn sm" data-a="ai-act" data-act="on">Вернуть ИИ</button>':'')+'</div>';
-  let h='<div class="ai-bar"><b>🤖 Сделку ведёт ИИ</b><span>черновики: отправляет менеджер</span><span class="grow"></span>'+(ok?'<button type="button" class="btn sm" data-a="ai-act" data-act="regen"'+(busy?' disabled':'')+'>'+(busy==='regen'?'ИИ думает…':'✨ Новый черновик')+'</button><button type="button" class="btn sm" data-a="ai-act" data-act="off"'+(busy?' disabled':'')+'>Забрать у ИИ</button>':'')+'</div>';
+  if(!aiOn(d)) return '<div class="ai-bar"><span>🤖 ИИ отключён'+(d.ai.offWhy?' · '+esc(d.ai.offWhy):'')+'</span><span class="grow"></span>'+(isBoss()?'<button type="button" class="btn sm" data-a="ai-act" data-act="on">Вернуть ИИ</button>':'')+'</div>'; // вернуть сделку ИИ может только руководитель
+  const auto=(S.config.aiagent||{}).mode==='auto';
+  let h='<div class="ai-bar"><b>🤖 Сделку ведёт ИИ</b><span>'+(auto?'отвечает клиенту сам':'черновики: отправляет менеджер')+'</span><span class="grow"></span>'+(ok?'<button type="button" class="btn sm" data-a="ai-act" data-act="regen"'+(busy?' disabled':'')+'>'+(busy==='regen'?'ИИ думает…':'✨ Новый черновик')+'</button><button type="button" class="btn sm" data-a="ai-act" data-act="off"'+(busy?' disabled':'')+'>Забрать у ИИ</button>':'')+'</div>';
   const dr=d.aiDraft; if(!dr) return h;
-  const kind=dr.kind==='nudge'?'напоминание '+((Number(dr.step)||0)+1)+' из 5':'ответ клиенту', val=o.aiEditAt===dr.at&&o.aiEdit!=null?o.aiEdit:dr.text;
-  h+='<div class="ai-draft"><div class="ai-h"><b>Черновик ИИ</b> · '+esc(kind)+' · '+esc(fmtTime(dr.at))+(dr.reason?' · '+esc(dr.reason):'')+'</div>'+
-    (dr.text?'<textarea class="inp" id="aiDraftText" data-at="'+esc(dr.at)+'" aria-label="Черновик ответа клиенту">'+esc(val)+'</textarea>':'<div class="ai-x">ИИ считает, что клиенту сейчас писать не нужно.</div>');
-  const x=[]; if(dr.task) x.push('➕ задача'+(dr.ttype?' «'+esc(dr.ttype)+'»':'')+': '+esc(dr.task)); if(dr.note) x.push('📝 в примечание: '+esc(dr.note)); if(dr.handoff) x.push('👤 передать сделку менеджеру');
-  if(x.length) h+='<div class="ai-x">'+(dr.text?'После отправки: ':'')+x.join('<br>')+'</div>';
-  if(ok) h+='<div class="crow">'+(dr.text?'<button type="button" class="btn sm primary" data-a="ai-send"'+(busy?' disabled':'')+'>'+(busy==='send'?'Отправляем…':'Отправить клиенту')+'</button>':x.length?'<button type="button" class="btn sm primary" data-a="ai-act" data-act="apply"'+(busy?' disabled':'')+'>Выполнить</button>':'')+'<button type="button" class="btn sm ghost" data-a="ai-act" data-act="drop"'+(busy?' disabled':'')+'>Удалить черновик</button></div>';
+  const kind=dr.kind==='nudge'?'напоминание '+((Number(dr.step)||0)+1)+' из 5':'ответ клиенту', its=aiItems(dr), ed=o.aiEditAt===dr.at&&o.aiEdit?o.aiEdit:{};
+  h+='<div class="ai-draft"><div class="ai-h"><b>Черновик ИИ</b> · '+esc(kind)+' · '+esc(fmtTime(dr.at))+(its.length>1?' · <b>'+its.length+' получателя</b>':'')+(dr.reason?' · '+esc(dr.reason):'')+(dr.err?' · <b style="color:var(--bad)">⚠ '+esc(dr.err)+'</b>':'')+'</div>'+
+    (its.length?its.map((it,i)=>(it.toName||it.toPhone?'<div class="ai-x" style="margin:6px 0 3px"><b>Кому:</b> '+esc([it.toName,it.toPhone?fmtPhone(it.toPhone):''].filter(Boolean).join(', '))+'</div>':'')+'<textarea class="inp ai-dt" data-i="'+i+'" data-at="'+esc(dr.at)+'" aria-label="Черновик ответа клиенту">'+esc(ed[i]!=null?ed[i]:it.text)+'</textarea>').join(''):'<div class="ai-x">ИИ считает, что клиенту сейчас писать не нужно.</div>');
+  const x=[]; if(dr.file&&dr.file.url) x.push('📎 приложить файл: <a href="'+esc(dr.file.url)+'" target="_blank" rel="noopener">'+esc(dr.file.name||'Договор')+'</a>'); if(dr.task) x.push('➕ задача'+(dr.ttype?' «'+esc(dr.ttype)+'»':'')+': '+esc(dr.task)); if(dr.note) x.push('📝 в примечание: '+esc(dr.note)); if(dr.handoff) x.push('👤 передать сделку менеджеру');
+  if(x.length) h+='<div class="ai-x">'+(its.length?'После отправки: ':'')+x.join('<br>')+'</div>';
+  if(ok) h+='<div class="crow">'+(its.length?'<button type="button" class="btn sm primary" data-a="ai-send"'+(busy?' disabled':'')+'>'+(busy==='send'?'Отправляем…':its.length>1?'Отправить всем ('+its.length+')':'Отправить клиенту')+'</button>':x.length?'<button type="button" class="btn sm primary" data-a="ai-act" data-act="apply"'+(busy?' disabled':'')+'>Выполнить</button>':'')+'<button type="button" class="btn sm ghost" data-a="ai-act" data-act="drop"'+(busy?' disabled':'')+'>Удалить черновик</button></div>';
   return h+'</div>' }
 async function aiApi(payload){ const {data:{session}}=await sb.auth.getSession(); let r;
   try{ r=await fetch('/api/wz?a=ai-act',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(payload)}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
   let j={}; try{ j=await r.json() }catch(e){} if(!r.ok) throw new Error(j.error||'Сервер не ответил. Повторите.'); return j }
-document.addEventListener('input',e=>{ if(e.target&&e.target.id==='aiDraftText'&&S.overlay){ S.overlay.aiEdit=e.target.value; S.overlay.aiEditAt=e.target.dataset.at } });
+// Шаблон договора для ИИ: файл в хранилище templates (открытая ссылка — её забирает Wazzup), ссылка — в config/aiagent.contract
+document.addEventListener('change',async e=>{ const i=e.target; if(!i||!i.dataset||i.dataset.a!=='aiagent-contract'||!i.files||!i.files[0]) return; const f=i.files[0]; i.value='';
+  if(!sb){ toast('Работает только на сайте'); return } if(f.size>20*1024*1024){ toast('Файл больше 20 МБ'); return }
+  try{ const path='ai-contract/'+Date.now().toString(36)+'-'+f.name.replace(/[^A-Za-z0-9._-]+/g,'_').slice(-80);
+    const up=await sb.storage.from('templates').upload(path,f,{contentType:f.type||'application/pdf',upsert:false}); if(up.error) throw new Error('Файл не загрузился: '+up.error.message);
+    const contract={url:sb.storage.from('templates').getPublicUrl(path).data.publicUrl,name:f.name,type:f.type||'application/pdf',at:now()};
+    if(await saveConfig('aiagent',{contract})) toast('Шаблон договора загружен: ИИ будет прикладывать его по запросу клиента'); render(true) }
+  catch(err){ toast(err.message) } });
+document.addEventListener('input',e=>{ const t=e.target; if(t&&t.classList&&t.classList.contains('ai-dt')&&S.overlay){ const o=S.overlay; if(o.aiEditAt!==t.dataset.at){ o.aiEdit={}; o.aiEditAt=t.dataset.at } o.aiEdit[t.dataset.i]=t.value } });
 function card(d){ const c=S.contacts[d.contact], co=S.companies[d.company], nt=nextTask(d.id), hd=cardHide(), on=k=>!hd.includes(k);
   // Как в amoCRM: имя клиента и дата, название сделки, бюджет и теги — каждое в одну строку; задача — точка справа.
   const dot=taskMark(nt);
@@ -3944,9 +3955,12 @@ function vSetAi(){ const K=S.kb||{}; if(!K.loaded&&!K.loading){ K.loading=true; 
   // ИИ-продавец: ведёт новые заявки WhatsApp на выбранных номерах; пока режим черновиков
   const ag=(S.config&&S.config.aiagent)||{}, agPh=(Array.isArray(ag.phones)&&ag.phones.length?ag.phones:['77075875134']).map(p=>fmtPhone(normPhone(p))).join(', ');
   h+='<section class="panel"><header><h2>🤖 ИИ-продавец в WhatsApp</h2><span class="pill '+(ag.on?'ai':'')+'">'+(ag.on?'включён':'выключен')+'</span></header><div class="permx" style="border-top:0">'+
-    '<p class="set-hint" style="margin:0">Новые заявки, которые пишут на номер <b>'+esc(agPh)+'</b>, ведёт ИИ. Сейчас режим <b>черновиков</b>: ИИ пишет ответ в сделку, менеджер проверяет и нажимает «Отправить клиенту». Сам ИИ клиентам ничего не отправляет. Напоминания молчащему клиенту ИИ тоже готовит черновиками: через 20, 40, 60 минут, через 3 и 6 часов (с 10:00 до 21:00), через сутки — задача менеджеру «Позвонить».</p>'+
+    '<p class="set-hint" style="margin:0">Новые заявки, которые пишут на номер <b>'+esc(agPh)+'</b>, ведёт ИИ. Режим <b>'+(ag.mode==='auto'?'«Отвечает сам»</b>: ИИ сам отправляет ответы и напоминания клиентам с этого номера':'черновиков</b>: ИИ пишет ответ в сделку, менеджер проверяет и нажимает «Отправить клиенту»')+'. Если в сделке пишут несколько человек, ИИ отвечает каждому. Напоминания молчащему клиенту: через 20, 40, 60 минут, через 3 и 6 часов (с 10:00 до 21:00), через сутки — задача менеджеру «Позвонить».</p>'+
     (isBoss()?'<label class="crow" style="gap:8px"><input type="checkbox" data-a="aiagent-on"'+(ag.on?' checked':'')+'> ИИ ведёт новые заявки, которые пишут на этот номер (черновики)</label>'+
-      '<label class="crow" style="gap:8px"><input type="checkbox" data-a="aiagent-forms"'+(ag.forms?' checked':'')+'> ИИ пишет первым по заявкам с сайта и форм — с этого номера (черновики)</label>':'')+'</div></section>';
+      '<label class="crow" style="gap:8px"><input type="checkbox" data-a="aiagent-forms"'+(ag.forms?' checked':'')+'> ИИ пишет первым по заявкам с сайта и форм — с этого номера (черновики)</label>'+
+      '<div class="crow" style="gap:14px;align-items:center"><b>Режим:</b><label><input type="radio" name="agmode" data-a="aiagent-mode" value="draft"'+(ag.mode!=='auto'?' checked':'')+'> Черновики — отправляет менеджер</label><label><input type="radio" name="agmode" data-a="aiagent-mode" value="auto"'+(ag.mode==='auto'?' checked':'')+'> Отвечает клиенту сам</label></div>'+
+      '<div class="crow" style="gap:8px;align-items:center"><b>Шаблон договора для ознакомления:</b> '+(ag.contract&&ag.contract.url?'<a href="'+esc(ag.contract.url)+'" target="_blank" rel="noopener">📎 '+esc(ag.contract.name||'Договор')+'</a> <button type="button" class="btn sm ghost" data-a="aiagent-contract-del">Убрать</button>':'<span class="m">не загружен — ИИ не отправляет файл, а предлагает подготовить договор</span>')+
+      ' <label class="btn sm">'+(ag.contract&&ag.contract.url?'Заменить':'Загрузить PDF')+'<input type="file" accept="application/pdf,.pdf,.doc,.docx" data-a="aiagent-contract" hidden></label></div>':'')+'</div></section>';
   h+='<p class="notice" style="margin:0">Помощник — кнопка «✨ Помощник» справа внизу. Он отвечает только по материалам ниже и не берёт информацию из интернета. Если ответа в материалах нет, он так и скажет. Сотрудники видят только ответы, а сами материалы — только руководитель.</p>';
   if(K.loaded&&!K.key) h+='<p class="notice warn" style="margin:0">Помощник ещё не подключён: добавьте в Vercel переменную <b>ANTHROPIC_API_KEY</b> (ключ из console.anthropic.com) и сделайте Redeploy. Сюда ключ не вписывайте.</p>';
   if(K.err) h+='<p class="notice warn" style="margin:0">'+esc(K.err)+'</p>';
@@ -4434,7 +4448,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
         :(c.type==='image'||c.type==='photo'||/\.(jpe?g|png|gif|webp|bmp|heic)(\?|$)/i.test(c.media_url||''))?'<div><img class="m-img" data-a="img-view" data-src="'+mu+'" src="'+mu+'" loading="lazy" alt="Фото" title="Открыть"></div>'
         :c.type==='video'?'<div><video class="m-vid" controls preload="none" src="'+mu+'"></video></div>'
         :'<div><a href="'+mu+'" target="_blank" rel="noopener">📎 '+esc(c.file_name||'Файл')+'</a></div>';
-      const who=c.dir==='in'?'':(c.ai?'🤖 ИИ · одобрил(а) '+memberName(c.aiBy||c.by):c.source==='amo'&&c.amoBy?c.amoBy:c.source==='crm'?memberName(c.by):c.source==='phone'?'с телефона':c.source==='amo'?'из amoCRM':'менеджер');
+      const who=c.dir==='in'?'':(c.ai?(c.aiBy||c.by?'🤖 ИИ · одобрил(а) '+memberName(c.aiBy||c.by):'🤖 ИИ'):c.source==='amo'&&c.amoBy?c.amoBy:c.source==='crm'?memberName(c.by):c.source==='phone'?'с телефона':c.source==='amo'?'из amoCRM':'менеджер');
       const ini=String(c.dir==='in'?(c.name||(S.contacts[c.contact]||{}).name||clientName(d)):(who||'М')).trim().charAt(0).toUpperCase()||'•';
       // Сменился наш номер — заголовок, как «[WA] 77059525587» в amoCRM
       const cl=msgClient(c,d), lineKey=c.channel+'|'+(c.from||'')+'|'+cl.phone;
@@ -4464,7 +4478,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
     '<div class="mt">'+esc([p.by,p.at?fmtDate(p.at,true):'',p.pinBy?'закрепил(а) '+memberName(p.pinBy):'',p.editBy?'изменил(а) '+memberName(p.editBy):''].filter(Boolean).join(' · '))+' <button type="button" class="nt-act" data-a="pin-edit" data-i="'+i+'" title="Изменить закреплённое">✏ Редактировать</button><button type="button" class="nt-act del" data-a="pin-del" data-i="'+i+'" title="Удалить из закреплённых">🗑 Удалить</button></div></div>').join('')+'</details><div class="pin-split" role="separator" aria-orientation="horizontal" title="Потяните вверх или вниз"></div>':'';
     if(pb.__h!==ph&&![...pb.querySelectorAll('audio,video')].some(m=>!m.paused&&!m.ended)&&!(o.pinEdit!=null&&$('#pinEdText')&&!o.pinForce)){ pb.innerHTML=ph; pb.__h=ph; o.pinForce=false; if(o.pinEdit!=null) attDraw('pinEd'); const t=$('#pinEdText'); if(t&&document.activeElement!==t){ t.focus(); t.selectionStart=t.value.length } } }
   if(o.noteEdit&&$('#noteEdText')&&!o.noteForce) return; o.noteForce=false;
-  if(document.activeElement&&document.activeElement.id==='aiDraftText'&&!o.aiForce) return; o.aiForce=false; // правят черновик ИИ — не перерисовываем
+  if(document.activeElement&&document.activeElement.classList&&document.activeElement.classList.contains('ai-dt')&&!o.aiForce) return; o.aiForce=false; // правят черновик ИИ — не перерисовываем
   if(o.taskOpen&&document.querySelector('#feed .tk-edit')&&!o.feedForce&&!o.dockForce) return; o.feedForce=false; o.dockForce=false;
   // пока играет аудио или видео — ленту не перерисовываем (иначе плеер пересоздаётся и запись сбрасывается); обновим, когда остановят
   const playing=[...document.querySelectorAll('#feed audio,#feed video,#pinBox audio,#pinBox video')].some(m=>!m.paused&&!m.ended);
@@ -5164,19 +5178,26 @@ const A={
       const i=l.findIndex(x=>x.id===t.id); if(i<0) l.push(t); else l[i]=t;
       if(await saveConfig('templates',{list:l})){ toast(o.isNew?'Шаблон создан':'Сохранено'); closeOverlay(); render(true) } }
     catch(e){ toast(e.message); el.disabled=false; el.textContent=o.isNew?'Создать':'Сохранить' } },
-  'aiagent-on':async el=>{ const on=!!el.checked; if(await saveConfig('aiagent',{on,mode:'draft',phones:((S.config&&S.config.aiagent&&S.config.aiagent.phones)||['77075875134'])})) toast(on?'ИИ-продавец включён: черновики для новых заявок':'ИИ-продавец выключен'); render(true) },
-  'aiagent-forms':async el=>{ const forms=!!el.checked; if(await saveConfig('aiagent',{forms,mode:'draft',phones:((S.config&&S.config.aiagent&&S.config.aiagent.phones)||['77075875134'])})) toast(forms?'ИИ будет писать первым по заявкам с сайта и форм':'ИИ больше не пишет первым по заявкам с форм'); render(true) },
+  'aiagent-on':async el=>{ if(!isBoss()){ toast('Настройки ИИ меняет только руководитель'); render(true); return } const on=!!el.checked; if(await saveConfig('aiagent',{on,phones:((S.config&&S.config.aiagent&&S.config.aiagent.phones)||['77075875134'])})) toast(on?'ИИ-продавец включён: черновики для новых заявок':'ИИ-продавец выключен'); render(true) },
+  'aiagent-mode':async el=>{ if(!isBoss()){ toast('Режим ИИ меняет только руководитель'); render(true); return } const mode=el.value==='auto'?'auto':'draft', go=async()=>{ if(await saveConfig('aiagent',{mode})) toast(mode==='auto'?'ИИ отвечает клиентам сам':'ИИ готовит черновики, отправляет менеджер'); render(true) };
+    if(mode==='auto'){ render(true); confirmBox('ИИ будет сам отправлять сообщения клиентам с номера ИИ, без проверки менеджером. Включить?','Включить',go); return } go() },
+  'aiagent-contract-del':async()=>{ if(!isBoss()) return; if(await saveConfig('aiagent',{contract:null})) toast('Шаблон договора убран'); render(true) },
+  'aiagent-forms':async el=>{ if(!isBoss()){ toast('Настройки ИИ меняет только руководитель'); render(true); return } const forms=!!el.checked; if(await saveConfig('aiagent',{forms,phones:((S.config&&S.config.aiagent&&S.config.aiagent.phones)||['77075875134'])})) toast(forms?'ИИ будет писать первым по заявкам с сайта и форм':'ИИ больше не пишет первым по заявкам с форм'); render(true) },
   // ИИ-продавец: забрать / вернуть, новый черновик, удалить, выполнить без отправки
   'ai-act':async el=>{ const o=S.overlay, act=el.dataset.act; if(!o||o.aiBusy) return; if(!sb){ toast('Работает только на сайте'); return }
     o.aiBusy=act; o.aiForce=true; renderDealLive();
     try{ await aiApi({deal:o.id,act}); if(act!=='on'&&act!=='off') o.aiEdit=null;
       toast({off:'Сделку забрали у ИИ',on:'Сделку снова ведёт ИИ',regen:'Новый черновик готов',drop:'Черновик удалён',apply:'Выполнено'}[act]||'Готово') }
     catch(e){ toast(e.message) } o.aiBusy=null; o.aiForce=true; renderDealLive() },
-  'ai-send':async()=>{ const o=S.overlay, d=o&&S.deals[o.id], t=$('#aiDraftText'); if(!d||!d.aiDraft||o.aiBusy) return;
-    const v=(t?t.value:d.aiDraft.text||'').trim(); if(!v){ toast('Черновик пустой'); return } if(!sb){ toast('Отправка работает только на сайте'); return }
-    o.aiBusy='send'; o.aiForce=true; renderDealLive();
-    try{ const j=await apiChat({deal:o.id,channel:'whatsapp',from:(d.ai&&d.ai.phone)||'',to:'',text:v,ai:true}); (j.sent||[{id:j.id,data:j.data}]).forEach(x=>{ if(x.id) S.chat[x.id]=x.data }); o.aiEdit=null; toast('Отправлено клиенту') }
-    catch(e){ toast(e.message) } o.aiBusy=null; o.aiForce=true; renderDealLive(true) },
+  // Черновик ИИ: каждому получателю — своё сообщение; задача и примечание черновика выполняются после последнего (aiFinal)
+  'ai-send':async()=>{ const o=S.overlay, d=o&&S.deals[o.id]; if(!d||!d.aiDraft||o.aiBusy) return; const dr=d.aiDraft, its=aiItems(dr);
+    const ta=[...document.querySelectorAll('textarea.ai-dt')], vals=its.map((it,i)=>{ const t=ta.find(x=>x.dataset.i===String(i)); return (t?t.value:it.text||'').trim() });
+    if(!its.length||vals.some(v=>!v)){ toast('Черновик пустой'); return } if(!sb){ toast('Отправка работает только на сайте'); return }
+    o.aiBusy='send'; o.aiForce=true; renderDealLive(); let sent=0;
+    try{ for(let i=0;i<its.length;i++){ const j=await apiChat(Object.assign({deal:o.id,channel:'whatsapp',from:(d.ai&&d.ai.phone)||'',to:its[i].to||'',text:vals[i],ai:true,aiFinal:i===its.length-1},i===0&&dr.file&&dr.file.url?{file:dr.file}:{}));
+        (j.sent||[{id:j.id,data:j.data}]).forEach(x=>{ if(x.id) S.chat[x.id]=x.data }); sent++ }
+      o.aiEdit=null; toast(its.length>1?'Отправлено: '+sent+' получателям':'Отправлено клиенту') }
+    catch(e){ toast((sent?'Отправлено '+sent+' из '+its.length+'. ':'')+e.message) } o.aiBusy=null; o.aiForce=true; renderDealLive(true) },
   'wa-send':async(el,e)=>{ const t=$('#waText'), v=t.value.trim(), d=S.deals[S.overlay.id];
     if(!waTarget(d).phone){ e.preventDefault(); toast('Добавьте телефон контактному лицу или клиенту'); return }
     if(!v){ e.preventDefault(); toast('Напишите сообщение или выберите шаблон'); t.focus(); return }

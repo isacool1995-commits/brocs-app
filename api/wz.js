@@ -248,6 +248,25 @@ async function autoSend(deal, d, text) {
     from: ch.phone || '', chatId, source: 'bot', amoBy: 'Salesbot', by: '', msgId, status: 'sent', provider: 'wazzup', at: now });
   return '';
 }
+// ИИ-продавец в режиме «Отвечает сам»: сообщение (и файл) клиенту item.to с номера ИИ. Возвращает '' или причину ошибки.
+async function aiSend(dealId, d, item, file) {
+  const st = await settings(), cid = item.to || d.contact, contact = cid ? await getDoc('contacts', cid) : null;
+  if (!contact) return 'нет контакта';
+  const chatId = contact.chat_whatsapp || normPhone(contact.phoneNorm || contact.phone) || normPhone(item.toPhone);
+  if (!chatId) return 'нет телефона';
+  const live = st.channels.filter(c => c.transport === 'whatsapp' && c.state === 'active' && (!st.use || !st.use.length || st.use.includes(c.id)));
+  const want = normPhone((d.ai && d.ai.phone) || '');
+  const ch = (want && live.find(c => normPhone(c.phone) === want)) || live.find(c => c.id === contact.wzch_whatsapp) || live[0];
+  if (!ch) return 'нет канала WhatsApp';
+  const one = async extra => { const r = await wz('POST', 'message', Object.assign({ channelId: ch.id, chatType: 'whatsapp', chatId, crmMessageId: newId() }, extra)).catch(e => ({ ok: false, body: { description: e.message } }));
+    return r.ok ? { id: (r.body && r.body.messageId) || newId() } : { err: 'Wazzup: ' + wzError(r) }; };
+  const now = new Date().toISOString(), base = { deal: dealId, contact: cid, owner: d.owner || '', channel: 'whatsapp', dir: 'out', from: ch.phone || '', chatId, source: 'ai', ai: true, by: '', status: 'sent', provider: 'wazzup', at: now };
+  const key = id => 'wz_' + String(id).replace(/[^A-Za-z0-9_.~:@+-]/g, '');
+  const r = await one({ text: item.text }); if (r.err) return r.err;
+  await putDoc('chat', key(r.id), Object.assign({}, base, { msgId: r.id, text: item.text, type: 'text' }));
+  if (file && file.url) { const f = await one({ contentUri: file.url }); if (!f.err) await putDoc('chat', key(f.id), Object.assign({}, base, { msgId: f.id, text: '', type: 'document', media_url: file.url, file_name: String(file.name || 'Договор').slice(0, 200) })); }
+  return '';
+}
 // Бот: блоки {id:{type,next,...}}; задание хранит текущий блок; «Прерыватель» ждёт ответа клиента или таймера
 async function runBot(j, d, bot) {
   const jd = j.data, blocks = bot.blocks || {}; let id = jd.block || bot.start, guard = 0, sent = 0;
@@ -308,7 +327,7 @@ async function autoRun() {
     if (jd.kind === 'ai' || jd.kind === 'ainudge') {
       if (Date.now() - t0 > 15000) continue;
       await putDoc('autojob', j.id, Object.assign({}, jd, { status: 'run' }));
-      try { const r = await agent.runJob(j); if (r.status === 'keep') out.done++; else await fin(r.status, r.why ? { why: r.why } : {}); }
+      try { const r = await agent.runJob(j, { send: aiSend }); if (r.status === 'keep') out.done++; else await fin(r.status, r.why ? { why: r.why } : {}); }
       catch (e) { await fin('error', { why: 'ИИ: ' + String(e.message || e).slice(0, 200) }); }
       continue;
     }
@@ -450,7 +469,8 @@ module.exports = async (req, res) => {
       const channel = ['whatsapp', 'telegram', 'max', 'instagram'].includes(b.channel) ? b.channel : 'whatsapp';
       const row = await dealAs(token, b.deal);
       if (!row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
-      const cid = b.to && (b.to === row.data.contact || (row.data.contacts || []).includes(b.to) || (row.data.groups || []).includes(b.to)) ? b.to : row.data.contact;
+      // черновик ИИ — тому, кто написал последним (его контакт может быть дублем, не записанным в сделку)
+      const cid = b.to && (b.to === row.data.contact || (row.data.contacts || []).includes(b.to) || (row.data.groups || []).includes(b.to) || (b.ai && row.data.aiDraft && (row.data.aiDraft.to === b.to || (row.data.aiDraft.items || []).some(i => i.to === b.to)))) ? b.to : row.data.contact;
       const contact = cid ? await getDoc('contacts', cid) : null;
       if (!contact) return res.status(400).json({ error: 'У сделки нет контактного лица.' });
       const st = await settings();
@@ -497,7 +517,7 @@ module.exports = async (req, res) => {
       // Сделка под ИИ: отправили черновик — выполняем его задачу/примечание; любое наше сообщение — ждём ответа и напоминаем
       if (!isGroup && agent.active(row.data)) { try {
         const full = await getDoc('deals', row.id); let wasNudge = false;
-        if (b.ai && full && full.aiDraft) { wasNudge = full.aiDraft.kind === 'nudge'; await agent.applyDraft(row.id, full, user.id, String(full.aiDraft.text || '').trim() !== text); await putDoc('deals', row.id, full); }
+        if (b.ai && b.aiFinal !== false && full && full.aiDraft) { wasNudge = full.aiDraft.kind === 'nudge'; const its = full.aiDraft.items || []; await agent.applyDraft(row.id, full, user.id, String((its.length ? its[its.length - 1].text : full.aiDraft.text) || '').trim() !== text); await putDoc('deals', row.id, full); }
         if (full) await agent.onOutgoing(row.id, full, wasNudge);
       } catch (e) {} }
       return res.json(Object.assign({ ok: true, sent: out }, out[0] || {}));
@@ -512,6 +532,7 @@ module.exports = async (req, res) => {
       if (act === 'off') { d.ai = Object.assign({}, d.ai || {}, { off: true, offAt: now, offBy: user.id, offWhy: 'забрал(а) ' + (me.name || 'сотрудник') }); delete d.aiDraft;
         d.notes = (d.notes || []).concat([{ sys: true, by: user.id, at: now, text: '🤖 Сделку забрали у ИИ' }]);
         const n = await getDoc('autojob', 'aj_ain_' + row.id); if (n && n.status === 'wait') await putDoc('autojob', 'aj_ain_' + row.id, Object.assign({}, n, { status: 'skip', why: 'забрали у ИИ' })); }
+      else if (act === 'on' && !isAdmin(me)) return res.status(403).json({ error: 'Отдать или вернуть сделку ИИ может только руководитель.' });
       else if (act === 'on') { const was = !!d.ai; d.ai = { on: true, since: now, phone: (d.ai && d.ai.phone) || (await agent.config()).phones[0] || '' };
         d.notes = (d.notes || []).concat([{ sys: true, by: user.id, at: now, text: was ? '🤖 Сделку снова ведёт ИИ' : '🤖 Сделку отдали ИИ' }]);
         await putDoc('deals', row.id, d);

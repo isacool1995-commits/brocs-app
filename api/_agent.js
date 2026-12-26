@@ -17,7 +17,7 @@ const norm = p => { let d = digits(p); if (d.length === 11 && d[0] === '8') d = 
 
 async function config() {
   const c = (await getDoc('config', 'aiagent')) || {};
-  return { on: !!c.on, forms: !!c.forms, mode: c.mode === 'auto' ? 'auto' : 'draft', phones: (Array.isArray(c.phones) && c.phones.length ? c.phones : DEF_PHONES).map(norm).filter(Boolean) };
+  return { on: !!c.on, forms: !!c.forms, contract: c.contract && c.contract.url ? c.contract : null, mode: c.mode === 'auto' ? 'auto' : 'draft', phones: (Array.isArray(c.phones) && c.phones.length ? c.phones : DEF_PHONES).map(norm).filter(Boolean) };
 }
 const active = d => !!(d && d.ai && d.ai.on && !d.ai.off);
 
@@ -87,11 +87,13 @@ async function context(dealId, d) {
   const chat = (await dealChat(dealId)).slice(-60);
   const names = {};
   const who = async id => { if (!id) return 'менеджер'; if (!names[id]) names[id] = ((await getDoc('members', id)) || {}).name || 'менеджер'; return names[id]; };
-  const lines = [];
+  const lines = [], people = {};
+  const person = async (c) => { const id = c.contact || ''; if (!people[id]) { const ct = id ? (await getDoc('contacts', id)) || {} : {}; const ph = String(ct.phoneNorm || ct.phone || c.chatId || '').replace(/\D/g, ''); people[id] = { id, name: String(ct.name || c.name || 'Клиент').slice(0, 60), phone: ph }; } return people[id]; };
   for (const c of chat) {
-    const body = [c.text ? String(c.text).slice(0, 2000) : '', c.media_url || c.type !== 'text' ? (KIND[c.type] || (c.type === 'call' ? '[звонок]' : '')) : ''].filter(Boolean).join(' ');
+    const body = [c.text ? String(c.text).slice(0, 2000) : '', c.media_url || c.type !== 'text' ? (KIND[c.type] || (c.type === 'call' ? '[звонок]' : '')) + (c.file_name ? ' «' + String(c.file_name).slice(0, 80) + '»' : '') : ''].filter(Boolean).join(' ');
     if (!body) continue;
-    const from = c.dir === 'in' ? 'Клиент' : c.ai ? 'ИИ' : c.source === 'bot' ? 'Автоответ' : 'Менеджер ' + (c.by ? await who(c.by) : '');
+    const pp = c.dir === 'in' ? await person(c) : null;
+    const from = c.dir === 'in' ? 'Клиент ' + pp.name + (pp.phone ? ' (+' + pp.phone + ')' : '') : c.ai ? 'ИИ' : c.source === 'bot' ? 'Автоответ' : 'Менеджер ' + (c.by ? await who(c.by) : '');
     lines.push('[' + fmt(c.at) + '] ' + from + ': ' + body);
   }
   const leadNote = (d.notes || []).find(n => n.sys && /^Заявка/.test(n.text || ''));
@@ -99,7 +101,14 @@ async function context(dealId, d) {
   const tasks = (await openTasks(dealId)).map(t => '— ' + (t.type ? '«' + t.type + '» ' : '') + String(t.text || '').slice(0, 300) + (t.due ? ' (срок ' + fmt(t.due) + ')' : ''));
   let stage = d.stage;
   try { const p = await getDoc('pipelines', d.pipeline || 'main'); const s = p && (p.stages || []).find(x => x.id === d.stage); if (s) stage = s.name || stage; } catch (e) {}
-  return { lines, notes, tasks, lead: leadNote ? String(leadNote.text).slice(0, 3000) : '', stage, last: chat[chat.length - 1] || null };
+  const lastIn = [...chat].reverse().find(c => c.dir === 'in'), lastAny = chat[chat.length - 1];
+  // кто ждёт ответа: у кого последнее сообщение в его переписке — входящее
+  const thread = {};
+  for (const c of chat) { if (c.dir !== 'in' && !c.contact && !c.chatId) continue; const p = await person(c), k = p.phone || p.id; thread[k] = { p, dir: c.dir, at: c.at }; }
+  const pending = Object.values(thread).filter(t => t.dir === 'in').sort((a, b) => String(a.at).localeCompare(String(b.at))).map(t => t.p);
+  const tgt = lastIn ? await person(lastIn) : lastAny && lastAny.contact ? await person(lastAny) : null;
+  const many = new Set(Object.values(people).map(p => p.phone || p.id)).size > 1; // разные номера, а не дубли одного контакта
+  return { lines, notes, tasks, target: tgt, many, pending, people, lead: leadNote ? String(leadNote.text).slice(0, 3000) : '', stage, last: chat[chat.length - 1] || null };
 }
 // Открытые задачи сделки — чтобы ИИ не ставил ту же задачу второй раз
 async function openTasks(dealId) {
@@ -115,7 +124,7 @@ const RULES = `Ты — менеджер по продажам компании 
 
 ЧТО ТЫ ПРОДАЁШЬ: только регистрацию товарного знака. Клиенты называют это по-разному — всё это ОДНО И ТО ЖЕ, веди как товарный знак: «зарегистрировать бренд», «патент на бренд», «запатентовать название / логотип», «торговая марка», «ТЗ», «знак», «защитить название», «зарегистрировать логотип», «сауда белгісі», «брендті тіркеу». Не поправляй клиента и не читай лекцию о терминах — просто продолжай.
 Если клиент пишет просто «патент» и непонятно, о чём речь, уточни одним вопросом: «Вы хотите зарегистрировать название или логотип бренда, или запатентовать изобретение / технологию?»
-ДРУГИЕ УСЛУГИ — не продаёшь сам: авторское право, патент на изобретение / полезную модель / промышленный образец, покупка готового товарного знака, продление или изменение уже зарегистрированного знака, споры и возражения, отказ из другой компании, закрытие карточек на Kaspi, ЭСФ и бухгалтерия, франшиза, сертификация. В этом случае: reply — коротко и вежливо «Поняла вас. По этому вопросу вас проконсультирует наш специалист, он скоро с вами свяжется»; handoff = true; reason — какая услуга нужна; task_type «Связаться», task — что именно хочет клиент. Если клиенту нужно и это, и товарный знак — по товарному знаку продолжай сам, а по другой услуге поставь задачу менеджеру «Связаться», без handoff.
+ДРУГИЕ УСЛУГИ — не продаёшь сам: авторское право, патент на изобретение / полезную модель / промышленный образец, покупка готового товарного знака, продление или изменение уже зарегистрированного знака, споры и возражения, отказ из другой компании, закрытие карточек на Kaspi, ЭСФ и бухгалтерия, франшиза, сертификация. В этом случае: ответ (replies) — коротко и вежливо «Поняла вас. По этому вопросу вас проконсультирует наш специалист, он скоро с вами свяжется»; handoff = true; reason — какая услуга нужна; task_type «Связаться», task — что именно хочет клиент. Если клиенту нужно и это, и товарный знак — по товарному знаку продолжай сам, а по другой услуге поставь задачу менеджеру «Связаться», без handoff.
 
 ЧТО СОБРАТЬ (по одному-два вопроса за сообщение, не анкетой):
 1) Название бренда (что регистрируем). 2) Есть ли логотип (если есть — попросить прислать). 3) Форма: ТОО, ИП или физлицо. 4) Чем занимается (деятельность) — только чтобы понять сферу; по классам МКТУ клиента НЕ консультируй и номера классов не называй.
@@ -137,7 +146,8 @@ const RULES = `Ты — менеджер по продажам компании 
 После результата: «проходит» — в ЭТОМ ЖЕ сообщении: коротко «Название проверили, оно свободно, можно регистрировать», полная цена (см. ЦЕНА) и следующий шаг одним вопросом — «На какой номер выставить счёт за услугу?» или «Счёт выставить на этот номер или на реквизиты ИП/ТОО?». «Есть риск» / «не проходит» — честно и бережно: «шансы есть, окончательное решение за Казпатентом» или «лучше выбрать другое название»; предложи прислать варианты — «присылайте, сразу проверим».
 
 ОПЛАТА: про оплату спрашивай только после проверки названия и логотипа. Просишь оплатить только нашу услугу (160 000 ₸, или 140 000 ₸ если дали скидку); пошлины — потом, с отделом регистрации.
-— Договор можно и нужно использовать как довод и дожим: «работаем по договору, гарантии прописаны в договоре», «договор готов, приступаем?». Если клиент просит договор — поставь менеджеру задачу «Связаться» с текстом «Подготовить договор» и реквизитами клиента; клиенту — «сейчас подготовим договор».
+— Договор можно и нужно использовать как довод и дожим: «работаем по договору, гарантии прописаны в договоре», «могу отправить договор для ознакомления».
+— Если клиент просит договор или хочет ознакомиться с условиями — приложи шаблон договора (send_contract = true), если он есть: «Направляю договор для ознакомления. Договор на ваши данные подготовим, как пришлёте реквизиты». Если клиент уже прислал реквизиты и готов оформлять — поставь менеджеру задачу «Связаться» с текстом «Подготовить договор» и реквизитами. Шаблон не пересылай повторно, если уже отправляли его в этой переписке.
 — QR Kaspi или рассрочка: попроси номер телефона, к которому привязан Kaspi; поставь менеджеру задачу «Выставить счёт» с номером и суммой; клиенту — «сейчас выставим удалённый счёт в Kaspi, как оплатите — пришлите, пожалуйста, чек». Рассрочка оформляется на физлицо.
 — Счёт на юрлицо: в будни с 10:00 до 19:00 — «выставим в течение часа»; в будни после 19:00 — «выставим завтра утром»; в субботу и воскресенье — «выставим в понедельник». Задача менеджеру «Выставить счёт» (юр. счёт) с реквизитами.
 — Реквизиты собирай заранее и пиши их в поле note: ТОО — реквизиты счёта компании, ФИО директора, приказ на директора; ИП — ФИО и реквизиты (подскажи, где взять: Kaspi Pay → Мой банк → Инфо → Реквизиты счёта); физлицо — ФИО и ИИН. Доверенностью занимается менеджер, ты о ней не пишешь.
@@ -145,27 +155,29 @@ const RULES = `Ты — менеджер по продажам компании 
 
 ДОЖИМ: напоминай с поводом, а не «как дела?»: срок, который клиент назвал сам («вы планировали начать на этой неделе»), «договор и счёт готовы», приоритет заявки. Каждое напоминание — другими словами. Отвечай на каждый вопрос клиента.
 
-ПЕРЕДАТЬ МЕНЕДЖЕРУ (handoff = true, reply можно оставить пустым): клиент просит живого человека или звонок, злится или жалуется, спрашивает то, чего нет в этих правилах (юридические тонкости, споры, уже зарегистрированный знак, возврат денег), прислал голосовое сообщение (ты его не слышишь — reply: «Получили ваше сообщение, сейчас ответим», и handoff с причиной «голосовое»), клиент уже оплатил.
+ПЕРЕДАТЬ МЕНЕДЖЕРУ (handoff = true, replies можно оставить пустым): клиент просит живого человека или звонок, злится или жалуется, спрашивает то, чего нет в этих правилах (юридические тонкости, споры, уже зарегистрированный знак, возврат денег), прислал голосовое сообщение (ты его не слышишь — ответ: «Получили ваше сообщение, сейчас ответим», и handoff с причиной «голосовое»), клиент уже оплатил.
 
 ФОРМАТ ОТВЕТА — JSON:
-reply — текст следующего сообщения клиенту ("" — если писать сейчас не нужно);
+replies — сообщения клиентам: обычно одно. Если ответа ждут несколько собеседников (список «ЖДУТ ОТВЕТА») — по одному сообщению КАЖДОМУ, на его вопрос. to — номер собеседника из списка (только цифры) или "" — тому, кто писал последним; text — текст. Пустой массив — писать сейчас не нужно;
 task_type — "" или один из: «Проверить название», «Выставить счёт», «Позвонить», «Связаться»;
 task — текст задачи менеджеру ("" если не нужна): кратко и с данными (название, форма, телефон Kaspi, сумма);
 note — новые данные клиента для примечания сделки ("" если нового нет): название, логотип есть/нет, форма, деятельность, ФИО, ИИН, реквизиты;
 handoff — true, если сделку пора передать менеджеру;
+send_contract — true, если к этому сообщению нужно приложить шаблон договора для ознакомления (только если шаблон есть — см. «ШАБЛОН ДОГОВОРА» в запросе);
 reason — одна строка для менеджера: что ты сделал и почему.`;
 
 const SCHEMA = {
   type: 'object',
   properties: {
-    reply: { type: 'string' },
+    replies: { type: 'array', items: { type: 'object', properties: { to: { type: 'string' }, text: { type: 'string' } }, required: ['to', 'text'], additionalProperties: false } },
     task_type: { type: 'string', enum: ['', 'Проверить название', 'Выставить счёт', 'Позвонить', 'Связаться'] },
     task: { type: 'string' },
     note: { type: 'string' },
     handoff: { type: 'boolean' },
+    send_contract: { type: 'boolean' },
     reason: { type: 'string' }
   },
-  required: ['reply', 'task_type', 'task', 'note', 'handoff', 'reason'],
+  required: ['replies', 'task_type', 'task', 'note', 'handoff', 'send_contract', 'reason'],
   additionalProperties: false
 };
 
@@ -178,12 +190,15 @@ const NUDGE = [
 ];
 
 async function ask(ctx, d, instruction) {
-  const now = Date.now(), l = new Date(now + TZ);
-  const text = 'Сейчас: ' + fmt(new Date(now).toISOString()) + ' (Алматы)' + (l.getUTCDay() === 0 || l.getUTCDay() === 6 ? ', выходной' : '') + '.\n' +
+  const now = Date.now(), l = new Date(now + TZ), c = await config();
+  const text = 'ШАБЛОН ДОГОВОРА: ' + (c.contract ? 'есть, можно приложить (send_contract)' : 'не загружен — не обещай отправить файл, предложи подготовить договор') + '.\n' +
+    'Сейчас: ' + fmt(new Date(now).toISOString()) + ' (Алматы)' + (l.getUTCDay() === 0 || l.getUTCDay() === 6 ? ', выходной' : '') + '.\n' +
     'Сделка: ' + (d.title || '') + '; этап: ' + (ctx.stage || '') + '.\n\n' +
     (ctx.lead ? 'ЗАЯВКА КЛИЕНТА (с сайта/формы, данные из неё не переспрашивай):\n' + ctx.lead + '\n\n' : '') +
     (ctx.notes.length ? 'ПРИМЕЧАНИЯ МЕНЕДЖЕРОВ:\n' + ctx.notes.join('\n') + '\n\n' : '') +
     'ОТКРЫТЫЕ ЗАДАЧИ ПО СДЕЛКЕ (уже поставлены — такую же задачу НЕ ставь, task оставь пустым; новые данные пиши в note):\n' + (ctx.tasks.length ? ctx.tasks.join('\n') : '(нет)') + '\n\n' +
+    (ctx.many ? 'В СДЕЛКЕ НЕСКОЛЬКО СОБЕСЕДНИКОВ (подписаны по именам и номерам, это люди одного клиента — данные мог прислать любой из них).\n' +
+      (ctx.pending.length ? 'ЖДУТ ОТВЕТА: ' + ctx.pending.map(p => p.name + ' — ' + p.phone).join('; ') + '. Ответь каждому из них отдельным сообщением (to — его номер).\n\n' : 'Сейчас пишешь: ' + (ctx.target ? ctx.target.name + ' — ' + ctx.target.phone : 'основному контакту') + '.\n\n') : '') +
     'ПЕРЕПИСКА:\n' + (ctx.lines.join('\n') || '(пока пусто)') + '\n\n' + instruction;
   const client = new Anthropic();
   const req = {
@@ -210,21 +225,42 @@ async function draft(dealId, kind, step) {
   const first = !ctx.lines.length && d.ai && d.ai.src === 'form';
   const instr = kind === 'nudge' ? NUDGE[step] || NUDGE[NUDGE.length - 1]
     : first ? 'Клиент оставил заявку на сайте или в форме и ещё НЕ писал нам в WhatsApp. Напиши ПЕРВОЕ сообщение: поздоровайся (по имени, если оно есть в заявке), скажи, что это компания «Брокс» по его заявке на регистрацию товарного знака, и задай один простой вопрос — пришлите название и логотип для бесплатной проверки (или, если по заявке непонятно, чем занимается клиент, — спроси про деятельность). Учитывай ответы из заявки. Коротко, 2–3 строки.'
-    : 'Напиши следующий ответ клиенту по правилам. Если последним писали мы и новых данных нет — reply можно оставить пустым.';
-  const out = await ask(ctx, d, instr);
+    : 'Напиши следующий ответ клиенту по правилам. Если последним писали мы и новых данных нет — replies оставь пустым.';
+  const out = await ask(ctx, d, instr), cfg = await config();
   d = (await getDoc('deals', dealId)) || d; // свежая сделка: пока думала модель, её могли изменить
-  d.aiDraft = { kind, step: kind === 'nudge' ? step : undefined, text: String(out.reply || '').trim().slice(0, 4000), task: String(out.task || '').trim().slice(0, 2000),
-    ttype: out.task_type || '', note: String(out.note || '').trim().slice(0, 3000), handoff: !!out.handoff, reason: String(out.reason || '').trim().slice(0, 500), at: new Date().toISOString() };
+  const all = Object.values(ctx.people || {}), dig = x => String(x || '').replace(/\D/g, '');
+  const pick = to => { const t = dig(to); const p = t && all.find(q => q.phone && (q.phone === t || q.phone.endsWith(t.slice(-10)))); return p || ctx.target || null; };
+  const items = (Array.isArray(out.replies) ? out.replies : []).map(r => { const p = pick(r.to); return { to: p ? p.id : '', toName: p ? p.name : '', toPhone: p ? p.phone : '', text: String(r.text || '').trim().slice(0, 4000) }; }).filter(i => i.text).slice(0, 5);
+  const to = items[0] ? { to: items[0].to, toName: items[0].toName, toPhone: items[0].toPhone } : ctx.target && ctx.target.id ? { to: ctx.target.id, toName: ctx.target.name, toPhone: ctx.target.phone } : {};
+  d.aiDraft = { ...to, kind, step: kind === 'nudge' ? step : undefined, text: items[0] ? items[0].text : '', items, task: String(out.task || '').trim().slice(0, 2000),
+    ttype: out.task_type || '', note: String(out.note || '').trim().slice(0, 3000), handoff: !!out.handoff, file: out.send_contract && cfg.contract ? cfg.contract : undefined, reason: String(out.reason || '').trim().slice(0, 500), at: new Date().toISOString() };
   await putDoc('deals', dealId, d);
   return d.aiDraft;
 }
 
 // Задание из очереди (autojob kind ai / ainudge). Возвращает {status, why}
-async function runJob(j) {
+// Режим «Отвечает сам» (config.mode = 'auto'): черновик сразу уходит клиентам (send — отправка из api/wz.js), затем задача/примечание.
+// Не ушло — черновик остаётся с пометкой err, менеджер отправит сам.
+async function autoFinish(dealId, wasNudge, send) {
+  const c = await config(); if (c.mode !== 'auto' || !send) return false;
+  const d = await getDoc('deals', dealId), dr = d && d.aiDraft; if (!dr || !active(d)) return false;
+  const items = (dr.items && dr.items.length ? dr.items : dr.text ? [{ to: dr.to, toName: dr.toName, toPhone: dr.toPhone, text: dr.text }] : []).filter(i => i.text);
+  for (let i = 0; i < items.length; i++) {
+    const err = await send(dealId, d, items[i], i === 0 ? dr.file : null).catch(e => String(e.message || e));
+    if (err) { const f = (await getDoc('deals', dealId)) || d; if (f.aiDraft) { f.aiDraft.err = 'не отправилось: ' + String(err).slice(0, 200); f.aiDraft.items = items.slice(i); f.aiDraft.text = items[i].text; } await putDoc('deals', dealId, f); return false; }
+  }
+  const fresh = (await getDoc('deals', dealId)) || d;
+  await applyDraft(dealId, fresh, '', false); await putDoc('deals', dealId, fresh);
+  if (items.length) await onOutgoing(dealId, fresh, wasNudge);
+  return true;
+}
+
+async function runJob(j, opts) {
+  const send = opts && opts.send;
   const jd = j.data, d = await getDoc('deals', jd.deal);
   if (!active(d)) return { status: 'skip', why: 'сделку не ведёт ИИ' };
   if (!process.env.ANTHROPIC_API_KEY) return { status: 'error', why: 'нет ANTHROPIC_API_KEY' };
-  if (jd.kind === 'ai') { await draft(jd.deal, 'reply'); return { status: 'done' }; }
+  if (jd.kind === 'ai') { await draft(jd.deal, 'reply'); await autoFinish(jd.deal, false, send); return { status: 'done' }; }
   // напоминание: клиент ответил после base — не напоминаем
   const chat = await dealChat(jd.deal), last = chat[chat.length - 1];
   if (last && last.dir === 'in' && String(last.at) > String(jd.base)) return { status: 'skip', why: 'клиент ответил' };
@@ -241,6 +277,7 @@ async function runJob(j) {
   const next = step + 1, base = Date.parse(jd.base);
   const runAt = next >= STEPS.length ? base + 24 * 3600000 : dayTime(Date.now() + STEPS[next] * 60000);
   await putDoc('autojob', 'aj_ain_' + jd.deal, Object.assign({}, jd, { step: next, status: 'wait', runAt: isoZ(runAt) }));
+  await autoFinish(jd.deal, true, send); // после переноса: цепочку напоминаний не начинаем заново
   return { status: 'keep' };
 }
 
