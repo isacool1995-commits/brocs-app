@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const { configured } = require('./_sb');
 const { notifyDeal } = require('./_push');
-const { bumpUnread, CHANNELS, ourNumbers, isOur, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc } = require('./_chat');
+const { bumpUnread, CHANNELS, ourNumbers, isOur, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, dealForClient, firstStage, newDealOwner, newId, sb, getDoc, putDoc } = require('./_chat');
 
 const SECRET = process.env.PROFITBOT_WEBHOOK_SECRET || '';
 
@@ -53,9 +53,11 @@ async function onMessage(ev) {
   if (phone && !cdata.phoneNorm) cdata.phoneNorm = phone;
   await putDoc('contacts', contact.id, cdata);
 
-  let deal = await openDealFor(contact.id);
-  if (!deal && dir === 'out') deal = await lastDealFor(contact.id); // написали клиенту без открытой сделки — в его последнюю, как в amoCRM
-  if (!deal && dir === 'in') deal = await closedDealFor(contact.id, CHANNELS[channel], now);
+  // Открытая сделка — у этого контакта или у любого контакта с тем же номером (дубли); новую создаём, только если номера в CRM нет вообще
+  const fc = await dealForClient(contact.id, phone, channel, chatId);
+  let deal = fc.deal;
+  if (!deal && dir === 'out') deal = await lastDealFor(fc.other || contact.id); // написали клиенту без открытой сделки — в его последнюю, как в amoCRM
+  if (!deal && dir === 'in') deal = await closedDealFor(fc.other || contact.id, CHANNELS[channel], now);
   let dist = null;
   if (!deal) {
     dist = dir === 'in' ? await require('./_dist').distLead((ev.message && ev.message.text) || ev.text || '', 'main') : null;

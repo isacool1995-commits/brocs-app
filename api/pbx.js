@@ -1,7 +1,7 @@
 // Телефония onlinePBX: звонок по клику из сделки, история звонков в ленте сделки, записи разговоров и вебхук.
 // Документация API: https://api.onlinepbx.ru (сервер запросов api2.onlinepbx.ru, тело x-www-form-urlencoded).
 const { URL_, ANON, sb, caller, getDoc, putDoc, body, configured, isAdmin } = require('./_sb');
-const { bumpUnread, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newId } = require('./_chat');
+const { bumpUnread, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, dealForClient, firstStage, newId } = require("./_chat");
 const { notifyDeal } = require('./_push');
 const { distLead } = require('./_dist');
 const { applySource } = require('./_source');
@@ -78,7 +78,10 @@ async function saveCall(c, exts, opt) {
     contact = cd ? { id: dialDeal.contact, data: cd } : await findContact('phone', phone, '');
   } else {
     contact = await findContact('phone', phone, '');
-    deal = contact ? await openDealFor(contact.id) : null;
+    // открытая сделка — у этого контакта или у любого контакта с тем же номером (дубли)
+    const fc = contact ? await dealForClient(contact.id, phone, '', '') : { deal: null, other: '' };
+    deal = fc.deal;
+    if (contact && fc.other) contact = { id: fc.other, data: (await getDoc('contacts', fc.other)) || contact.data };
     if (!deal && contact && dir === 'out') deal = await lastDealFor(contact.id); // исходящий клиенту без открытой сделки — в его последнюю
     // Входящий от клиента без открытой сделки — как с сообщениями: в его последнюю сделку (закрытая остаётся закрытой, «Холодную» возвращаем в работу).
     // Только свежие звонки двигают «Холодную»; старые, догруженные из журнала АТС, просто ложатся в последнюю сделку — без дубля.

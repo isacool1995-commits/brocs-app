@@ -2,7 +2,7 @@
 // hook — вебхук Wazzup (сообщения и статусы), send — отправка из сделки, setup — каналы и адрес вебхука (администратор).
 const crypto = require('crypto');
 const { URL_, ANON, SRV, caller, getDoc, putDoc, body, configured, isAdmin, sb } = require('./_sb');
-const { bumpUnread, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId } = require('./_chat');
+const { bumpUnread, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, dealForClient, firstStage, newDealOwner, newId } = require('./_chat');
 const { notifyDeal } = require('./_push');
 const { distLead, distReassign } = require('./_dist');
 const { applySource } = require('./_source');
@@ -110,9 +110,11 @@ async function onMessage(m, st) {
   const cdata = Object.assign({}, contact.data, { ['chat_' + channel]: chatId, ['wzch_' + channel]: m.channelId });
   if (phone && !cdata.phoneNorm) cdata.phoneNorm = phone;
   await putDoc('contacts', contact.id, cdata);
-  let deal = await openDealFor(contact.id);
-  if (!deal && dir === 'out') deal = await lastDealFor(contact.id); // написали клиенту без открытой сделки — в его последнюю, как в amoCRM
-  if (!deal && dir === 'in') deal = await closedDealFor(contact.id, NAMES[channel] || channel, now);
+  // Открытая сделка — у этого контакта или у любого контакта с тем же номером (дубли); новую сделку создаём, только если номера в CRM нет вообще
+  const fc = await dealForClient(contact.id, phone, channel, chatId);
+  let deal = fc.deal;
+  if (!deal && dir === 'out') deal = await lastDealFor(fc.other || contact.id); // написали клиенту без открытой сделки — в его последнюю, как в amoCRM
+  if (!deal && dir === 'in') deal = await closedDealFor(fc.other || contact.id, NAMES[channel] || channel, now);
   let dist = null;
   const created = !deal;
   if (!deal) {

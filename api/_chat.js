@@ -15,7 +15,8 @@ async function findContact(channel, phone, chatId) {
   if (phone) ors.push('data->>phoneNorm.eq.' + phone, 'data->>phone.eq.' + phone, 'data->>phone.eq.%2B' + phone);
   if (chatId) ors.push('data->>chat_' + channel + '.eq.' + encodeURIComponent('"' + chatId + '"'));
   if (!ors.length) return null;
-  const r = await sb('/rest/v1/docs?col=eq.contacts&select=id,data&limit=10&or=(' + ors.join(',') + ')');
+  // До 50 контактов с этим номером: при 10 нужный (с открытой сделкой) мог не попасть в выборку, и сообщение уходило в чужую закрытую сделку
+  const r = await sb('/rest/v1/docs?col=eq.contacts&select=id,data&limit=50&or=(' + ors.join(',') + ')');
   // Ошибка базы — не «контакта нет»: иначе создался бы дубль. Вебхук ответит ошибкой, и сервис пришлёт событие ещё раз.
   if (!r.ok || !Array.isArray(r.body)) throw new Error('Поиск контакта не удался: ' + r.status);
   // Второй, третий номер клиента (из amoCRM у контакта бывает несколько телефонов): справочник col='phone', id — номер
@@ -72,6 +73,39 @@ async function lastDealFor(contactId, except) {
   return rows[0] ? { id: rows[0].id, data: rows[0].data } : null;
 }
 
+// Сделки по номеру телефона среди ВСЕХ контактов с этим номером (дубли из amoCRM, ручные, «Телефонный звонок от …»):
+// у найденного контакта сделки может не быть, а у его дубля — есть. Возвращает { open, contact }:
+// open — самая свежая открытая сделка; contact — контакт с самой свежей сделкой (для закрытых и «последней»).
+async function phoneDeals(phone, channel, chatId) {
+  const ors = [];
+  if (phone) ors.push('data->>phoneNorm.eq.' + phone, 'data->>phone.eq.' + phone, 'data->>phone.eq.%2B' + phone, 'data->>phone.eq.8' + phone.slice(1));
+  if (chatId && channel) ors.push('data->>chat_' + channel + '.eq.' + encodeURIComponent('"' + chatId + '"'));
+  if (!ors.length) return null;
+  const r = await sb('/rest/v1/docs?col=eq.contacts&select=id&limit=300&or=(' + ors.join(',') + ')');
+  let ids = Array.isArray(r.body) ? r.body.map(x => x.id) : [];
+  if (phone) { const idx = await getDoc('phone', phone); if (idx && Array.isArray(idx.contacts)) ids = ids.concat(idx.contacts); }
+  ids = [...new Set(ids.filter(Boolean))];
+  if (!ids.length) return null;
+  const rows = [];
+  for (let i = 0; i < ids.length; i += 40) {
+    const d = await sb('/rest/v1/docs?col=eq.deals&select=id,data&data->>contact=in.(' + ids.slice(i, i + 40).map(encodeURIComponent).join(',') + ')');
+    if (Array.isArray(d.body)) rows.push(...d.body.filter(x => x.data));
+  }
+  rows.sort((a, b) => String(b.data.updatedAt || '').localeCompare(String(a.data.updatedAt || '')));
+  const open = rows.find(x => x.data.stage !== 'won' && x.data.stage !== 'lost');
+  return { open: open ? { id: open.id, data: open.data } : null, contact: rows[0] ? rows[0].data.contact : '' };
+}
+// Открытая сделка клиента: сначала у этого контакта, потом у любого контакта с тем же номером. Без сделок у контакта —
+// other: контакт-дубль с самой свежей сделкой, чтобы сообщение легло в его закрытую сделку, а не в новую.
+async function dealForClient(contactId, phone, channel, chatId) {
+  const own = await openDealFor(contactId);
+  if (own) return { deal: own, other: '' };
+  const p = await phoneDeals(phone, channel, chatId).catch(() => null);
+  if (p && p.open) return { deal: p.open, other: '' };
+  const mine = await lastDealFor(contactId).catch(() => null);
+  return { deal: null, other: !mine && p && p.contact && p.contact !== contactId ? p.contact : '' };
+}
+
 // Клиент написал или позвонил, а открытой сделки нет — новую не создаём, берём его последнюю сделку:
 // успешно реализованная и нереализованная остаются где были (сообщение и уведомление — её ответственному),
 // «Холодная» возвращается в первый этап своей воронки с прежним ответственным.
@@ -124,4 +158,4 @@ async function ourNumbers() {
 }
 const isOur = (list, phone) => !list.length || list.includes(normPhone(phone));
 
-module.exports = { bumpUnread, CHANNELS, ourNumbers, isOur, digits, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, firstStage, newDealOwner, newId, sb, getDoc, putDoc };
+module.exports = { bumpUnread, CHANNELS, ourNumbers, isOur, digits, normPhone, findContact, openDealFor, lastDealFor, closedDealFor, phoneDeals, dealForClient, firstStage, newDealOwner, newId, sb, getDoc, putDoc };
