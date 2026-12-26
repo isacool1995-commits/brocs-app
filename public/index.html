@@ -528,6 +528,15 @@ label.f,div.f{display:flex;flex-direction:column;gap:5px;font-size:12px;font-wei
 
 .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:2px 9px;border-radius:99px;background:var(--surface-2);color:var(--fg);white-space:nowrap}
 .pill.ok{background:var(--ok-soft);color:var(--ok)}
+.pill.ai{background:#EEEDFE;color:#3C3489}
+.ai-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0 4px;padding:8px 10px;border-radius:10px;background:#EEEDFE;color:#3C3489;font-size:13px}
+.ai-bar b{font-weight:800}.ai-bar .grow{flex:1}
+.ai-draft{margin:6px 0 10px;padding:10px 12px;border:1.5px dashed #7F77DD;border-radius:12px;background:#F6F5FF;color:var(--fg)}
+.ai-draft .ai-h{font-size:12.5px;color:#3C3489;margin-bottom:6px}.ai-draft .ai-h b{font-weight:800}
+.ai-draft textarea{width:100%;min-height:76px;resize:vertical;font:inherit;font-size:14px}
+.ai-draft .ai-x{font-size:12.5px;color:var(--muted);margin-top:6px;line-height:1.5}
+.ai-draft .crow{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+:root[data-theme="dark"] .pill.ai{background:#3C3489;color:#EEEDFE}:root[data-theme="dark"] .ai-bar{background:#26215C;color:#CECBF6}:root[data-theme="dark"] .ai-draft{background:#1c1a33;border-color:#534AB7}:root[data-theme="dark"] .ai-draft .ai-h{color:#CECBF6}
 .pill.bad{background:var(--bad-soft);color:var(--bad)}
 .pill.warn{background:var(--warn-soft);color:var(--warn)}
 .wa-st{text-decoration:none}.wa-st em{font-style:normal}
@@ -2214,7 +2223,7 @@ const emptyBox=(t,s)=>'<div class="empty"><b>'+t+'</b>'+s+'</div>';
 
 function nextTask(dealId){ if(!VIS._nt){ const m={}; vis('tasks').forEach(t=>{ if(t.done||!t.deal) return; const c=m[t.deal]; if(!c||(t.due||'9')<(c.due||'9')) m[t.deal]=t }); VIS._nt=m } return VIS._nt[dealId] }
 function dealRow(d){ const st=stageOf(d.stage), c=S.contacts[d.contact];
-  return '<div class="row" data-a="open-deal" data-id="'+esc(d.id)+'">'+avatar(d.owner,'sm')+'<div class="grow"><div class="t">'+esc(d.title)+'</div><div class="m">'+esc([c&&c.name,rub(d.budget)].filter(Boolean).join(' · '))+'</div></div><span class="pill '+(d.stage===WON?'ok':d.stage===LOST?'bad':'')+'"><i style="background:'+st.color+'"></i>'+esc(st.name)+'</span></div>' }
+  return '<div class="row" data-a="open-deal" data-id="'+esc(d.id)+'">'+avatar(d.owner,'sm')+'<div class="grow"><div class="t">'+esc(d.title)+aiPill(d)+'</div><div class="m">'+esc([c&&c.name,rub(d.budget)].filter(Boolean).join(' · '))+'</div></div><span class="pill '+(d.stage===WON?'ok':d.stage===LOST?'bad':'')+'"><i style="background:'+st.color+'"></i>'+esc(st.name)+'</span></div>' }
 function taskRow(t){ const b=bucket(t), d=S.deals[t.deal];
   return '<div class="row'+(t.done?' done':'')+'" data-a="open-task" data-id="'+esc(t.id)+'"><button class="chk" role="checkbox" aria-checked="'+(!!t.done)+'" aria-label="Выполнено" data-a="toggle-task" data-id="'+esc(t.id)+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5"><path d="m5 12 5 5 9-10"/></svg></button><div class="grow"><div class="t">'+esc(t.text||'Без названия')+'</div><div class="m">'+esc(t.type?ttl(t.type):'')+(d?' · <button type="button" class="tdeal" data-a="open-deal" data-id="'+esc(t.deal)+'" title="Открыть сделку">'+esc(d.title||'Сделка')+'</button>':'')+' · '+esc(memberName(t.owner))+'</div></div><span class="due num'+(b==='overdue'?' bad':'')+'">'+esc(t.due?fmtDate(t.due,true):'Без срока')+'</span></div>' }
 
@@ -2576,12 +2585,32 @@ function taskMark(nt){ if(!nt) return '<span class="tmark none" title="У сде
   if(due>=dayStart(1)) return '<span class="tmark" title="'+tip+'"><i class="dot ok"></i></span>';
   const days=Math.round((t0-d0)/864e5);
   return '<span class="tmark bad" title="'+tip+'">'+(days>0?'<b class="num">'+days+'дн</b>':'')+'<i class="dot bad"></i></span>' }
+// ИИ-продавец: сделку ведёт ИИ (d.ai), черновик ответа (d.aiDraft)
+const aiOn=d=>!!(d&&d.ai&&d.ai.on&&!d.ai.off);
+const aiPill=d=>aiOn(d)?' <span class="pill ai" title="Сделку ведёт ИИ'+(d.aiDraft?' · есть черновик ответа':'')+'">🤖 ИИ'+(d.aiDraft?' ✎':'')+'</span>':'';
+// Внизу ленты сделки: плашка «Сделку ведёт ИИ» и черновик ответа с кнопками
+function aiFeedHtml(o,d){ const ok=can('deals','edit',d), busy=o.aiBusy;
+  if(!d.ai) return isBoss()?'<div class="ai-bar"><span>Эту сделку ведёт менеджер</span><span class="grow"></span><button type="button" class="btn sm" data-a="ai-act" data-act="on"'+(busy?' disabled':'')+'>🤖 Отдать сделку ИИ</button></div>':'';
+  if(!aiOn(d)) return '<div class="ai-bar"><span>🤖 ИИ отключён'+(d.ai.offWhy?' · '+esc(d.ai.offWhy):'')+'</span><span class="grow"></span>'+(ok?'<button type="button" class="btn sm" data-a="ai-act" data-act="on">Вернуть ИИ</button>':'')+'</div>';
+  let h='<div class="ai-bar"><b>🤖 Сделку ведёт ИИ</b><span>черновики: отправляет менеджер</span><span class="grow"></span>'+(ok?'<button type="button" class="btn sm" data-a="ai-act" data-act="regen"'+(busy?' disabled':'')+'>'+(busy==='regen'?'ИИ думает…':'✨ Новый черновик')+'</button><button type="button" class="btn sm" data-a="ai-act" data-act="off"'+(busy?' disabled':'')+'>Забрать у ИИ</button>':'')+'</div>';
+  const dr=d.aiDraft; if(!dr) return h;
+  const kind=dr.kind==='nudge'?'напоминание '+((Number(dr.step)||0)+1)+' из 5':'ответ клиенту', val=o.aiEditAt===dr.at&&o.aiEdit!=null?o.aiEdit:dr.text;
+  h+='<div class="ai-draft"><div class="ai-h"><b>Черновик ИИ</b> · '+esc(kind)+' · '+esc(fmtTime(dr.at))+(dr.reason?' · '+esc(dr.reason):'')+'</div>'+
+    (dr.text?'<textarea class="inp" id="aiDraftText" data-at="'+esc(dr.at)+'" aria-label="Черновик ответа клиенту">'+esc(val)+'</textarea>':'<div class="ai-x">ИИ считает, что клиенту сейчас писать не нужно.</div>');
+  const x=[]; if(dr.task) x.push('➕ задача'+(dr.ttype?' «'+esc(dr.ttype)+'»':'')+': '+esc(dr.task)); if(dr.note) x.push('📝 в примечание: '+esc(dr.note)); if(dr.handoff) x.push('👤 передать сделку менеджеру');
+  if(x.length) h+='<div class="ai-x">'+(dr.text?'После отправки: ':'')+x.join('<br>')+'</div>';
+  if(ok) h+='<div class="crow">'+(dr.text?'<button type="button" class="btn sm primary" data-a="ai-send"'+(busy?' disabled':'')+'>'+(busy==='send'?'Отправляем…':'Отправить клиенту')+'</button>':x.length?'<button type="button" class="btn sm primary" data-a="ai-act" data-act="apply"'+(busy?' disabled':'')+'>Выполнить</button>':'')+'<button type="button" class="btn sm ghost" data-a="ai-act" data-act="drop"'+(busy?' disabled':'')+'>Удалить черновик</button></div>';
+  return h+'</div>' }
+async function aiApi(payload){ const {data:{session}}=await sb.auth.getSession(); let r;
+  try{ r=await fetch('/api/wz?a=ai-act',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(session?session.access_token:'')},body:JSON.stringify(payload)}) }catch(e){ throw new Error('Нет связи с сервером. Проверьте интернет.') }
+  let j={}; try{ j=await r.json() }catch(e){} if(!r.ok) throw new Error(j.error||'Сервер не ответил. Повторите.'); return j }
+document.addEventListener('input',e=>{ if(e.target&&e.target.id==='aiDraftText'&&S.overlay){ S.overlay.aiEdit=e.target.value; S.overlay.aiEditAt=e.target.dataset.at } });
 function card(d){ const c=S.contacts[d.contact], co=S.companies[d.company], nt=nextTask(d.id), hd=cardHide(), on=k=>!hd.includes(k);
   // Как в amoCRM: имя клиента и дата, название сделки, бюджет и теги — каждое в одну строку; задача — точка справа.
   const dot=taskMark(nt);
   const who=[c&&c.name,co&&co.name].filter(Boolean).join(' · '), tags=d.tags||[];
   return '<article class="card'+(S.bulk&&S.bulk.has(d.id)?' sel':'')+'" draggable="'+(!S.bulk&&can('deals','edit',d))+'" data-id="'+esc(d.id)+'" data-a="open-deal" tabindex="0" title="'+esc(d.title)+'">'+
-    '<div class="ct"><span class="cl">'+(on('client')&&who?esc(who):'')+(myUnread(d)>0?' <span class="pill ok">💬 '+myUnread(d)+'</span>':'')+'</span>'+(on('date')?'<time class="num">'+esc(fmtDate(d.createdAt))+'</time>':'')+'</div>'+
+    '<div class="ct"><span class="cl">'+(on('client')&&who?esc(who):'')+(myUnread(d)>0?' <span class="pill ok">💬 '+myUnread(d)+'</span>':'')+aiPill(d)+'</span>'+(on('date')?'<time class="num">'+esc(fmtDate(d.createdAt))+'</time>':'')+'</div>'+
     '<a class="t js-link" draggable="false" href="'+recHref('deal',d.id)+'">'+esc(d.title)+'</a>'+
     (on('phone')&&c&&c.phone?'<div class="m num">'+esc(c.phone)+'</div>':'')+(on('msg')&&d.lastMsgAt?'<div class="m">💬 '+esc(fmtDate(d.lastMsgAt,true))+'</div>':'')+
     '<div class="bt">'+(on('budget')?'<span class="num" style="font-size:12.5px;color:var(--muted)">'+rub(d.budget)+'</span>':'')+(on('pay')&&co&&co.pay?'<span class="tag">'+esc(co.pay)+'</span>':'')+(on('tags')?tags.slice(0,2).map(t=>tagHtml(t)).join('')+(tags.length>2?'<span class="tag-more">+'+(tags.length-2)+'</span>':''):'')+(on('task')?dot:'')+(on('owner')?'':'')+'</div></article>' }
@@ -3912,6 +3941,11 @@ document.addEventListener('keydown',e=>{ if(e.target&&e.target.id==='aiQ'&&e.key
   if(e.target&&e.target.id==='integ-name'&&e.key==='Enter'){ e.preventDefault(); const b=document.querySelector('[data-a="integ-add"]'); if(b&&!b.disabled) b.click() } });
 function vSetAi(){ const K=S.kb||{}; if(!K.loaded&&!K.loading){ K.loading=true; S.kb=K; apiAi('list').then(j=>{ S.kb={loaded:true,items:j.items,key:j.key}; render(true) }).catch(e=>{ S.kb={loaded:true,items:[],err:e.message}; render(true) }) }
   let h='<div class="vh"><h1>ИИ-помощник</h1></div>';
+  // ИИ-продавец: ведёт новые заявки WhatsApp на выбранных номерах; пока режим черновиков
+  const ag=(S.config&&S.config.aiagent)||{}, agPh=(Array.isArray(ag.phones)&&ag.phones.length?ag.phones:['77075875134']).map(p=>fmtPhone(normPhone(p))).join(', ');
+  h+='<section class="panel"><header><h2>🤖 ИИ-продавец в WhatsApp</h2><span class="pill '+(ag.on?'ai':'')+'">'+(ag.on?'включён':'выключен')+'</span></header><div class="permx" style="border-top:0">'+
+    '<p class="set-hint" style="margin:0">Новые заявки, которые пишут на номер <b>'+esc(agPh)+'</b>, ведёт ИИ. Сейчас режим <b>черновиков</b>: ИИ пишет ответ в сделку, менеджер проверяет и нажимает «Отправить клиенту». Сам ИИ клиентам ничего не отправляет. Напоминания молчащему клиенту ИИ тоже готовит черновиками: через 20, 40, 60 минут, через 3 и 6 часов (с 10:00 до 21:00), через сутки — задача менеджеру «Позвонить».</p>'+
+    (isBoss()?'<label class="crow" style="gap:8px"><input type="checkbox" data-a="aiagent-on"'+(ag.on?' checked':'')+'> ИИ ведёт новые заявки на этом номере (черновики)</label>':'')+'</div></section>';
   h+='<p class="notice" style="margin:0">Помощник — кнопка «✨ Помощник» справа внизу. Он отвечает только по материалам ниже и не берёт информацию из интернета. Если ответа в материалах нет, он так и скажет. Сотрудники видят только ответы, а сами материалы — только руководитель.</p>';
   if(K.loaded&&!K.key) h+='<p class="notice warn" style="margin:0">Помощник ещё не подключён: добавьте в Vercel переменную <b>ANTHROPIC_API_KEY</b> (ключ из console.anthropic.com) и сделайте Redeploy. Сюда ключ не вписывайте.</p>';
   if(K.err) h+='<p class="notice warn" style="margin:0">'+esc(K.err)+'</p>';
@@ -4399,7 +4433,7 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
         :(c.type==='image'||c.type==='photo'||/\.(jpe?g|png|gif|webp|bmp|heic)(\?|$)/i.test(c.media_url||''))?'<div><img class="m-img" data-a="img-view" data-src="'+mu+'" src="'+mu+'" loading="lazy" alt="Фото" title="Открыть"></div>'
         :c.type==='video'?'<div><video class="m-vid" controls preload="none" src="'+mu+'"></video></div>'
         :'<div><a href="'+mu+'" target="_blank" rel="noopener">📎 '+esc(c.file_name||'Файл')+'</a></div>';
-      const who=c.dir==='in'?'':(c.source==='amo'&&c.amoBy?c.amoBy:c.source==='crm'?memberName(c.by):c.source==='phone'?'с телефона':c.source==='amo'?'из amoCRM':'менеджер');
+      const who=c.dir==='in'?'':(c.ai?'🤖 ИИ · одобрил(а) '+memberName(c.aiBy||c.by):c.source==='amo'&&c.amoBy?c.amoBy:c.source==='crm'?memberName(c.by):c.source==='phone'?'с телефона':c.source==='amo'?'из amoCRM':'менеджер');
       const ini=String(c.dir==='in'?(c.name||(S.contacts[c.contact]||{}).name||clientName(d)):(who||'М')).trim().charAt(0).toUpperCase()||'•';
       // Сменился наш номер — заголовок, как «[WA] 77059525587» в amoCRM
       const cl=msgClient(c,d), lineKey=c.channel+'|'+(c.from||'')+'|'+cl.phone;
@@ -4429,10 +4463,12 @@ function renderDealLive(forceBottom){ const o=S.overlay; if(!o||o.isNew) return;
     '<div class="mt">'+esc([p.by,p.at?fmtDate(p.at,true):'',p.pinBy?'закрепил(а) '+memberName(p.pinBy):'',p.editBy?'изменил(а) '+memberName(p.editBy):''].filter(Boolean).join(' · '))+' <button type="button" class="nt-act" data-a="pin-edit" data-i="'+i+'" title="Изменить закреплённое">✏ Редактировать</button><button type="button" class="nt-act del" data-a="pin-del" data-i="'+i+'" title="Удалить из закреплённых">🗑 Удалить</button></div></div>').join('')+'</details><div class="pin-split" role="separator" aria-orientation="horizontal" title="Потяните вверх или вниз"></div>':'';
     if(pb.__h!==ph&&![...pb.querySelectorAll('audio,video')].some(m=>!m.paused&&!m.ended)&&!(o.pinEdit!=null&&$('#pinEdText')&&!o.pinForce)){ pb.innerHTML=ph; pb.__h=ph; o.pinForce=false; if(o.pinEdit!=null) attDraw('pinEd'); const t=$('#pinEdText'); if(t&&document.activeElement!==t){ t.focus(); t.selectionStart=t.value.length } } }
   if(o.noteEdit&&$('#noteEdText')&&!o.noteForce) return; o.noteForce=false;
+  if(document.activeElement&&document.activeElement.id==='aiDraftText'&&!o.aiForce) return; o.aiForce=false; // правят черновик ИИ — не перерисовываем
   if(o.taskOpen&&document.querySelector('#feed .tk-edit')&&!o.feedForce&&!o.dockForce) return; o.feedForce=false; o.dockForce=false;
   // пока играет аудио или видео — ленту не перерисовываем (иначе плеер пересоздаётся и запись сбрасывается); обновим, когда остановят
   const playing=[...document.querySelectorAll('#feed audio,#feed video,#pinBox audio,#pinBox video')].some(m=>!m.paused&&!m.ended);
   if(playing){ o.feedPending=true; return } o.feedPending=false;
+  h+=aiFeedHtml(o,d);
   const fh=h||(o.waOnly?emptyBox('Переписки в WhatsApp пока нет','Напишите клиенту — сообщение уйдёт с выбранного номера.'):'')||emptyBox('Переписки пока нет','Напишите клиенту в WhatsApp или добавьте примечание. Всё сохранится здесь, и команда это увидит.');
   if(feed.__h===fh){ if(forceBottom) wrap.scrollTop=wrap.scrollHeight; return } feed.__h=fh;
   feed.innerHTML=fh; recRestore(); if(o.noteEdit) attDraw('noteEd');
@@ -5127,6 +5163,18 @@ const A={
       const i=l.findIndex(x=>x.id===t.id); if(i<0) l.push(t); else l[i]=t;
       if(await saveConfig('templates',{list:l})){ toast(o.isNew?'Шаблон создан':'Сохранено'); closeOverlay(); render(true) } }
     catch(e){ toast(e.message); el.disabled=false; el.textContent=o.isNew?'Создать':'Сохранить' } },
+  'aiagent-on':async el=>{ const on=!!el.checked; if(await saveConfig('aiagent',{on,mode:'draft',phones:((S.config&&S.config.aiagent&&S.config.aiagent.phones)||['77075875134'])})) toast(on?'ИИ-продавец включён: черновики для новых заявок':'ИИ-продавец выключен'); render(true) },
+  // ИИ-продавец: забрать / вернуть, новый черновик, удалить, выполнить без отправки
+  'ai-act':async el=>{ const o=S.overlay, act=el.dataset.act; if(!o||o.aiBusy) return; if(!sb){ toast('Работает только на сайте'); return }
+    o.aiBusy=act; o.aiForce=true; renderDealLive();
+    try{ await aiApi({deal:o.id,act}); if(act!=='on'&&act!=='off') o.aiEdit=null;
+      toast({off:'Сделку забрали у ИИ',on:'Сделку снова ведёт ИИ',regen:'Новый черновик готов',drop:'Черновик удалён',apply:'Выполнено'}[act]||'Готово') }
+    catch(e){ toast(e.message) } o.aiBusy=null; o.aiForce=true; renderDealLive() },
+  'ai-send':async()=>{ const o=S.overlay, d=o&&S.deals[o.id], t=$('#aiDraftText'); if(!d||!d.aiDraft||o.aiBusy) return;
+    const v=(t?t.value:d.aiDraft.text||'').trim(); if(!v){ toast('Черновик пустой'); return } if(!sb){ toast('Отправка работает только на сайте'); return }
+    o.aiBusy='send'; o.aiForce=true; renderDealLive();
+    try{ const j=await apiChat({deal:o.id,channel:'whatsapp',from:(d.ai&&d.ai.phone)||'',to:'',text:v,ai:true}); (j.sent||[{id:j.id,data:j.data}]).forEach(x=>{ if(x.id) S.chat[x.id]=x.data }); o.aiEdit=null; toast('Отправлено клиенту') }
+    catch(e){ toast(e.message) } o.aiBusy=null; o.aiForce=true; renderDealLive(true) },
   'wa-send':async(el,e)=>{ const t=$('#waText'), v=t.value.trim(), d=S.deals[S.overlay.id];
     if(!waTarget(d).phone){ e.preventDefault(); toast('Добавьте телефон контактному лицу или клиенту'); return }
     if(!v){ e.preventDefault(); toast('Напишите сообщение или выберите шаблон'); t.focus(); return }

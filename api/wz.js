@@ -6,6 +6,7 @@ const { bumpUnread, normPhone, findContact, openDealFor, lastDealFor, closedDeal
 const { notifyDeal } = require('./_push');
 const { distLead, distReassign } = require('./_dist');
 const { applySource } = require('./_source');
+const agent = require('./_agent');
 
 const API = 'https://api.wazzup24.com/v3/';
 const KEY = process.env.WAZZUP_API_KEY || '';
@@ -113,6 +114,7 @@ async function onMessage(m, st) {
   if (!deal && dir === 'out') deal = await lastDealFor(contact.id); // написали клиенту без открытой сделки — в его последнюю, как в amoCRM
   if (!deal && dir === 'in') deal = await closedDealFor(contact.id, NAMES[channel] || channel, now);
   let dist = null;
+  const created = !deal;
   if (!deal) {
     dist = dir === 'in' ? await distLead(m.text, 'main') : null;
     const owner = dist ? dist.owner : await newDealOwner();
@@ -128,12 +130,14 @@ async function onMessage(m, st) {
     if (dir === 'in') { const src = await applySource(deal.data, { kind: 'wa', wa: (st.channels.find(c => c.id === m.channelId) || {}).phone }); if (src) deal.data.notes = (deal.data.notes || []).concat([{ sys: true, by: '', at: new Date().toISOString(), text: '«Источник»: ' + src + ' — автоматически' }]); }
   }
   const ddata = Object.assign({}, deal.data, { updatedAt: new Date().toISOString(), lastMsgAt: now });
+  const chInfo = st.channels.find(c => c.id === m.channelId) || {};
+  // Новая заявка на номер ИИ (или первый ответ на автоприветствие) — сделку ведёт ИИ
+  if (dir === 'in' && channel === 'whatsapp' && (created || ddata.distWait)) await agent.maybeStart(ddata, chInfo.phone).catch(() => false);
   if (dir === 'in' && !dist && ddata.distWait) dist = await distOnReply(ddata, m, st).catch(() => null);
   if (dir === 'in' && !dist) await distReassign(deal.id, ddata, m.text).catch(() => false);
   if (dir === 'in') bumpUnread(ddata);
   await putDoc('deals', deal.id, ddata);
   if (channel === 'whatsapp') await wzContacts([await wzContactRow(contact.id, cdata, ddata.owner, deal.id)]).then(() => wzDealRow(deal.id, ddata, contact.id)).then(x => wzDeals([x])).catch(() => {});
-  const chInfo = st.channels.find(c => c.id === m.channelId) || {};
   const typeMap = { image: 'image', video: 'video', audio: 'voice', document: 'document' };
   await putDoc('chat', id, {
     deal: deal.id, contact: contact.id, owner: ddata.owner || '', channel, dir,
@@ -143,6 +147,8 @@ async function onMessage(m, st) {
     by: '', msgId: m.messageId, status: dir === 'in' ? '' : (m.status || 'sent'), provider: 'wazzup', at: now
   });
   if (dir === 'in') await autoOnMessage(deal.id, ddata, m.text).catch(() => {});
+  if (dir === 'in') await agent.onIncoming(deal.id, ddata).catch(() => {});
+  else if (m.sentFromApp || !m.authorName) await agent.onOutgoing(deal.id, ddata).catch(() => {}); // менеджер написал с телефона
   if (dir === 'in') await notifyDeal(deal.id, ddata, { kind: m.type === 'missing_call' ? 'call' : 'msg', title: (ct.name || cdata.name || 'Клиент') + ' · ' + (NAMES[channel] || channel), body: String(m.text || '').slice(0, 200) || (m.type === 'missing_call' ? '📞 Пропущенный звонок' : '📎 Файл') });
   return 'ok';
 }
@@ -296,6 +302,14 @@ async function autoRun() {
   for (const j of jobs) {
     if (Date.now() - t0 > 45000) break;
     const jd = j.data, fin = async (status, extra) => { await putDoc('autojob', j.id, Object.assign({}, jd, { status, doneAt: new Date().toISOString() }, extra || {})); out[status === 'done' ? 'done' : status === 'skip' ? 'skip' : 'err']++; };
+    // ИИ-продавец: ответ модели идёт до ~30 с, поэтому новое такое задание начинаем только в первые 15 с прогона
+    if (jd.kind === 'ai' || jd.kind === 'ainudge') {
+      if (Date.now() - t0 > 15000) continue;
+      await putDoc('autojob', j.id, Object.assign({}, jd, { status: 'run' }));
+      try { const r = await agent.runJob(j); if (r.status === 'keep') out.done++; else await fin(r.status, r.why ? { why: r.why } : {}); }
+      catch (e) { await fin('error', { why: 'ИИ: ' + String(e.message || e).slice(0, 200) }); }
+      continue;
+    }
     await putDoc('autojob', j.id, Object.assign({}, jd, { status: 'run' }));
     const t = jd.trig === 'manual' ? { type: 'bot', bot: jd.bot, id: 'manual' } : list.find(x => x.id === jd.trig);
     if (!t || (t.on === false && !jd.block)) { await fin('skip', { why: 'триггер выключен или удалён' }); continue; }
@@ -475,12 +489,45 @@ module.exports = async (req, res) => {
         const doc = Object.assign({ deal: row.id, contact: cid, owner: row.data.owner || '', channel, dir: 'out', text: '', type: 'text', group: isGroup || undefined,
           from: ch.phone || '', chatId, source: 'crm', by: user.id, msgId, status: 'sent', provider: 'wazzup', at: now }, extra);
         const id = 'wz_' + String(msgId).replace(/[^A-Za-z0-9_.~:@+-]/g, ''); await putDoc('chat', id, doc); out.push({ id, data: doc }); };
-      if (text) await save(r, { text });
+      if (text) await save(r, Object.assign({ text }, b.ai ? { ai: true, aiBy: user.id } : {}));
       if (fr && fr.ok) await save(fr, { type: /^image\//.test(file.type || '') ? 'image' : /^audio\//.test(file.type || '') ? 'voice' : /^video\//.test(file.type || '') ? 'video' : 'document', media_url: file.url, file_name: String(file.name || 'Файл').slice(0, 200) });
       if (file && fr && !fr.ok) { await failed(fr, { type: 'document', media_url: file.url, file_name: String(file.name || 'Файл').slice(0, 200) }).catch(() => {}); return res.status(400).json({ error: 'Текст отправлен, а файл не дошёл до клиента: ' + why(fr) + '. Повторно не отправлялся.', sent: out }); }
+      // Сделка под ИИ: отправили черновик — выполняем его задачу/примечание; любое наше сообщение — ждём ответа и напоминаем
+      if (!isGroup && agent.active(row.data)) { try {
+        const full = await getDoc('deals', row.id); let wasNudge = false;
+        if (b.ai && full && full.aiDraft) { wasNudge = full.aiDraft.kind === 'nudge'; await agent.applyDraft(row.id, full, user.id, String(full.aiDraft.text || '').trim() !== text); await putDoc('deals', row.id, full); }
+        if (full) await agent.onOutgoing(row.id, full, wasNudge);
+      } catch (e) {} }
       return res.json(Object.assign({ ok: true, sent: out }, out[0] || {}));
     }
 
+    if (a === 'ai-act') {
+      // ИИ-продавец в сделке: off — забрать у ИИ, on — вернуть ИИ, regen — новый черновик, drop — удалить черновик, apply — выполнить черновик без отправки
+      const b = body(req), row = await dealAs(token, b.deal);
+      if (!row) return res.status(403).json({ error: 'Нет доступа к этой сделке.' });
+      const d = await getDoc('deals', row.id), now = new Date().toISOString(), act = String(b.act || '');
+      if (!d) return res.status(404).json({ error: 'Сделка не найдена.' });
+      if (act === 'off') { d.ai = Object.assign({}, d.ai || {}, { off: true, offAt: now, offBy: user.id, offWhy: 'забрал(а) ' + (me.name || 'сотрудник') }); delete d.aiDraft;
+        d.notes = (d.notes || []).concat([{ sys: true, by: user.id, at: now, text: '🤖 Сделку забрали у ИИ' }]);
+        const n = await getDoc('autojob', 'aj_ain_' + row.id); if (n && n.status === 'wait') await putDoc('autojob', 'aj_ain_' + row.id, Object.assign({}, n, { status: 'skip', why: 'забрали у ИИ' })); }
+      else if (act === 'on') { const was = !!d.ai; d.ai = { on: true, since: now, phone: (d.ai && d.ai.phone) || (await agent.config()).phones[0] || '' };
+        d.notes = (d.notes || []).concat([{ sys: true, by: user.id, at: now, text: was ? '🤖 Сделку снова ведёт ИИ' : '🤖 Сделку отдали ИИ' }]);
+        await putDoc('deals', row.id, d);
+        // сразу черновик ответа по уже имеющейся переписке
+        if (process.env.ANTHROPIC_API_KEY) { try { return res.json({ ok: true, draft: await agent.draft(row.id, 'reply') }); } catch (e) { return res.json({ ok: true, warn: 'ИИ не ответил: ' + String(e.message || e).slice(0, 200) }); } }
+        return res.json({ ok: true }); }
+      else if (act === 'drop') delete d.aiDraft;
+      else if (act === 'apply') { if (!d.aiDraft) return res.status(400).json({ error: 'Черновика уже нет.' }); await agent.applyDraft(row.id, d, user.id, false); }
+      else if (act === 'regen') {
+        if (!agent.active(d)) return res.status(400).json({ error: 'Эту сделку не ведёт ИИ.' });
+        if (!process.env.ANTHROPIC_API_KEY) return res.status(400).json({ error: 'Нет ключа ANTHROPIC_API_KEY в Vercel.' });
+        try { return res.json({ ok: true, draft: await agent.draft(row.id, 'reply') }); }
+        catch (e) { return res.status(502).json({ error: 'ИИ не ответил: ' + String(e.message || e).slice(0, 200) }); }
+      }
+      else return res.status(400).json({ error: 'Неизвестное действие.' });
+      await putDoc('deals', row.id, d);
+      return res.json({ ok: true });
+    }
     if (a === 'auto-cronsetup') {
       // Включить выполнение триггеров раз в минуту (только администратор)
       if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
