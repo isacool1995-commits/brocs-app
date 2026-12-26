@@ -3945,7 +3945,8 @@ function vSetAi(){ const K=S.kb||{}; if(!K.loaded&&!K.loading){ K.loading=true; 
   const ag=(S.config&&S.config.aiagent)||{}, agPh=(Array.isArray(ag.phones)&&ag.phones.length?ag.phones:['77075875134']).map(p=>fmtPhone(normPhone(p))).join(', ');
   h+='<section class="panel"><header><h2>🤖 ИИ-продавец в WhatsApp</h2><span class="pill '+(ag.on?'ai':'')+'">'+(ag.on?'включён':'выключен')+'</span></header><div class="permx" style="border-top:0">'+
     '<p class="set-hint" style="margin:0">Новые заявки, которые пишут на номер <b>'+esc(agPh)+'</b>, ведёт ИИ. Сейчас режим <b>черновиков</b>: ИИ пишет ответ в сделку, менеджер проверяет и нажимает «Отправить клиенту». Сам ИИ клиентам ничего не отправляет. Напоминания молчащему клиенту ИИ тоже готовит черновиками: через 20, 40, 60 минут, через 3 и 6 часов (с 10:00 до 21:00), через сутки — задача менеджеру «Позвонить».</p>'+
-    (isBoss()?'<label class="crow" style="gap:8px"><input type="checkbox" data-a="aiagent-on"'+(ag.on?' checked':'')+'> ИИ ведёт новые заявки на этом номере (черновики)</label>':'')+'</div></section>';
+    (isBoss()?'<label class="crow" style="gap:8px"><input type="checkbox" data-a="aiagent-on"'+(ag.on?' checked':'')+'> ИИ ведёт новые заявки, которые пишут на этот номер (черновики)</label>'+
+      '<label class="crow" style="gap:8px"><input type="checkbox" data-a="aiagent-forms"'+(ag.forms?' checked':'')+'> ИИ пишет первым по заявкам с сайта и форм — с этого номера (черновики)</label>':'')+'</div></section>';
   h+='<p class="notice" style="margin:0">Помощник — кнопка «✨ Помощник» справа внизу. Он отвечает только по материалам ниже и не берёт информацию из интернета. Если ответа в материалах нет, он так и скажет. Сотрудники видят только ответы, а сами материалы — только руководитель.</p>';
   if(K.loaded&&!K.key) h+='<p class="notice warn" style="margin:0">Помощник ещё не подключён: добавьте в Vercel переменную <b>ANTHROPIC_API_KEY</b> (ключ из console.anthropic.com) и сделайте Redeploy. Сюда ключ не вписывайте.</p>';
   if(K.err) h+='<p class="notice warn" style="margin:0">'+esc(K.err)+'</p>';
@@ -5164,6 +5165,7 @@ const A={
       if(await saveConfig('templates',{list:l})){ toast(o.isNew?'Шаблон создан':'Сохранено'); closeOverlay(); render(true) } }
     catch(e){ toast(e.message); el.disabled=false; el.textContent=o.isNew?'Создать':'Сохранить' } },
   'aiagent-on':async el=>{ const on=!!el.checked; if(await saveConfig('aiagent',{on,mode:'draft',phones:((S.config&&S.config.aiagent&&S.config.aiagent.phones)||['77075875134'])})) toast(on?'ИИ-продавец включён: черновики для новых заявок':'ИИ-продавец выключен'); render(true) },
+  'aiagent-forms':async el=>{ const forms=!!el.checked; if(await saveConfig('aiagent',{forms,mode:'draft',phones:((S.config&&S.config.aiagent&&S.config.aiagent.phones)||['77075875134'])})) toast(forms?'ИИ будет писать первым по заявкам с сайта и форм':'ИИ больше не пишет первым по заявкам с форм'); render(true) },
   // ИИ-продавец: забрать / вернуть, новый черновик, удалить, выполнить без отправки
   'ai-act':async el=>{ const o=S.overlay, act=el.dataset.act; if(!o||o.aiBusy) return; if(!sb){ toast('Работает только на сайте'); return }
     o.aiBusy=act; o.aiForce=true; renderDealLive();

@@ -48,6 +48,7 @@ async function contactByEmail(email) {
 
 const { distLead } = require('./_dist');
 const { applySource } = require('./_source');
+const agent = require('./_agent');
 const { wzOwnerSync } = require('./_wzsync');
 
 async function stageFor(integ) {
@@ -97,6 +98,7 @@ async function takeLead(integ, f) {
   }
   const ddata = bumpUnread(Object.assign({}, deal.data, { updatedAt: now }));
   await putDoc('deals', deal.id, ddata);
+  if (isNew && f.phone) await agent.startForm(deal.id, ddata).catch(() => false); // ИИ напишет клиенту первым
   await wzOwnerSync(deal.id, ddata); // ответственный — сразу в Wazzup: сообщения клиента пойдут ему
   const min = Number(integ.taskMin) || 0;
   if (isNew && min > 0 && ddata.owner) { // повторная заявка в открытую сделку — только примечание и уведомление
@@ -178,6 +180,7 @@ async function siteLead(integ, b) {
     { const src = await applySource(ddata, { kind: 'site', form: (source || '') + ' ' + integ.name, utm }); if (src) ddata.notes = ddata.notes.concat([{ sys: true, by: '', at: now, text: '«Источник»: ' + src + ' — автоматически' }]); }
     const id = newId();
     await putDoc('deals', id, ddata);
+    if (phone) await agent.startForm(id, ddata).catch(() => false); // ИИ напишет клиенту первым
     await wzOwnerSync(id, ddata);
     const min = Number(integ.taskMin) || 0;
     if (min > 0 && owner) await putDoc('tasks', 'ld_' + newId(), { text: 'Связаться: ' + (name || '') + (phone ? ' (+' + phone + ')' : '') + ', заявка с сайта', type: 'Звонок', due: new Date(Date.now() + min * 60000).toISOString(), owner, deal: id, done: false, by: '', createdAt: now, auto: 'lead' });
