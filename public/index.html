@@ -2578,8 +2578,8 @@ function vDeals(){
 // Нажатие показывает эти сделки (тот же фильтр, что «Фильтр» → Задачи / Создана), повторное — снимает.
 const DSTAT={today:{tasks:'today'},none:{tasks:'none'},over:{tasks:'overdue'},newT:{created:'today'},newY:{created:'yesterday'},fc:{bmin:'1'}};
 // Группы WhatsApp без сделки: сообщения из них ждут привязки. Список — /api/wz?a=groups раз в 5 минут, подсказка — сделки с похожим названием.
-function grpFreeLoad(){ if(!sb||S.grpFreeAt&&Date.now()-S.grpFreeAt<300000) return; S.grpFreeAt=Date.now();
-  apiWz('groups').then(j=>{ const since=new Date(Date.now()-30*864e5).toISOString(); const was=(S.grpFree||[]).length; S.grpFree=(j.list||[]).filter(x=>!x.deal&&!x.hidden&&(x.lastAt||'')>=since); S.grpHid=(j.list||[]).filter(x=>!x.deal&&x.hidden); if(was!==S.grpFree.length&&S.view==='deals') render(true) }).catch(()=>{}) }
+function grpFreeLoad(){ if(!sb||!S.me||!grpAdmin()||S.grpFreeAt&&Date.now()-S.grpFreeAt<300000) return; S.grpFreeAt=Date.now();
+  apiWz('groups').then(j=>{ const since=new Date(Date.now()-30*864e5).toISOString(); const was=(S.grpFree||[]).length; S.grpFree=(j.list||[]).filter(x=>!x.deal&&!x.hidden&&(x.lastAt||'')>=since); S.grpHid=(j.list||[]).filter(x=>!x.deal&&x.hidden); if(was!==S.grpFree.length){ dataChanged(); renderBell(); if(S.ntfOpen) drawNtf() } }).catch(()=>{}) }
 function grpGuess(name){ const ws=String(name||'').toLowerCase().replace(/[|/().,!?«»"-]+/g,' ').split(/\s+/).filter(w=>w.length>=4&&!/^(товар|знак|регистр|brocs|брокс|групп|отдел|whatsapp|ватсап|клиент|бренд|логотип|патент|заявк)/.test(w));
   if(!ws.length) return []; return vis('deals').map(d=>{ const t=String(d.title||'').toLowerCase(); const n=ws.filter(w=>t.includes(w)).length; return [n,d] }).filter(x=>x[0]>0).sort((a,b)=>b[0]-a[0]||(isOpen(b[1])-isOpen(a[1]))).slice(0,8).map(x=>x[1]) }
 // Скрыть группу (не клиентская: внутренняя и т.п.) и вернуть скрытую может только администратор
@@ -2600,8 +2600,8 @@ function dealStats(pid,df){ const ds=vis('deals').filter(d=>(pid==='*'?pipeOk(de
     if(+d.budget>0){ fcN++; fcS+=+d.budget } });
   const on=k=>{ const v=DSTAT[k]; return Object.keys(v).every(x=>String(df[x]||'')===String(v[x])) };
   const b=(k,cls,label,val)=>'<button type="button" class="'+cls+'" data-a="dstat" data-v="'+k+'" aria-pressed="'+on(k)+'"><small>'+label+'</small><b class="num">'+val+'</b></button>';
-  grpFreeLoad(); const gf=(S.grpFree||[]).length;
-  return (gf?'<button type="button" class="gf-banner" data-a="grp-free">👥 Группы WhatsApp без сделки: <b>'+gf+'</b> — их сообщения не видны, нажмите, чтобы привязать</button>':'')+'<div class="dstat">'+b('today','s-today','Задач на сегодня:',today)+b('none','s-none','Без задач:',none)+b('over','s-over','Просроченных:',over)+
+  // Группы WhatsApp без сделки больше не показываем баннером в сделках: администратору они приходят в «Уведомления»
+  return '<div class="dstat">'+b('today','s-today','Задач на сегодня:',today)+b('none','s-none','Без задач:',none)+b('over','s-over','Просроченных:',over)+
     '<span class="s-new"><small>Новых сегодня / вчера:</small><b class="num"><button type="button" data-a="dstat" data-v="newT" aria-pressed="'+on('newT')+'" style="font-size:20px;font-weight:700;color:var(--muted)">'+nT+'</button> / <button type="button" data-a="dstat" data-v="newY" aria-pressed="'+on('newY')+'" style="font-size:20px;font-weight:700;color:var(--muted)">'+nY+'</button></b></span>'+
     b('fc','s-fc','Прогноз продаж:',fcN+' '+plural(fcN,'сделка','сделки','сделок')+': '+rub(fcS))+'</div>' }
 // Название воронки в заголовке открывает список воронок, как в amoCRM.
@@ -4956,6 +4956,8 @@ function notifications(fk){ fk=fk||'all'; if(!S.me) return []; const ck='_ntf_'+
   vis('tasks').forEach(t=>{ if(t.owner!==S.me||t.done) return;
     if(t.by&&t.by!==S.me&&(t.createdAt||'')>=since) out.push({at:t.createdAt,icon:'📋',title:'Новая задача от '+memberName(t.by),text:t.text,task:t.id,kind:'task',key:'tn:'+t.id});
     if(t.due&&t.due<nowIso&&t.due>=since) out.push({at:t.due,icon:'⏰',title:'Задача просрочена',text:t.text,task:t.id,kind:'task',key:'td:'+t.id}) });
+  // Группы WhatsApp без сделки — только администратору; нажатие открывает окно привязки
+  if((fk==='all'||fk==='deal')&&grpAdmin()) (S.grpFree||[]).forEach(g=>{ if((g.lastAt||'')>=since) out.push({at:g.lastAt,icon:'👥',title:'Группа WhatsApp без сделки',text:(g.name||'Группа WhatsApp')+' — привяжите к сделке клиента или скройте',grp:g.id,kind:'deal',key:'g:'+g.id}) });
   // Непрочитанные письма — одной строкой на отправителя: последнее письмо и число новых
   if(allowedViews().includes('mail')){ const byFrom={}; vis('mail').forEach(m=>{ if(m.folder!=='in'||m.seen||!m.date||m.date<since) return; const k=String((m.from||{}).email||m.id).toLowerCase(), g=byFrom[k]||(byFrom[k]={last:m,ats:[]}); g.ats.push(m.date); if(m.date>g.last.date) g.last=m });
     Object.values(byFrom).forEach(g=>{ const m=g.last, f=m.from||{}; out.push({at:m.date,icon:'✉',title:'Письмо от '+(f.name||f.email||'неизвестного'),text:m.subject||'(без темы)',mail:m.id,ats:g.ats,kind:'mail',key:'m:'+String(f.email||m.id).toLowerCase()}) }) }
@@ -4964,7 +4966,7 @@ const ntfWhen=iso=>fmtDate(iso)===fmtDate(now())?fmtTime(iso):fmtDate(iso,true);
 const ntfItem=(x,attr,isNew)=>{ const n=isNew?ntfNewCount(x):0;
   const href=x.deal?recHref('deal',x.deal):x.task?recHref('task',x.task):x.mail?'#mail':'';
   return '<a class="ntf-it js-link'+(isNew?' new':'')+'" '+(href?'href="'+href+'" ':'')+attr+'><span class="ntf-ic" aria-hidden="true">'+x.icon+'</span><span class="grow"><b>'+esc(x.title)+'</b><span class="ntf-tx">'+esc(x.text)+'</span></span><span class="ntf-side"><time class="num">'+esc(ntfWhen(x.at))+'</time>'+(n>0?'<span class="ntf-n num" title="Непрочитанных: '+n+'">'+n+'</span>':'')+'</span></a>' };
-function renderBell(){ const b=$('#bell'); if(!b) return; b.hidden=!S.me; if(!S.me) return;
+function renderBell(){ const b=$('#bell'); if(!b) return; b.hidden=!S.me; if(!S.me) return; grpFreeLoad();
   const n=ntfShown().filter(ntfIsNew).length;
   b.innerHTML=icon('bell')+'<span class="lbl">Уведомления</span>'+(n?'<span class="cnt num">'+(n>99?'99+':n)+'</span>':'');
   b.setAttribute('aria-expanded',String(!!S.ntfOpen)); b.setAttribute('aria-label','Уведомления'+(n?': новых '+n:'')); b.title='Уведомления' }
@@ -4987,6 +4989,7 @@ setTimeout(()=>pushSync(),4000);
 function ntfToggle(open){ S.ntfDdOpen=false; S.ntfOpen=!!open; drawNtf(); renderBell() }
 async function ntfOpenItem(x){ if(!x) return; ntfSetRead([x.key]); ntfToggle(false);
   // задача по сделке — открываем саму сделку (задача видна в ней над полем сообщения)
+  if(x.grp){ S.grpFreeAt=0; grpFreeLoad(); openOverlay({kind:'grpfree'}); return }
   if(x.task&&!x.deal){ const t=S.tasks[x.task]; if(t&&t.deal) x=Object.assign({},x,{deal:t.deal}) }
   if(x.deal&&!S.deals[x.deal]&&sb){ await loadDealFull(x.deal) }
   if(x.deal&&S.deals[x.deal]) openOverlay({kind:'deal',id:x.deal});
@@ -5324,15 +5327,15 @@ const A={
     const groups=[...new Set(dealGroups(d).concat([gid]))], names=Object.assign({},d.groupNames||{},{[gid]:name||'Группа WhatsApp'});
     if(!await put('deals',id,Object.assign({},d,{groups,groupNames:names,notes:(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Привязана группа WhatsApp: '+name}]),updatedAt:now()}))){ el.disabled=false; return }
     try{ const r=await apiWz('group-link',{deal:id,group:gid}); toast('Группа «'+name+'» привязана к «'+d.title+'»'+(r.moved?' · сообщений: '+r.moved:'')) }catch(e){ toast(e.message) }
-    S.grpFree=(S.grpFree||[]).filter(x=>x.id!==gid); drawGrpFree(); render(true) },
+    S.grpFree=(S.grpFree||[]).filter(x=>x.id!==gid); drawGrpFree(); dataChanged(); render(true); renderBell() },
   'gf-hide':async el=>{ if(!grpAdmin()) return; const gid=el.dataset.id, name=el.dataset.n; el.disabled=true;
     try{ await apiWz('group-hide',{group:gid,hide:true}) }catch(e){ el.disabled=false; toast(e.message); return }
     const g=(S.grpFree||[]).find(x=>x.id===gid); S.grpFree=(S.grpFree||[]).filter(x=>x.id!==gid); if(g) S.grpHid=(S.grpHid||[]).concat([Object.assign({},g,{hidden:true})]);
-    toast('Группа «'+name+'» скрыта'); drawGrpFree(); render(true) },
+    toast('Группа «'+name+'» скрыта'); drawGrpFree(); dataChanged(); render(true); renderBell() },
   'gf-unhide':async el=>{ if(!grpAdmin()) return; const gid=el.dataset.id, name=el.dataset.n; el.disabled=true;
     try{ await apiWz('group-hide',{group:gid,hide:false}) }catch(e){ el.disabled=false; toast(e.message); return }
     const g=(S.grpHid||[]).find(x=>x.id===gid); S.grpHid=(S.grpHid||[]).filter(x=>x.id!==gid); if(g) S.grpFree=(S.grpFree||[]).concat([Object.assign({},g,{hidden:false})]);
-    toast('Группа «'+name+'» снова в списке'); drawGrpFree(); render(true) },
+    toast('Группа «'+name+'» снова в списке'); drawGrpFree(); dataChanged(); render(true); renderBell() },
   'grp-close':()=>{ const b=$('#grpBox'); if(b) b.remove() },
   'bot-new':el=>{ if(!isBoss()) return; const back=el.dataset.from==='trig'?(atCollect(),S.overlay):null; openOverlay({kind:'bot',back,bot:{id:'bot_'+Date.now().toString(36),name:'',start:'b1',blocks:{b1:{type:'msg',text:'Здравствуйте, {имя}! ',buttons:[],next:''}}}}) },
   'bot-edit':el=>{ const b=botList().find(x=>x.id===el.dataset.id); if(b) openOverlay({kind:'bot',edit:true,bot:JSON.parse(JSON.stringify(b))}) },
