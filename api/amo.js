@@ -2,7 +2,7 @@
 // scan — разведка: воронки, пользователи, поля и количество записей, ничего не переносит.
 const { caller, getDoc, putDoc, isAdmin, configured, sb, URL_, ANON, SRV, body } = require('./_sb');
 const { lastDealFor } = require('./_chat');
-const { distLead } = require('./_dist');
+const { distLead, kzDay } = require('./_dist');
 const FOREVER = '876000h';
 
 const TOKEN = process.env.AMO_TOKEN || '';
@@ -671,9 +671,13 @@ async function importFresh(got, st, um, names) {
   const dup = [];
   for (const l of fresh) {
     const ph = phoneOf[mainC(l)]; if (!ph) continue;
-    const c = await sb('/rest/v1/docs?col=eq.contacts&select=id&data->>phoneNorm=eq.' + ph + '&limit=5');
-    const own = (Array.isArray(c.body) ? c.body : []).map(x => x.id).filter(id => !/^ac\d/.test(id));
-    if (own.length) { const d = await sb('/rest/v1/docs?col=eq.deals&select=id&data->>contact=in.(' + own.join(',') + ')&limit=1'); if (Array.isArray(d.body) && d.body.length) dup.push(l.id); }
+    // Заявка уже пришла в «Брокс» напрямую (сайт, Tilda, WhatsApp): у клиента есть своя сделка «Брокс» (не копия из amoCRM) —
+    // открытая или созданная за последние 3 дня. Контакт той сделки бывает и перенесённым из amoCRM (ac…): ищем по всем контактам с этим номером.
+    const c = await sb('/rest/v1/docs?col=eq.contacts&select=id&data->>phoneNorm=eq.' + ph + '&limit=50');
+    const cids = (Array.isArray(c.body) ? c.body : []).map(x => x.id);
+    if (cids.length) { const d = await sb('/rest/v1/docs?col=eq.deals&select=id,data->>stage,data->>createdAt&data->>contact=in.(' + cids.map(encodeURIComponent).join(',') + ')&limit=100');
+      const mine = (Array.isArray(d.body) ? d.body : []).filter(x => !/^a\d+$/.test(x.id) && (!['won', 'lost'].includes(x.stage) || Date.now() - Date.parse(x.createdAt || 0) < 3 * 864e5));
+      if (mine.length) dup.push(l.id); }
   }
   fresh = fresh.filter(l => !dup.includes(l.id));
   let r = { leads: 0 };
@@ -986,7 +990,9 @@ module.exports = async (req, res) => {
   if (!user) return res.status(401).json({ error: 'Сессия истекла. Войдите заново.' });
   const me = await getDoc('members', user.id);
   // Закреплённое и переписка из amoCRM для одной сделки — любому, кто видит сделку (проверяем его же правами)
-  if (req.query && req.query.a === 'deal-sync') {
+  // amoCRM больше не используем: подтягивание переписки и закреплённого при открытии сделки выключено
+  if (req.query && req.query.a === 'deal-sync') return res.json({ ok: true, off: true });
+  if (req.query && req.query.a === 'deal-sync-old') {
     if (!TOKEN) return res.json({ ok: false, error: 'нет AMO_TOKEN' });
     const id = String(req.query.deal || ''); if (!/^a\d+$/.test(id)) return res.status(400).json({ error: 'Не сделка из amoCRM' });
     const tok = String(req.headers.authorization || '').replace(/^Bearer /, '');
@@ -1295,6 +1301,22 @@ module.exports = async (req, res) => {
         if (!dd || dd.pipeline !== 'main' || dd.stage !== first || /^a\d+$/.test(bid)) { out.skipped++; continue; }
         await mergeInto({ id: bid, data: dd }, dd.contact ? await getDoc('contacts', dd.contact) : null, { id: Number(aid) }, null, out, req.query.dry === '1', ctx);
       }
+      return res.json(Object.assign({ ok: true }, out));
+    }
+    if (a === 'merge-into') {
+      // Копии из amoCRM (a…) слить в основные сделки клиента «Брокс»: pairs [[копия, основная], …]; dry — только проверить.
+      // Остаются основная сделка, её этап и ответственный; переписка, задачи, примечания и контакты копии переходят в неё, копия — в архив merged.
+      const b = body(req), pairs = (Array.isArray(b.pairs) ? b.pairs : []).slice(0, 30), out = { merged: 0, list: [], skipped: [] }, ctx = { by: user.id };
+      let st = (await getDoc('config', 'leaddist_state')) || {}, stCh = false;
+      for (const [cid, tid] of pairs) {
+        const d = /^a\d+$/.test(String(cid)) ? await getDoc('deals', String(cid)) : null, t = tid && !/^a\d+$/.test(String(tid)) ? await getDoc('deals', String(tid)) : null;
+        if (!d || !t || cid === tid) { out.skipped.push(cid + '>' + tid); continue; }
+        if (b.dry) { out.list.push(cid + '>' + tid); continue; }
+        // раздача копии сегодня засчиталась менеджеру — возвращаем, чтобы распределение оставалось ровным
+        if (d.dist && d.dist.amo && st.day === d.dist.day && st.day === kzDay() && st.cnt && Number(st.cnt[d.owner]) > 0) { st.cnt[d.owner]--; stCh = true; }
+        await mergeInto({ id: String(cid), data: d }, d.contact ? await getDoc('contacts', d.contact) : null, null, { id: String(tid) }, out, false, ctx);
+      }
+      if (stCh) await putDoc('config', 'leaddist_state', st);
       return res.json(Object.assign({ ok: true }, out));
     }
     if (a === 'dist-amo') {
