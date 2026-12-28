@@ -2579,14 +2579,18 @@ function vDeals(){
 const DSTAT={today:{tasks:'today'},none:{tasks:'none'},over:{tasks:'overdue'},newT:{created:'today'},newY:{created:'yesterday'},fc:{bmin:'1'}};
 // Группы WhatsApp без сделки: сообщения из них ждут привязки. Список — /api/wz?a=groups раз в 5 минут, подсказка — сделки с похожим названием.
 function grpFreeLoad(){ if(!sb||S.grpFreeAt&&Date.now()-S.grpFreeAt<300000) return; S.grpFreeAt=Date.now();
-  apiWz('groups').then(j=>{ const since=new Date(Date.now()-30*864e5).toISOString(); const was=(S.grpFree||[]).length; S.grpFree=(j.list||[]).filter(x=>!x.deal&&(x.lastAt||'')>=since); if(was!==S.grpFree.length&&S.view==='deals') render(true) }).catch(()=>{}) }
+  apiWz('groups').then(j=>{ const since=new Date(Date.now()-30*864e5).toISOString(); const was=(S.grpFree||[]).length; S.grpFree=(j.list||[]).filter(x=>!x.deal&&!x.hidden&&(x.lastAt||'')>=since); S.grpHid=(j.list||[]).filter(x=>!x.deal&&x.hidden); if(was!==S.grpFree.length&&S.view==='deals') render(true) }).catch(()=>{}) }
 function grpGuess(name){ const ws=String(name||'').toLowerCase().replace(/[|/().,!?«»"-]+/g,' ').split(/\s+/).filter(w=>w.length>=4&&!/^(товар|знак|регистр|brocs|брокс|групп|отдел|whatsapp|ватсап|клиент|бренд|логотип|патент|заявк)/.test(w));
   if(!ws.length) return []; return vis('deals').map(d=>{ const t=String(d.title||'').toLowerCase(); const n=ws.filter(w=>t.includes(w)).length; return [n,d] }).filter(x=>x[0]>0).sort((a,b)=>b[0]-a[0]||(isOpen(b[1])-isOpen(a[1]))).slice(0,8).map(x=>x[1]) }
-function drawGrpFree(){ const l=S.grpFree||[];
+// Скрыть группу (не клиентская: внутренняя и т.п.) и вернуть скрытую может только администратор
+const grpAdmin=()=>myRole().id==='r_admin';
+function drawGrpFree(){ const l=S.grpFree||[], hid=grpAdmin()?(S.grpHid||[]):[];
   modal('Группы WhatsApp без сделки','<p class="set-hint" style="margin:0 0 10px">Клиент создал группу или добавил наш номер в группу. Пока группа не привязана к сделке, её сообщения не видны в CRM. Выберите сделку клиента — сообщения перейдут в неё.</p>'+
     (l.length?l.map(g=>{ const s=grpGuess(g.name); return '<div class="gf-row"><div><b>👥 '+esc(g.name)+'</b><small>последнее сообщение: '+esc(fmtDate(g.lastAt,true))+'</small></div>'+
       (s.length?'<div class="crow"><select class="inp" id="gf-'+esc(g.id)+'">'+s.map(d=>'<option value="'+esc(d.id)+'">'+esc(String(d.title).slice(0,60))+' · '+esc(memberName(d.owner))+'</option>').join('')+'</select><button type="button" class="btn sm primary" data-a="gf-link" data-id="'+esc(g.id)+'" data-n="'+esc(g.name)+'">Привязать</button></div>'
-        :'<small class="gf-none">Похожих сделок не нашлось: откройте сделку клиента → «Написать клиенту» → «Кому» → «+ Привязать группу WhatsApp».</small>')+'</div>' }).join(''):'<p>Все группы привязаны 👍</p>'),
+        :'<small class="gf-none">Похожих сделок не нашлось: откройте сделку клиента → «Написать клиенту» → «Кому» → «+ Привязать группу WhatsApp».</small>')+
+      (grpAdmin()?'<div><button type="button" class="btn sm ghost" data-a="gf-hide" data-id="'+esc(g.id)+'" data-n="'+esc(g.name)+'" title="Группа не клиентская: убрать из этого списка">Это не клиент — скрыть</button></div>':'')+'</div>' }).join(''):'<p>Все группы привязаны 👍</p>')+
+    (hid.length?'<details style="margin-top:12px"><summary class="set-hint" style="cursor:pointer">Скрытые группы: '+hid.length+'</summary>'+hid.map(g=>'<div class="gf-row"><div><b>👥 '+esc(g.name)+'</b><small>последнее сообщение: '+esc(fmtDate(g.lastAt,true))+'</small></div><div><button type="button" class="btn sm" data-a="gf-unhide" data-id="'+esc(g.id)+'" data-n="'+esc(g.name)+'">Вернуть в список</button></div></div>').join('')+'</details>':''),
     '<button class="btn" data-a="close">Закрыть</button>') }
 function dealStats(pid,df){ const ds=vis('deals').filter(d=>(pid==='*'?pipeOk(dealPipe(d)):dealPipe(d)===pid)&&isOpen(d)), by={}, now=new Date(), t1=dayStart(1), t0=dayStart(), y0=dayStart(-1);
   vis('tasks').forEach(t=>{ if(!t.done&&t.deal) (by[t.deal]=by[t.deal]||[]).push(t) });
@@ -5321,6 +5325,14 @@ const A={
     if(!await put('deals',id,Object.assign({},d,{groups,groupNames:names,notes:(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Привязана группа WhatsApp: '+name}]),updatedAt:now()}))){ el.disabled=false; return }
     try{ const r=await apiWz('group-link',{deal:id,group:gid}); toast('Группа «'+name+'» привязана к «'+d.title+'»'+(r.moved?' · сообщений: '+r.moved:'')) }catch(e){ toast(e.message) }
     S.grpFree=(S.grpFree||[]).filter(x=>x.id!==gid); drawGrpFree(); render(true) },
+  'gf-hide':async el=>{ if(!grpAdmin()) return; const gid=el.dataset.id, name=el.dataset.n; el.disabled=true;
+    try{ await apiWz('group-hide',{group:gid,hide:true}) }catch(e){ el.disabled=false; toast(e.message); return }
+    const g=(S.grpFree||[]).find(x=>x.id===gid); S.grpFree=(S.grpFree||[]).filter(x=>x.id!==gid); if(g) S.grpHid=(S.grpHid||[]).concat([Object.assign({},g,{hidden:true})]);
+    toast('Группа «'+name+'» скрыта'); drawGrpFree(); render(true) },
+  'gf-unhide':async el=>{ if(!grpAdmin()) return; const gid=el.dataset.id, name=el.dataset.n; el.disabled=true;
+    try{ await apiWz('group-hide',{group:gid,hide:false}) }catch(e){ el.disabled=false; toast(e.message); return }
+    const g=(S.grpHid||[]).find(x=>x.id===gid); S.grpHid=(S.grpHid||[]).filter(x=>x.id!==gid); if(g) S.grpFree=(S.grpFree||[]).concat([Object.assign({},g,{hidden:false})]);
+    toast('Группа «'+name+'» снова в списке'); drawGrpFree(); render(true) },
   'grp-close':()=>{ const b=$('#grpBox'); if(b) b.remove() },
   'bot-new':el=>{ if(!isBoss()) return; const back=el.dataset.from==='trig'?(atCollect(),S.overlay):null; openOverlay({kind:'bot',back,bot:{id:'bot_'+Date.now().toString(36),name:'',start:'b1',blocks:{b1:{type:'msg',text:'Здравствуйте, {имя}! ',buttons:[],next:''}}}}) },
   'bot-edit':el=>{ const b=botList().find(x=>x.id===el.dataset.id); if(b) openOverlay({kind:'bot',edit:true,bot:JSON.parse(JSON.stringify(b))}) },

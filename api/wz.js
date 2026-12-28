@@ -586,10 +586,21 @@ module.exports = async (req, res) => {
     if (a === 'groups') {
       // Группы WhatsApp, из которых приходили сообщения (новые сверху), и к какой сделке каждая привязана
       const g = await sb('/rest/v1/docs?col=eq.contacts&select=id,data&data->>group=eq.true&order=updated_at.desc&limit=300');
-      const list = (Array.isArray(g.body) ? g.body : []).map(x => ({ id: x.id, name: x.data.name || 'Группа WhatsApp', lastAt: x.data.lastAt || '' }));
+      const list = (Array.isArray(g.body) ? g.body : []).map(x => ({ id: x.id, name: x.data.name || 'Группа WhatsApp', lastAt: x.data.lastAt || '', hidden: !!x.data.grpHidden }));
       const ids = list.map(x => x.id), linked = {};
       for (const gid of ids) { const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data->>title&limit=1&data->groups=cs.' + encodeURIComponent(JSON.stringify([gid]))); const d = Array.isArray(r.body) && r.body[0]; if (d) linked[gid] = { id: d.id, title: d.title }; }
       return res.json({ ok: true, list: list.map(x => Object.assign(x, { deal: linked[x.id] || null })) });
+    }
+    if (a === 'group-hide') {
+      // Группа не клиентская (внутренняя и т.п.): администратор убирает её из напоминания «Группы WhatsApp без сделки»; hide=false — вернуть
+      if (!isAdmin(me)) return res.status(403).json({ error: 'Скрыть группу может только администратор.' });
+      const b = body(req), gid = String(b.group || '');
+      const c = /^wg_/.test(gid) ? await getDoc('contacts', gid) : null;
+      if (!c || !c.group) return res.status(404).json({ error: 'Группа не найдена.' });
+      const hide = b.hide !== false, next = Object.assign({}, c, { grpHidden: hide });
+      if (hide) Object.assign(next, { grpHiddenBy: user.id, grpHiddenAt: new Date().toISOString() }); else { delete next.grpHiddenBy; delete next.grpHiddenAt; }
+      await putDoc('contacts', gid, next);
+      return res.json({ ok: true, hidden: hide });
     }
     if (a === 'group-link') {
       // После привязки группы к сделке: её прежние сообщения без сделки переходят в эту сделку
