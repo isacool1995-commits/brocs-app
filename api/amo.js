@@ -2,6 +2,7 @@
 // scan — разведка: воронки, пользователи, поля и количество записей, ничего не переносит.
 const { caller, getDoc, putDoc, isAdmin, configured, sb, URL_, ANON, SRV, body } = require('./_sb');
 const { lastDealFor } = require('./_chat');
+const { distLead } = require('./_dist');
 const FOREVER = '876000h';
 
 const TOKEN = process.env.AMO_TOKEN || '';
@@ -638,6 +639,25 @@ async function fillStep() {
   return { ok: true, page: c.page };
 }
 
+// Новая заявка из amoCRM (сайт, Tilda и др. ещё шлют туда) легла в этап заявок «Brocs» на сотрудника не из распределения
+// (в amoCRM ответственный по умолчанию) — распределяем, как заявки «Брокс». Возвращает, сколько раздали.
+async function distFresh(ids) {
+  const cfg = await getDoc('config', 'leaddist');
+  if (!cfg || !cfg.on || !Array.isArray(cfg.list) || !cfg.list.length || !ids.length) return 0;
+  const inList = new Set(cfg.list.map(x => x.id)), r = await sb('/rest/v1/docs?col=eq.deals&select=id,data&id=in.(' + ids.join(',') + ')');
+  let n = 0;
+  for (const x of (Array.isArray(r.body) ? r.body : [])) {
+    const d = x.data;
+    if ((d.pipeline || 'main') !== 'main' || d.dist || (cfg.stage && d.stage !== cfg.stage) || inList.has(d.owner)) continue;
+    const dl = await distLead(String(d.title || '') + ' ' + ((d.notes || []).map(z => z.text || '').join(' ')).slice(0, 2000), 'main'); if (!dl) break;
+    const was = d.amoOwner || '';
+    d.owner = dl.owner; d.dist = Object.assign({}, dl.dist, { amo: true });
+    d.notes = (d.notes || []).concat([Object.assign({}, dl.note, { text: dl.note.text + ' — заявка пришла из amoCRM' + (was ? ' (там ответственный: ' + was + ')' : '') })]);
+    await putDoc('deals', x.id, d); n++;
+  }
+  return n;
+}
+
 // Новые для «Брокс» сделки amoCRM: переносим целиком (контакты, примечания, звонки, задачи, переписка, закреплённое).
 // Если клиент уже написал в «Брокс» через Wazzup или ProfitBot и у него есть своя сделка — не дублируем.
 async function importFresh(got, st, um, names) {
@@ -661,6 +681,7 @@ async function importFresh(got, st, um, names) {
     const df = ((await getDoc('config', 'dealfields')) || {}).list || [];
     st.lostField = (df.find(x => norm(x.name) === 'причина отказа') || {}).id || '';
     r = await importLeads('limit=50&' + fresh.map(l => 'filter[id][]=' + l.id).join('&'), st, { map: um, names });
+    r.dist = await distFresh(fresh.map(l => 'a' + l.id)).catch(() => 0);
   }
   let msgs = 0, pins = 0;
   for (let i = 0; i < fresh.length; i += 4) {
@@ -765,14 +786,14 @@ async function resyncPage(from, page, lim, force, fill) {
       const stage = st.stageMap[l.status_id] || (l.status_id === 142 ? WON : l.status_id === 143 ? LOST : 's' + l.status_id);
       const extra = cs.filter(c => c !== mainC).map(c => 'ac' + c.id), keep = (d.contacts || []).filter(c => !extra.includes(c) && c !== (mainC && 'ac' + mainC.id));
       Object.assign(d, { title: l.name || 'Сделка #' + l.id, budget: Number(l.price) || 0, pipeline: st.pipeMap[l.pipeline_id] || d.pipeline, stage,
-        owner: own(l.responsible_user_id) || d.owner, amoOwner: uname(l.responsible_user_id), contact: mainC ? 'ac' + mainC.id : d.contact, contacts: extra.concat(keep),
+        owner: d.dist && d.dist.amo ? d.owner : own(l.responsible_user_id) || d.owner, amoOwner: uname(l.responsible_user_id), contact: mainC ? 'ac' + mainC.id : d.contact, contacts: extra.concat(keep),
         company: co ? 'aco' + co.id : d.company, tags: (l._embedded.tags || []).map(t => t.name), f: Object.assign({}, d.f, f),
         updatedAt: iso(l.updated_at), closedAt: l.closed_at ? iso(l.closed_at) : d.closedAt });
       out.fields++; changed = true;
     } else if (force) {
       // Сотрудники разложили сделки в amoCRM: воронку, этап и ответственного берём оттуда
       const stage = st.stageMap[l.status_id] || (l.status_id === 142 ? WON : l.status_id === 143 ? LOST : 's' + l.status_id);
-      const pipeline = st.pipeMap[l.pipeline_id] || d.pipeline, owner = own(l.responsible_user_id) || d.owner;
+      const pipeline = st.pipeMap[l.pipeline_id] || d.pipeline, owner = d.dist && d.dist.amo ? d.owner : own(l.responsible_user_id) || d.owner;
       if (d.stage !== stage || d.pipeline !== pipeline || d.owner !== owner) {
         Object.assign(d, { pipeline, stage, owner, amoOwner: uname(l.responsible_user_id), closedAt: l.closed_at ? iso(l.closed_at) : d.closedAt });
         out.sorted++; changed = true;
@@ -929,7 +950,7 @@ async function syncOpenPage(after, lim) {
   for (const d of deals) {
     const l = leads[d.id]; if (!l) { out.gone++; continue; }
     const stage = st.stageMap[l.status_id] || (l.status_id === 142 ? WON : l.status_id === 143 ? LOST : 's' + l.status_id);
-    const pipeline = st.pipeMap[l.pipeline_id] || d.data.pipeline, owner = um[String(l.responsible_user_id)] || d.data.owner;
+    const pipeline = st.pipeMap[l.pipeline_id] || d.data.pipeline, owner = d.data.dist && d.data.dist.amo ? d.data.owner : um[String(l.responsible_user_id)] || d.data.owner;
     if (d.data.stage === stage && d.data.pipeline === pipeline && d.data.owner === owner) continue;
     out.list.push(d.id + ':' + d.data.pipeline + '/' + d.data.stage + '>' + pipeline + '/' + stage + (d.data.owner !== owner ? ' owner' : ''));
     rows.push({ col: 'deals', id: d.id, data: Object.assign({}, d.data, { pipeline, stage, owner, amoOwner: names[String(l.responsible_user_id)] || d.data.amoOwner || '',
@@ -1275,6 +1296,15 @@ module.exports = async (req, res) => {
         await mergeInto({ id: bid, data: dd }, dd.contact ? await getDoc('contacts', dd.contact) : null, { id: Number(aid) }, null, out, req.query.dry === '1', ctx);
       }
       return res.json(Object.assign({ ok: true }, out));
+    }
+    if (a === 'dist-amo') {
+      // Раздать уже перенесённые заявки из amoCRM, что лежат в этапе заявок «Brocs» на сотруднике не из распределения
+      const cfg = await getDoc('config', 'leaddist'); if (!cfg || !cfg.on) return res.status(400).json({ error: 'Распределение заявок выключено.' });
+      const inList = new Set((cfg.list || []).map(x => x.id));
+      const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data->>owner,data->dist&data->>pipeline=eq.main&data->>stage=eq.' + encodeURIComponent(cfg.stage || 'b02') + '&limit=1000');
+      const ids = (Array.isArray(r.body) ? r.body : []).filter(x => /^a\d+$/.test(x.id) && !x.dist && !inList.has(x.owner)).map(x => x.id);
+      if (req.query.dry === '1') return res.json({ ok: true, found: ids.length, ids });
+      return res.json({ ok: true, found: ids.length, given: await distFresh(ids) });
     }
     if (a === 'chats-fill') {
       const ids = String(req.query.ids || '').split(',').filter(Boolean).slice(0, 5), out = [];
