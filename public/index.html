@@ -1456,6 +1456,7 @@ table.perm select{font-weight:700;height:32px}
 @media (max-width:1280px){ .drawer.page .dbody{grid-template-columns:minmax(0,360px) minmax(0,1fr) 76px} }
 @media (max-width:1000px){ .drawer.page .dbody{grid-template-columns:minmax(250px,34%) minmax(0,1fr) 76px} }
 @media (max-width:760px){ .drawer.page .dbody{grid-template-columns:minmax(0,1fr)} .drawer.page .dwid{display:none} }
+input[data-due]::-webkit-calendar-picker-indicator{display:none}
 </style>
 
 <div class="app">
@@ -1719,6 +1720,10 @@ function dpDraw(){ const inp=DP.inp; if(!inp||!inp.isConnected){ dpClose(); retu
 document.addEventListener('mousedown',e=>{ const i=e.target.closest&&e.target.closest('input[data-due]'); if(i){ e.preventDefault(); if(DP.inp===i&&$('#duePick')) dpClose(); else dpOpen(i); return }
   const b=$('#duePick'); if(b&&!b.contains(e.target)) dpClose() },true);
 document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&$('#duePick')){ e.stopPropagation(); dpClose() } },true);
+// Поле срока открывает только календарь CRM: встроенный календарь браузера (серое окно) не показываем — ни по клику на значок, ни с клавиатуры
+document.addEventListener('click',e=>{ const i=e.target.closest&&e.target.closest('input[data-due]'); if(i) e.preventDefault() },true);
+document.addEventListener('keydown',e=>{ const i=e.target.closest&&e.target.closest('input[data-due]'); if(!i) return;
+  if(e.key===' '||e.key==='Enter'||(e.altKey&&e.key==='ArrowDown')||e.key==='F4'){ e.preventDefault(); if(!$('#duePick')) dpOpen(i) } },true);
 // Фильтры сделок и задач — у каждой вкладки свои (как в amoCRM): новая вкладка открывается без фильтров, обновление вкладки их сохраняет.
 // sessionStorage при «Открыть в новой вкладке» браузер может скопировать, поэтому новую вкладку узнаём по window.name.
 const TAB_KEYS=['broks.df','broks.lf','broks.tf'];
