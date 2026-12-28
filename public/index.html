@@ -1872,7 +1872,7 @@ async function serverNow(){ const r=await sb.rpc('docs_changed',{p_col:'__none',
 async function applyChanges(c,since){ const r=await sb.rpc('docs_changed',{p_col:c,p_since:since}); if(r.error) throw r.error;
   const rows=r.data.filter(x=>x.id!=null); if(rows.length>=900) return false;
   rows.forEach(x=>{ if(c==='tasks'&&x.data&&x.data.done&&!(S.full&&S.full[x.data.deal])) delete S.tasks[x.id]; else if(!(c==='deals'&&S.full&&S.full[x.id])) S[c][x.id]=x.data });
-  return true }
+  return rows.length+1 }  // всегда истина; минус 1 — сколько записей пришло
 // Удалённое с момента кэша (в том числе копии сделок, объединённые со сделками из amoCRM): убираем из кэша
 async function applyGone(since){ const r=await sb.rpc('docs_gone',{p_since:since}); if(r.error) throw r.error;
   (r.data||[]).forEach(x=>{ if(S[x.gcol]) delete S[x.gcol][x.gid] }) }
@@ -1927,15 +1927,52 @@ function reloadSoon(){ clearTimeout(reloadT); reloadT=setTimeout(()=>{ loadAll()
 setInterval(()=>{ const p=S.config&&S.config.amo_pins; if(!S.me||!isBoss()||!p||!p.run||p.stop||p.done) return;
   const last=Math.max(+new Date(p.at||0),+new Date(p.lockAt||0),+new Date(p.startedAt||0)); if(Date.now()-last<25000||S.pinTick) return;
   S.pinTick=true; apiAmo('pins-tick',{}).catch(e=>console.warn('pins-tick',e)).finally(()=>{ S.pinTick=false }) },20000);
+// Живая подписка может оборваться молча (уснул ноутбук, моргнул интернет), и страница перестаёт получать новое.
+// Поэтому: при обрыве переподключаемся сами, после переподключения или сна дозапрашиваем изменения с момента liveSince,
+// и раз в 2 минуты на открытой вкладке сверяем переписку, сделки и задачи с базой.
+let liveSince=null, liveDown=0, liveRetry=null, liveTick=Date.now(), liveCatch=false, liveN=0;
+const CATCH_QUICK=['chat','imsg','deals','tasks'];
+// docs_changed в базе переписку не отдаёт, поэтому её изменения берём прямым запросом (права те же — через политики доступа)
+const LIVE_REST=['chat','imsg'];
+async function restChanges(c,since){ const r=await sb.from('docs').select('id,data').eq('col',c).gt('updated_at',since).order('updated_at').limit(500);
+  if(r.error) throw r.error; const rows=r.data||[]; if(rows.length>=500) return false;
+  rows.forEach(x=>{ if(x.data&&!(c==='chat'&&x.data.imp)) S[c][x.id]=x.data }); return rows.length+1 }
+async function catchUp(all){ if(liveCatch||!sb||!S.me||!liveSince) return; liveCatch=true;
+  try{ const since=liveSince, at=await serverNow(); let full=false, n=0;
+    // крупные коллекции — только если они уже загружены целиком; почту не трогаем (она грузится облегчённой)
+    const cols=(all?COLS:CATCH_QUICK).filter(c=>c!=='mail'&&S[c]&&(!HEAVY.includes(c)||(S.cacheDone||[]).includes(c)));
+    for(const c of cols){ const k=LIVE_REST.includes(c)?await restChanges(c,since):await applyChanges(c,since); if(!k){ full=true; break } n+=k-1 }
+    if(all) try{ await applyGone(since) }catch(e){}
+    liveSince=new Date(+new Date(at)-5000).toISOString();
+    if(full) reloadSoon(); else if(n){ dataChanged(); renderSoon(); saveCacheSoon() }
+  }catch(e){ console.warn('catchUp',e) } finally{ liveCatch=false } }
+function liveRestart(){ if(!sb) return; const old=live; live=null; try{ if(old) sb.removeChannel(old) }catch(e){} liveChannel() }
+function liveStatus(ch,st){ if(ch!==live) return;
+  if(st==='SUBSCRIBED'){ const was=liveDown; liveDown=0; if(was) catchUp(true) }
+  else if(st==='CHANNEL_ERROR'||st==='TIMED_OUT'||st==='CLOSED'){ if(!liveDown){ liveDown=Date.now(); console.warn('live: обрыв подписки',st) } clearTimeout(liveRetry); liveRetry=setTimeout(liveRestart,5000) } }
 function subscribe(){
-  live=sb.channel('docs-live').on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{
+  serverNow().then(at=>{ liveSince=at }).catch(()=>{ liveSince=new Date(Date.now()-60000).toISOString() });
+  liveChannel();
+  // Каждые 15 с: была долгая пауза в таймерах (сон компьютера) — переподключаемся и дозапрашиваем; раз в 2 минуты — сверка с базой
+  setInterval(()=>{ const now=Date.now(), gap=now-liveTick; liveTick=now; if(document.visibilityState!=='visible') return;
+    // соединение упало, а подписка об этом молчит (её состояние остаётся «joined») — проверяем сам сокет
+    const rt=sb.realtime, dead=rt&&typeof rt.isConnected==='function'&&!rt.isConnected();
+    if(gap>90000||dead&&!liveDown){ liveDown=liveDown||now; liveRestart(); return } if(++liveN%8===0) catchUp(false) },15000);
+  window.addEventListener('online',()=>{ liveDown=liveDown||Date.now(); liveRestart() });
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') catchUp(false) });
+  subscribeRest() }
+function liveChannel(){
+  const ch=sb.channel('docs-live'); live=ch;
+  ch.on('postgres_changes',{event:'*',schema:'public',table:'docs'},p=>{
+    if(ch!==live) return;
     dataChanged();
     if(p.eventType==='DELETE'){ const o=p.old||{}; if(S[o.col]) delete S[o.col][o.id] }
     else { const n=p.new||{}; if(n.col==='chat'&&n.data&&n.data.imp&&!(S.overlay&&S.overlay.id===n.data.deal)) return; if(n.col==='mail'&&n.data&&n.data.hist) return; const fresh=S[n.col]&&!S[n.col][n.id]; if(S[n.col]) S[n.col][n.id]=n.data; if(n.col==='members'&&n.id===S.me||n.col==='roles') reloadSoon();
       const imported=n.data&&(n.data.amoId||n.data.imp||(n.data.call&&n.data.call.amo));
       if(!imported&&(fresh||n.col==='deals'||n.col==='config'&&(n.id==='pbx_ring'||n.id==='pbx_end'))) try{ ntfLive(n) }catch(e){}
       if(imported) return }
-    renderSoon(); saveCacheSoon() }).subscribe();
+    renderSoon(); saveCacheSoon() }).subscribe(st=>liveStatus(ch,st)) }
+function subscribeRest(){
   // Данные держит живая подписка; полностью перечитываем только при возврате на вкладку после 5 минут отсутствия.
   setInterval(()=>{ if(pbxOn()) fetch('/api/pbx?a=sync',{method:'POST'}).catch(()=>{}) },60000);
   // раз в 3 минуты: что передали другому — убрать из своей копии
