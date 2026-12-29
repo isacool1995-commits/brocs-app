@@ -588,7 +588,9 @@ module.exports = async (req, res) => {
       const g = await sb('/rest/v1/docs?col=eq.contacts&select=id,data&data->>group=eq.true&order=updated_at.desc&limit=300');
       const list = (Array.isArray(g.body) ? g.body : []).map(x => ({ id: x.id, name: x.data.name || 'Группа WhatsApp', lastAt: x.data.lastAt || '', hidden: !!x.data.grpHidden }));
       const ids = list.map(x => x.id), linked = {};
-      for (const gid of ids) { const r = await sb('/rest/v1/docs?col=eq.deals&select=id,data->>title&limit=1&data->groups=cs.' + encodeURIComponent(JSON.stringify([gid]))); const d = Array.isArray(r.body) && r.body[0]; if (d) linked[gid] = { id: d.id, title: d.title }; }
+      // одним запросом: все сделки, к которым привязаны группы (раньше — запрос на каждую группу)
+      const want = new Set(ids), r = await sb('/rest/v1/docs?col=eq.deals&select=id,title:data->>title,groups:data->groups&limit=5000&data->>groups=like.*wg_*');
+      (Array.isArray(r.body) ? r.body : []).forEach(d => (Array.isArray(d.groups) ? d.groups : []).forEach(gid => { if (want.has(gid) && !linked[gid]) linked[gid] = { id: d.id, title: d.title }; }));
       return res.json({ ok: true, list: list.map(x => Object.assign(x, { deal: linked[x.id] || null })) });
     }
     if (a === 'group-hide') {

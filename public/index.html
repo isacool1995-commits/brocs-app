@@ -1979,7 +1979,10 @@ function liveChannel(){
     renderSoon(); saveCacheSoon() }).subscribe(st=>liveStatus(ch,st)) }
 function subscribeRest(){
   // Данные держит живая подписка; полностью перечитываем только при возврате на вкладку после 5 минут отсутствия.
-  setInterval(()=>{ if(pbxOn()) fetch('/api/pbx?a=sync',{method:'POST'}).catch(()=>{}) },60000);
+  // Сверка звонков onlinePBX — одна на всю команду: вкладка запускает её, только если за последние 50 с её не запускал никто
+  // (время последней сверки config/pbx_sync.ranAt приходит живой подпиской). Случайная задержка — чтобы вкладки не совпадали.
+  const pbxDue=()=>pbxOn()&&Date.now()-(Number(((S.config||{}).pbx_sync||{}).ranAt)||0)*1000>50000;
+  setInterval(()=>{ if(pbxDue()) setTimeout(()=>{ if(pbxDue()) fetch('/api/pbx?a=sync',{method:'POST'}).catch(()=>{}) },Math.random()*20000) },60000);
   // раз в 3 минуты: что передали другому — убрать из своей копии
   setInterval(()=>{ if(document.visibilityState==='visible') applyLost().catch(()=>{}) },180000);
   let hiddenAt=0; document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='hidden') hiddenAt=Date.now(); else if(hiddenAt&&Date.now()-hiddenAt>300000) reloadSoon() }) }

@@ -1,7 +1,7 @@
 // Перенос данных из amoCRM (REST API v4) в «Брокс». Только чтение amoCRM; запускает администратор.
 // scan — разведка: воронки, пользователи, поля и количество записей, ничего не переносит.
 const { caller, getDoc, putDoc, isAdmin, configured, sb, URL_, ANON, SRV, body } = require('./_sb');
-const { lastDealFor } = require('./_chat');
+const { lastDealFor, phoneDeals } = require('./_chat');
 const { distLead, kzDay } = require('./_dist');
 const FOREVER = '876000h';
 
@@ -447,7 +447,8 @@ function lineOf(chats, chatId, nums) {
   const from = dg.length >= 10 ? normPhone(dg) : dg.length >= 3 ? (nums.find(n => n.endsWith(dg)) || '') : '';
   return { from, line };
 }
-async function saveChats(id, items, also) {
+// live — сообщения добираются за время простоя: пишем их как обычные (без imp), чтобы они были видны в списках и уведомлениях
+async function saveChats(id, items, also, live) {
   const deal = await getDoc('deals', id); if (!deal) return 0;
   // Сообщения, что уже пришли в «Брокс» через Wazzup/ProfitBot, не дублируем (тот же текст ±3 минуты) — и в этой сделке, и в её копии (also).
   let have = [];
@@ -462,7 +463,7 @@ async function saveChats(id, items, also) {
     const ln = lineOf(items.chats, d.chat_id, nums);
     const kind = m.type && m.type !== 'text' ? ({ picture: 'image', image: 'image', video: 'video', voice: 'voice', audio: 'voice', file: 'document' }[m.type] || 'document') : 'text';
     rows.push({ col: 'chat', id: cid, data: { deal: id, contact: deal.contact || '', owner: deal.owner || '', channel: chanOf(origin), dir: dirn, text, type: kind,
-      media_url: m.media || '', file_name: m.media_file_name || '', from: ln.from, line: ln.line, imp: true, name: dirn === 'in' ? ((d.author && (d.author.full_name || d.author.name)) || '') : '',
+      media_url: m.media || '', file_name: m.media_file_name || '', from: ln.from, line: ln.line, imp: !live, name: dirn === 'in' ? ((d.author && (d.author.full_name || d.author.name)) || '') : '',
       amoBy: dirn === 'out' ? (x.author_name || (d.author && d.author.name) || '') : '', source: 'amo', status: dirn === 'out' ? (d.delivery_status ? String(d.delivery_status) : 'sent') : '', at } });
     if (at > last) last = at;
   }
@@ -1302,6 +1303,37 @@ module.exports = async (req, res) => {
         await mergeInto({ id: bid, data: dd }, dd.contact ? await getDoc('contacts', dd.contact) : null, { id: Number(aid) }, null, out, req.query.dry === '1', ctx);
       }
       return res.json(Object.assign({ ok: true }, out));
+    }
+    if (a === 'chat-gap') {
+      // Сообщения WhatsApp за время простоя «Брокс» (сайт не принимал вебхуки Wazzup): берём их из amoCRM, куда Wazzup пишет переписку,
+      // и кладём в сделку клиента «Брокс» (по номеру сделки amoCRM или по телефону клиента). Уже имеющиеся не дублируются. dry — только посчитать.
+      const b = body(req), from = Math.floor(new Date(b.from) / 1000), to = Math.floor(new Date(b.to) / 1000), dry = !!b.dry;
+      if (!from || !to || to <= from || to - from > 6 * 3600) return res.status(400).json({ error: 'Нужен период до 6 часов (from, to).' });
+      const leads = new Map(), contacts = new Set();
+      // фильтру видов amoCRM не доверяем (см. выше): берём все события периода и отбираем сообщения сами
+      let evN = 0;
+      for (let p = 1; p < 60; p++) {
+        const ev = list(await amo('events?limit=100&page=' + p + '&filter[created_at][from]=' + from + '&filter[created_at][to]=' + to), 'events'); evN += ev.length;
+        ev.filter(e => /chat_message/.test(e.type || '')).forEach(e => { if (e.entity_type === 'lead') leads.set(String(e.entity_id), 1); else if (e.entity_type === 'contact') contacts.add(String(e.entity_id)); });
+        if (ev.length < 100) break;
+      }
+      // Чаты только у контакта: берём последнюю сделку этого контакта в amoCRM
+      for (const cid of contacts) { const c = await amo('contacts/' + cid + '?with=leads').catch(() => null); const ls = (c && c._embedded && c._embedded.leads) || []; if (ls.length) leads.set(String(Math.max(...ls.map(x => x.id))), 1); }
+      const out = { events: evN, leads: leads.size, saved: 0, deals: [], nodeal: [] };
+      for (const lid of leads.keys()) {
+        let target = (await getDoc('deals', 'a' + lid)) ? 'a' + lid : '';
+        let phone = '';
+        if (!target) {
+          const l = await amo('leads/' + lid + '?with=contacts').catch(() => null), cs = (l && l._embedded && l._embedded.contacts) || [];
+          for (const c of cs) { const cc = await amo('contacts/' + c.id).catch(() => null); const f = ((cc && cc.custom_fields_values) || []).find(x => x.field_code === 'PHONE'); phone = normPhone(f && f.values && f.values[0] && f.values[0].value); if (phone) break; }
+          const p = phone ? await phoneDeals(phone).catch(() => null) : null; if (p && p.open) target = p.open.id;
+        }
+        if (!target) { out.nodeal.push({ lead: lid, phone: phone ? phone.slice(0, 4) + '…' + phone.slice(-2) : '' }); continue; }
+        const items = await timelineAll(lid), chats = items.filter(x => x && (x.type === 89 || x.type === 90) && Number(x.date_create) >= from - 60 && Number(x.date_create) <= to + 60); chats.chats = items.chats;
+        const n = dry ? chats.length : (chats.length ? await saveChats(target, chats, null, true) : 0);
+        out.saved += n; out.deals.push({ lead: lid, deal: target, msgs: chats.length, saved: dry ? null : n });
+      }
+      return res.json(Object.assign({ ok: true, dry }, out));
     }
     if (a === 'merge-into') {
       // Копии из amoCRM (a…) слить в основные сделки клиента «Брокс»: pairs [[копия, основная], …]; dry — только проверить.
