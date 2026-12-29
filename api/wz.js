@@ -593,6 +593,24 @@ module.exports = async (req, res) => {
       (Array.isArray(r.body) ? r.body : []).forEach(d => (Array.isArray(d.groups) ? d.groups : []).forEach(gid => { if (want.has(gid) && !linked[gid]) linked[gid] = { id: d.id, title: d.title }; }));
       return res.json({ ok: true, list: list.map(x => Object.assign(x, { deal: linked[x.id] || null })) });
     }
+    if (a === 'dump-new' || a === 'dump-get') {
+      // Выгрузка сообщений Wazzup за период (сообщения, что не дошли в «Брокс», пока сайт не принимал вебхуки). Только администратор.
+      // В документации она есть лишь в API v2 (tech.wazzup24.com); пробуем v2 и v3 и возвращаем ответ как есть, чтобы разобрать формат.
+      if (!isAdmin(me)) return res.status(403).json({ error: 'Только для администратора.' });
+      const b = body(req), H = { Authorization: 'Bearer ' + KEY, 'Content-Type': 'application/json' }, out = [];
+      const call = async (method, url, data) => { try { const r = await fetch(url, { method, headers: H, body: data ? JSON.stringify(data) : undefined, signal: AbortSignal.timeout(20000) }); const t = await r.text(); return { url, status: r.status, body: t.slice(0, 2000) }; } catch (e) { return { url, error: e.message }; } };
+      if (a === 'dump-new') {
+        const data = { start_at: String(b.from || ''), end_at: String(b.to || '') }; if (b.channel) data.channel_id = String(b.channel);
+        for (const u of ['https://tech.wazzup24.com/v2/messages/messages_dump', 'https://api.wazzup24.com/v3/messages/messages_dump', 'https://api.wazzup24.com/v2/messages/messages_dump']) {
+          const r = await call('POST', u, data); out.push(r); if (r.status >= 200 && r.status < 300) break;
+        }
+        return res.json({ ok: true, tries: out });
+      }
+      const id = String(b.id || '').replace(/[^A-Za-z0-9-]/g, ''), host = /^https:\/\/(tech|api)\.wazzup24\.com\/v[23]\/$/.test(String(b.base || '')) ? b.base : 'https://tech.wazzup24.com/v2/';
+      const st = await call('GET', host + 'messages/messages_dump/' + id);
+      let file = null; try { const u = JSON.parse(st.body || '{}').data; if (u && u.url) { const f = await fetch(u.url, { signal: AbortSignal.timeout(30000) }); const t = await f.text(); file = { status: f.status, bytes: t.length, lines: t.split('\n').length, head: t.slice(0, 3000), text: b.full ? t.slice(0, 3000000) : undefined }; } } catch (e) { file = { error: e.message }; }
+      return res.json({ ok: true, status: st, file });
+    }
     if (a === 'group-hide') {
       // Группа не клиентская (внутренняя и т.п.): администратор убирает её из напоминания «Группы WhatsApp без сделки»; hide=false — вернуть
       if (!isAdmin(me)) return res.status(403).json({ error: 'Скрыть группу может только администратор.' });
