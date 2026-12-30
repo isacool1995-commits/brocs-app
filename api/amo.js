@@ -1318,7 +1318,7 @@ module.exports = async (req, res) => {
       const out = { scanned: rows.length, amo: 0, alive: 0, fixed: 0, failed: [], last: rows.length ? rows[rows.length - 1].id : after, done: !deal && rows.length < (Number(b.limit) || 1500) };
       const isAmo = u => /^https:\/\/drive-[a-z0-9]+\.amocrm\.(ru|com)\/download\//.test(String(u || ''));
       for (let i = 0; i < rows.length; i++) {
-        const x = rows[i], u = x.data && x.data.media_url; if (!isAmo(u)) continue; out.amo++;
+        const x = rows[i], u = x.data && x.data.media_url; if (!isAmo(u)) continue; out.amo++; if (x.data.media_lost) { out.lost = (out.lost || 0) + 1; continue; }
         if (out.fixed + out.failed.length >= max) { out.last = rows[i - 1] ? rows[i - 1].id : after; out.done = false; out.more = true; break; }
         // По умолчанию копируем все файлы с диска amoCRM (amoCRM отключаем — и рабочие ссылки потом пропадут); check — только сломанные
         if (!all) { const t = await fetch(u, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(10000) }).catch(() => null); if (t && (t.ok || t.status === 206)) { out.alive++; continue; } }
@@ -1337,7 +1337,10 @@ module.exports = async (req, res) => {
               else if (meta && !out.metaKeys) out.metaKeys = Object.keys(meta).concat(Object.keys(meta._links || {}));
             }
           }
-          if (!f.ok) { out.failed.push({ id: x.id, why }); continue; }
+          if (!f.ok) { out.failed.push({ id: x.id, why });
+            // amoCRM файл удалил (404 и по прямой ссылке, и в API диска) — помечаем, чтобы следующие проходы его не трогали, а лента показала «файл удалён в amoCRM»
+            if (/direct 404/.test(why) && !/dl 200/.test(why)) { const cur = await getDoc('chat', x.id); if (cur) await putDoc('chat', x.id, Object.assign({}, cur, { media_lost: true })); }
+            continue; }
           const buf = Buffer.from(await f.arrayBuffer()), type = f.headers.get('content-type') || 'application/octet-stream';
           const name = decodeURIComponent(String(u).split('/').pop().split('?')[0] || 'file'), path = 'amo/' + x.id.replace(/[^A-Za-z0-9_-]/g, '_') + '/' + name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
           const up = await fetch(URL_ + '/storage/v1/object/chatfiles/' + path, { method: 'POST', headers: Object.assign({ 'Content-Type': type, 'x-upsert': 'true' }, H), body: buf });
