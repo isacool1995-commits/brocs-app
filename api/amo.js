@@ -1304,6 +1304,39 @@ module.exports = async (req, res) => {
       }
       return res.json(Object.assign({ ok: true }, out));
     }
+    if (a === 'fix-media') {
+      // Фото и файлы сообщений, перенесённых из amoCRM, лежат на диске amoCRM (drive-b.amocrm.ru), а по открытой ссылке он их уже не отдаёт (404).
+      // Скачиваем файл с токеном amoCRM, кладём в своё хранилище chatfiles и меняем ссылку в сообщении. По частям: deal — одна сделка,
+      // иначе обход всех сообщений по id (after — с какого продолжать). check — сначала проверить открытую ссылку и не трогать рабочие.
+      const b = body(req), deal = String(b.deal || ''), after = String(b.after || ''), dry = !!b.dry, all = !b.check, max = Math.min(Number(b.max) || 12, 25);
+      const q = deal ? '/rest/v1/docs?col=eq.chat&select=id,data&limit=2000&data->>deal=eq.' + encodeURIComponent(deal)
+        : '/rest/v1/docs?col=eq.chat&select=id,data&order=id.asc&limit=' + Math.min(Number(b.limit) || 1500, 3000) + (after ? '&id=gt.' + encodeURIComponent(after) : '');
+      const r = await sb(q); if (!r.ok) return res.status(500).json({ error: 'База не отдала сообщения: ' + r.status });
+      const rows = Array.isArray(r.body) ? r.body : [];
+      const H = { apikey: SRV, Authorization: 'Bearer ' + SRV };
+      if (!dry) await fetch(URL_ + '/storage/v1/bucket', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify({ id: 'chatfiles', name: 'chatfiles', public: true, file_size_limit: 52428800 }) }).catch(() => {});
+      const out = { scanned: rows.length, amo: 0, alive: 0, fixed: 0, failed: [], last: rows.length ? rows[rows.length - 1].id : after, done: !deal && rows.length < (Number(b.limit) || 1500) };
+      const isAmo = u => /^https:\/\/drive-[a-z0-9]+\.amocrm\.(ru|com)\/download\//.test(String(u || ''));
+      for (let i = 0; i < rows.length; i++) {
+        const x = rows[i], u = x.data && x.data.media_url; if (!isAmo(u)) continue; out.amo++;
+        if (out.fixed + out.failed.length >= max) { out.last = rows[i - 1] ? rows[i - 1].id : after; out.done = false; out.more = true; break; }
+        // По умолчанию копируем все файлы с диска amoCRM (amoCRM отключаем — и рабочие ссылки потом пропадут); check — только сломанные
+        if (!all) { const t = await fetch(u, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(10000) }).catch(() => null); if (t && (t.ok || t.status === 206)) { out.alive++; continue; } }
+        if (dry) { out.fixed++; continue; }
+        try {
+          const f = await fetch(u, { headers: { Authorization: 'Bearer ' + TOKEN }, signal: AbortSignal.timeout(25000) });
+          if (!f.ok) { out.failed.push({ id: x.id, status: f.status }); continue; }
+          const buf = Buffer.from(await f.arrayBuffer()), type = f.headers.get('content-type') || 'application/octet-stream';
+          const name = decodeURIComponent(String(u).split('/').pop().split('?')[0] || 'file'), path = 'amo/' + x.id.replace(/[^A-Za-z0-9_-]/g, '_') + '/' + name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
+          const up = await fetch(URL_ + '/storage/v1/object/chatfiles/' + path, { method: 'POST', headers: Object.assign({ 'Content-Type': type, 'x-upsert': 'true' }, H), body: buf });
+          if (!up.ok) { out.failed.push({ id: x.id, step: 'upload', status: up.status }); continue; }
+          const cur = await getDoc('chat', x.id); if (!cur) continue;
+          await putDoc('chat', x.id, Object.assign({}, cur, { media_url: URL_ + '/storage/v1/object/public/chatfiles/' + path, media_amo: u, file_name: cur.file_name || name }));
+          out.fixed++;
+        } catch (e) { out.failed.push({ id: x.id, error: e.message }); }
+      }
+      return res.json(Object.assign({ ok: true }, out));
+    }
     if (a === 'chat-gap') {
       // Сообщения WhatsApp за время простоя «Брокс» (сайт не принимал вебхуки Wazzup): берём их из amoCRM, куда Wazzup пишет переписку,
       // и кладём в сделку клиента «Брокс» (по номеру сделки amoCRM или по телефону клиента). Уже имеющиеся не дублируются. dry — только посчитать.
