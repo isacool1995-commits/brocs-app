@@ -1324,8 +1324,20 @@ module.exports = async (req, res) => {
         if (!all) { const t = await fetch(u, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(10000) }).catch(() => null); if (t && (t.ok || t.status === 206)) { out.alive++; continue; } }
         if (dry) { out.fixed++; continue; }
         try {
-          const f = await fetch(u, { headers: { Authorization: 'Bearer ' + TOKEN }, signal: AbortSignal.timeout(25000) });
-          if (!f.ok) { out.failed.push({ id: x.id, status: f.status }); continue; }
+          let f = await fetch(u, { headers: { Authorization: 'Bearer ' + TOKEN }, signal: AbortSignal.timeout(25000) }), why = 'direct ' + f.status;
+          if (!f.ok) {
+            // прямая ссылка не отдаёт — спрашиваем диск amoCRM о файле по uuid (download/<аккаунт>/<файл>/<версия>/<имя>) и берём его ссылку на скачивание
+            const parts = String(u).split('/download/')[1].split('/'), fid = parts[1], vid = parts[2];
+            if (out.drive === undefined) { const acc = await amo('account?with=drive_url').catch(() => null); out.drive = (acc && acc.drive_url) || ''; }
+            const HT = { headers: { Authorization: 'Bearer ' + TOKEN }, signal: AbortSignal.timeout(15000) };
+            for (const mu of [out.drive && out.drive + '/v1.0/files/' + fid, out.drive && vid && out.drive + '/v1.0/files/' + fid + '/versions/' + vid].filter(Boolean)) {
+              const mr = await fetch(mu, HT).catch(() => null), meta = mr && mr.ok ? await mr.json().catch(() => null) : null; why += ' | meta ' + (mr ? mr.status : 0);
+              const href = meta && meta._links && meta._links.download && meta._links.download.href;
+              if (href) { f = await fetch(href, { headers: { Authorization: 'Bearer ' + TOKEN }, signal: AbortSignal.timeout(25000) }); why += ' | dl ' + f.status; if (f.ok) break; }
+              else if (meta && !out.metaKeys) out.metaKeys = Object.keys(meta).concat(Object.keys(meta._links || {}));
+            }
+          }
+          if (!f.ok) { out.failed.push({ id: x.id, why }); continue; }
           const buf = Buffer.from(await f.arrayBuffer()), type = f.headers.get('content-type') || 'application/octet-stream';
           const name = decodeURIComponent(String(u).split('/').pop().split('?')[0] || 'file'), path = 'amo/' + x.id.replace(/[^A-Za-z0-9_-]/g, '_') + '/' + name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
           const up = await fetch(URL_ + '/storage/v1/object/chatfiles/' + path, { method: 'POST', headers: Object.assign({ 'Content-Type': type, 'x-upsert': 'true' }, H), body: buf });
