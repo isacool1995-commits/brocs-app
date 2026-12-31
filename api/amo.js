@@ -522,7 +522,7 @@ async function pipePage(pipe, page, lim, par) {
 }
 // Файлы сообщений из amoCRM → своё хранилище chatfiles (одна порция). deadline — до какого времени брать новые файлы.
 async function mediaBatch(b, deadline) {
-  const deal = String(b.deal || ''), after = String(b.after || ''), dry = !!b.dry, all = !b.check, max = Math.min(Number(b.max) || 12, 25);
+  const deal = String(b.deal || ''), after = String(b.after || ''), dry = !!b.dry, all = !b.check, max = Math.min(Number(b.max) || 12, 60), par = Math.min(Math.max(Number(b.par) || 1, 1), 10);
   const q = deal ? '/rest/v1/docs?col=eq.chat&select=id,data&limit=2000&data->>deal=eq.' + encodeURIComponent(deal)
     : '/rest/v1/docs?col=eq.chat&select=id,data&order=id.asc&limit=' + Math.min(Number(b.limit) || 1500, 3000) + (after ? '&id=gt.' + encodeURIComponent(after) : '');
   const r = await sb(q); if (!r.ok) throw new Error('База не отдала сообщения: ' + r.status);
@@ -531,20 +531,25 @@ async function mediaBatch(b, deadline) {
   if (!dry) await fetch(URL_ + '/storage/v1/bucket', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify({ id: 'chatfiles', name: 'chatfiles', public: true, file_size_limit: 52428800 }) }).catch(() => {});
   const out = { scanned: rows.length, amo: 0, alive: 0, fixed: 0, failed: [], last: rows.length ? rows[rows.length - 1].id : after, done: !deal && rows.length < (Number(b.limit) || 1500) };
   const isAmo = u => /^https:\/\/drive-[a-z0-9]+\.amocrm\.(ru|com)\/download\//.test(String(u || ''));
+  // кандидаты: файлы amoCRM, ещё не помеченные удалёнными; берём не больше max, копируем по par одновременно
+  const cand = [];
   for (let i = 0; i < rows.length; i++) {
     const x = rows[i], u = x.data && x.data.media_url; if (!isAmo(u)) continue; out.amo++; if (x.data.media_lost) { out.lost = (out.lost || 0) + 1; continue; }
-    if (out.fixed + out.failed.length >= max || Date.now() > deadline) { out.last = rows[i - 1] ? rows[i - 1].id : after; out.done = false; out.more = true; break; }
+    if (cand.length >= max) { out.last = rows[i - 1] ? rows[i - 1].id : after; out.done = false; out.more = true; break; }
+    cand.push(i);
+  }
+  const drive = () => out._drive || (out._drive = amo('account?with=drive_url').then(a => (a && a.drive_url) || '', () => ''));
+  async function one(x, u) {
     // По умолчанию копируем все файлы с диска amoCRM (amoCRM отключаем — и рабочие ссылки потом пропадут); check — только сломанные
-    if (!all) { const t = await fetch(u, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(10000) }).catch(() => null); if (t && (t.ok || t.status === 206)) { out.alive++; continue; } }
-    if (dry) { out.fixed++; continue; }
+    if (!all) { const t = await fetch(u, { headers: { Range: 'bytes=0-0' }, signal: AbortSignal.timeout(10000) }).catch(() => null); if (t && (t.ok || t.status === 206)) { out.alive++; return; } }
+    if (dry) { out.fixed++; return; }
     try {
       let f = await fetch(u, { headers: { Authorization: 'Bearer ' + TOKEN }, signal: AbortSignal.timeout(25000) }), why = 'direct ' + f.status;
       if (!f.ok) {
         // прямая ссылка не отдаёт — спрашиваем диск amoCRM о файле по uuid (download/<аккаунт>/<файл>/<версия>/<имя>) и берём его ссылку на скачивание
-        const parts = String(u).split('/download/')[1].split('/'), fid = parts[1], vid = parts[2];
-        if (out.drive === undefined) { const acc = await amo('account?with=drive_url').catch(() => null); out.drive = (acc && acc.drive_url) || ''; }
+        const parts = String(u).split('/download/')[1].split('/'), fid = parts[1], vid = parts[2], dr = await drive();
         const HT = { headers: { Authorization: 'Bearer ' + TOKEN }, signal: AbortSignal.timeout(15000) };
-        for (const mu of [out.drive && out.drive + '/v1.0/files/' + fid, out.drive && vid && out.drive + '/v1.0/files/' + fid + '/versions/' + vid].filter(Boolean)) {
+        for (const mu of [dr && dr + '/v1.0/files/' + fid, dr && vid && dr + '/v1.0/files/' + fid + '/versions/' + vid].filter(Boolean)) {
           const mr = await fetch(mu, HT).catch(() => null), meta = mr && mr.ok ? await mr.json().catch(() => null) : null; why += ' | meta ' + (mr ? mr.status : 0);
           const href = meta && meta._links && meta._links.download && meta._links.download.href;
           if (href) { f = await fetch(href, { headers: { Authorization: 'Bearer ' + TOKEN }, signal: AbortSignal.timeout(25000) }); why += ' | dl ' + f.status; if (f.ok) break; }
@@ -554,16 +559,26 @@ async function mediaBatch(b, deadline) {
       if (!f.ok) { out.failed.push({ id: x.id, why });
         // amoCRM файл удалил (404 и по прямой ссылке, и в API диска) — помечаем, чтобы следующие проходы его не трогали, а лента показала «файл удалён в amoCRM»
         if (/direct 404/.test(why) && !/dl 200/.test(why)) { const cur = await getDoc('chat', x.id); if (cur) await putDoc('chat', x.id, Object.assign({}, cur, { media_lost: true })); }
-        continue; }
+        return; }
       const buf = Buffer.from(await f.arrayBuffer()), type = f.headers.get('content-type') || 'application/octet-stream';
       const name = decodeURIComponent(String(u).split('/').pop().split('?')[0] || 'file'), path = 'amo/' + x.id.replace(/[^A-Za-z0-9_-]/g, '_') + '/' + name.replace(/[^A-Za-z0-9._-]+/g, '_').slice(-80);
       const up = await fetch(URL_ + '/storage/v1/object/chatfiles/' + path, { method: 'POST', headers: Object.assign({ 'Content-Type': type, 'x-upsert': 'true' }, H), body: buf });
-      if (!up.ok) { out.failed.push({ id: x.id, step: 'upload', status: up.status }); continue; }
-      const cur = await getDoc('chat', x.id); if (!cur) continue;
+      if (!up.ok) { out.failed.push({ id: x.id, step: 'upload', status: up.status }); return; }
+      const cur = await getDoc('chat', x.id); if (!cur) return;
       await putDoc('chat', x.id, Object.assign({}, cur, { media_url: URL_ + '/storage/v1/object/public/chatfiles/' + path, media_amo: u, file_name: cur.file_name || name }));
       out.fixed++;
     } catch (e) { out.failed.push({ id: x.id, error: e.message }); }
   }
+  // файлы берутся по порядку; после deadline новые не начинаем — продолжение со следующего непройденного
+  let next = 0, stopAt = -1;
+  await Promise.all(Array.from({ length: Math.min(par, cand.length) }, async () => {
+    while (next < cand.length && stopAt < 0) {
+      if (Date.now() > deadline) { stopAt = next; break; }
+      const i = cand[next++]; await one(rows[i], rows[i].data.media_url);
+    }
+  }));
+  if (stopAt >= 0 && stopAt < cand.length) { const i = cand[stopAt]; out.last = rows[i - 1] ? rows[i - 1].id : after; out.done = false; out.more = true; }
+  delete out._drive;
   return out;
 }
 
@@ -575,7 +590,7 @@ async function mediaChain(req, res, run) {
   if (p.lockAt && Date.now() - new Date(p.lockAt) < 58000) return res.json({ ok: true, busy: true });
   await putDoc('config', 'amo_media', Object.assign({}, p, { lockAt: new Date().toISOString() }));
   let r;
-  try { r = await mediaBatch({ after: p.after || '', max: 25, limit: 1000 }, Date.now() + 30000); }
+  try { r = await mediaBatch({ after: p.after || '', max: 60, par: 6, limit: 1000 }, Date.now() + 35000); }
   catch (e) { const cur = (await getDoc('config', 'amo_media')) || p;
     await putDoc('config', 'amo_media', Object.assign({}, cur, { lockAt: '', err: e.message, errAt: new Date().toISOString(), fails: (cur.fails || 0) + 1 }));
     if ((cur.fails || 0) < 20) { await new Promise(ok => setTimeout(ok, 10000)); await mediaNext(req, run); }
