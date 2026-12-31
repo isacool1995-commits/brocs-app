@@ -5626,7 +5626,13 @@ const A={
   'mpane':el=>{ const o=S.overlay, dr=document.querySelector('.drawer.page'); if(!o||!dr) return; o.mpane=el.dataset.v; dr.classList.toggle('m-feed',o.mpane==='feed'); dr.classList.toggle('m-card',o.mpane==='card');
     dr.querySelectorAll('[data-a="mpane"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===o.mpane))); if(o.mpane==='feed'){ const fw=$('#feedWrap'); if(fw) fw.scrollTop=fw.scrollHeight } },
   'xc-add':()=>{ const b=$('#d-xc'); if(!b) return; if(!b.querySelector('.xc-h')) b.insertAdjacentHTML('afterbegin','<div class="xc-h">Другие контакты</div>'); b.insertAdjacentHTML('beforeend',xcRow('',{})); const r=b.lastElementChild; r.querySelector('[data-xc="name"]').focus() },
-  'xc-del':el=>{ const r=el.closest('.xc-row'), c=S.contacts[r.dataset.cid]; const go=()=>{ r.remove(); toast('Нажмите «Сохранить», чтобы убрать контакт из сделки') };
+  // Контакт из сделки убираем сразу (без «Сохранить»): иначе обновление сделки (новое сообщение, черновик ИИ) перерисовывает карточку и возвращает строку
+  'xc-del':el=>{ const r=el.closest('.xc-row'), cid=r.dataset.cid, c=S.contacts[cid], o=S.overlay, d0=o&&!o.isNew&&S.deals[o.id];
+    const go=async()=>{ r.remove();
+      if(!cid||!d0||!(d0.contacts||[]).includes(cid)) return;
+      const d=Object.assign({},d0,{contacts:(d0.contacts||[]).filter(x=>x!==cid),updatedAt:now()});
+      d.notes=(d.notes||[]).concat([{sys:true,by:S.me,at:now(),text:'Контакт убран из сделки: '+((c&&c.name)||'')+(c&&c.phone?' ('+c.phone+')':'')}]);
+      if(await put('deals',o.id,d)) toast('Контакт убран из сделки') };
     if(r.dataset.cid&&c) confirmBox('Убрать контакт «'+(c.name||'')+'» из сделки? Сам контакт останется в базе.','Убрать',go); else go() },
   'ph-wa':el=>{ const pw=el.closest('.ph-wrap'), cid=pw&&pw.dataset.cid; phMenu(false); const o=S.overlay; if(o&&el.dataset.from){ o.waFrom=el.dataset.from; o.waFromManual=true }
     if(o&&pw&&!cid){ toast('Сначала сохраните сделку с этим контактом'); return } if(o&&cid){ o.waTo=cid; o.waToManual=true; const ts=$('#waToSel'); if(ts) ts.value=cid } const t=document.querySelector('.ctabs [data-v="wa"]'); if(t) t.click();
